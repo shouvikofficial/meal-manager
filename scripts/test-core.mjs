@@ -392,9 +392,9 @@ ok("history older than 2 months removed; money data stays");
     "Shihan,Member,0.00,200.00,Has due ৳100",
     "Date,Item,Price (৳),Paid by,Split between",
     '2026-12-29,"Rice, basmati",800.00,Shouvik,Shouvik; Shihan; Siam; Kamal',
-    "Date,From,To,Amount (৳),Status,Note",
-    "Shihan,Shouvik,100.00,Confirmed,bKash TrxID BK123",
-    "Siam,Shouvik,50.00,Waiting for confirmation,",
+    "Date,From,To,Amount (৳),Method,Status,Note",
+    "Shihan,Shouvik,100.00,Cash,Confirmed,bKash TrxID BK123",
+    "Siam,Shouvik,50.00,Cash,Waiting for confirmation,",
     "Date,Who,What",
     "Shouvik added Rice, basmati ৳800",
   ]) assert(csv.includes(part), `backup missing: ${part}`);
@@ -1100,6 +1100,58 @@ ok("history older than 2 months removed; money data stays");
   assert(applyAction(live, null, "login",
     { email: "shihan-mig@example.com", password: "secret1" }, SETUP).sessionToken);
   ok("accounts migration: preserved, old session in same flat, idempotent");
+}
+
+// bKash / Nagad numbers: own account, same-flat visibility only, method on payment
+{
+  const q = seedState();
+  const [qShouvik, qShihan, qSiam] = q.groups[0].members;
+  applyAction(q, null, "createAccount",
+    { memberId: qShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(q, null, "createAccount",
+    { memberId: qShihan.id, email: "shihan-pay@example.com", password: "secret1", code: q.groups[0].inviteCode }, SETUP);
+  // Save with +880 / spaces: cleaned to 01XXXXXXXXX. Empty Nagad stays empty.
+  applyAction(q, qShihan.id, "savePaymentNumbers",
+    { bkashNumber: "+880 1712-345678", nagadNumber: "" }, SETUP);
+  let view = publicView(q, qShouvik);
+  const shihanView = view.members.find((m) => m.id === qShihan.id);
+  assert.equal(shihanView.bkashNumber, "01712345678", "same-flat member sees receiver bKash number");
+  assert.equal(shihanView.nagadNumber, null, "empty number stays empty");
+  assert.equal(publicView(q, qShihan).me.bkashNumber, "01712345678");
+  // Validation: bad numbers refused, nothing saved
+  throws(() => applyAction(q, qShihan.id, "savePaymentNumbers",
+    { bkashNumber: "12345", nagadNumber: "" }, SETUP), "correct bKash number");
+  throws(() => applyAction(q, qShihan.id, "savePaymentNumbers",
+    { bkashNumber: "01712345678", nagadNumber: "02712345678" }, SETUP), "correct Nagad number");
+  assert.equal(publicView(q, qShouvik).members.find((m) => m.id === qShihan.id).bkashNumber,
+    "01712345678", "failed save changes nothing");
+  // Logged out: no numbers anywhere
+  assert(!JSON.stringify(publicView(q, null)).includes("01712345678"), "logged-out sees no number");
+  // Another flat: its members never see this flat's numbers
+  const other = applyAction(q, null, "createFlat",
+    { flatName: "Other Mess", name: "Rahim", email: "rahim-pay@example.com", password: "secret1" }, SETUP);
+  const rahim = memberForToken(q, other.sessionToken);
+  assert(!JSON.stringify(publicView(q, rahim)).includes("01712345678"),
+    "other flat sees no number");
+  // Method recorded on the payment + history; bad method refused
+  applyAction(q, qShihan.id, "addExpense", { product: "Rice", price: 400, date: "2026-12-30" }, SETUP);
+  throws(() => applyAction(q, qShouvik.id, "recordPayment",
+    { toId: qShihan.id, amount: 50, method: "rocket" }, SETUP), "Cash, bKash or Nagad");
+  applyAction(q, qShouvik.id, "recordPayment",
+    { toId: qShihan.id, amount: 50, method: "bkash", note: "TrxID 9HX7" }, SETUP);
+  view = publicView(q, qShouvik);
+  assert.equal(view.payments[0].method, "bkash", "payment record shows method");
+  assert(view.history[0].text.includes("by bKash"), "history shows method");
+  // Backup carries the method, never the numbers
+  const backupJson = buildBackupJson(q, qShouvik.id);
+  assert(backupJson.includes('"method": "bkash"'), "backup keeps method");
+  assert(!backupJson.includes("01712345678"), "backup never includes numbers");
+  assert(buildBackupCsv(q, qShouvik.id).includes("bKash"), "Excel backup shows method");
+  assert(!buildBackupCsv(q, qShouvik.id).includes("01712345678"), "Excel backup has no numbers");
+  // Clearing both numbers works
+  applyAction(q, qShihan.id, "savePaymentNumbers", { bkashNumber: "", nagadNumber: "" }, SETUP);
+  assert.equal(publicView(q, qShouvik).members.find((m) => m.id === qShihan.id).bkashNumber, null);
+  ok("bKash/Nagad: save+clean, validation, same-flat only visibility, method on payment/history/backup, numbers never in backup");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

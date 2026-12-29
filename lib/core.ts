@@ -15,6 +15,9 @@ export type Member = {
   resetCodeHash?: string | null; resetCodeExpiresAt?: string | null;
   /** Set after logging in with a one-time code: must set a new password. */
   mustChangePassword?: boolean;
+  /** Own bKash / Nagad numbers (mirror of the account). Shown only to
+   *  members of a flat this person belongs to — never logged out. */
+  bkashNumber?: string | null; nagadNumber?: string | null;
 };
 export type Share = { memberId: string; shareCents: number };
 export type Expense = {
@@ -23,8 +26,11 @@ export type Expense = {
   /** Who this purchase is split between. Absent on old purchases = everyone at that time (their shares). */
   participants?: string[];
 };
+export type PaymentMethod = "cash" | "bkash" | "nagad";
 export type Payment = {
   id: string; fromId: string; toId: string; amountCents: number; note: string;
+  /** How the money was sent. Absent on old payments = cash. */
+  method?: PaymentMethod;
   status: "waiting" | "confirmed" | "rejected"; addedBy: string;
   createdAt: string; decidedBy: string | null; decidedAt: string | null;
 };
@@ -41,6 +47,10 @@ export type Account = {
   id: string; email: string; passwordHash: string; createdAt: string;
   resetCodeHash?: string | null; resetCodeExpiresAt?: string | null;
   mustChangePassword?: boolean;
+  /** Own bKash / Nagad numbers for receiving due money. Per account,
+   *  so they follow the person into every flat they belong to, and
+   *  are shown only inside those flats. */
+  bkashNumber?: string | null; nagadNumber?: string | null;
   /** Flat to open first at login: the last flat this account used. */
   lastFlatId?: string | null;
 };
@@ -136,6 +146,8 @@ export function migrateAccounts(state: State): boolean {
         byEmail.set(email, account);
         changed = true;
       }
+      if (!account.bkashNumber && m.bkashNumber) { account.bkashNumber = m.bkashNumber; changed = true; }
+      if (!account.nagadNumber && m.nagadNumber) { account.nagadNumber = m.nagadNumber; changed = true; }
       if (m.accountId !== account.id) { m.accountId = account.id; changed = true; }
       if (m.email !== email) { m.email = email; changed = true; }
       // The account password is the one password everywhere.
@@ -190,8 +202,25 @@ function syncIdentity(root: State, account: Account): void {
     member.resetCodeHash = account.resetCodeHash ?? null;
     member.resetCodeExpiresAt = account.resetCodeExpiresAt ?? null;
     member.mustChangePassword = account.mustChangePassword === true;
+    member.bkashNumber = account.bkashNumber ?? null;
+    member.nagadNumber = account.nagadNumber ?? null;
   }
 }
+
+/** A Bangladesh mobile number, or empty (numbers are optional).
+ *  Spaces/dashes and a +880 / 880 start are accepted and cleaned to
+ *  the normal 01XXXXXXXXX form. Anything else is refused. */
+export function cleanBdNumber(raw: unknown, label: string): string | null {
+  let n = String(raw ?? "").replace(/[\s-]/g, "");
+  if (!n) return null;
+  if (n.startsWith("+880")) n = "0" + n.slice(4);
+  else if (n.startsWith("880") && n.length === 13) n = "0" + n.slice(3);
+  if (!/^01[3-9]\d{8}$/.test(n))
+    fail(`Please write a correct ${label} number, like 01712345678. Or leave it empty.`);
+  return n;
+}
+export const paymentMethodLabel = (m: PaymentMethod | undefined): string =>
+  m === "bkash" ? "bKash" : m === "nagad" ? "Nagad" : "Cash";
 /** End every session of one account (all flats, all devices). */
 function endAccountSessions(root: State, accountId: string): void {
   const memberIds = new Set(membershipsOf(root, accountId).map((x) => x.member.id));
@@ -747,6 +776,24 @@ export function applyAction(
     };
   }
 
+  if (action === "savePaymentNumbers") {
+    // Own numbers only — nobody can write another flatmate's number.
+    // Stored on the one account, mirrored to every membership.
+    const bkashNumber = cleanBdNumber(args.bkashNumber, "bKash");
+    const nagadNumber = cleanBdNumber(args.nagadNumber, "Nagad");
+    const account = accountOfMember(root, actor);
+    if (account) {
+      account.bkashNumber = bkashNumber;
+      account.nagadNumber = nagadNumber;
+      syncIdentity(root, account);
+    } else {
+      actor.bkashNumber = bkashNumber;
+      actor.nagadNumber = nagadNumber;
+    }
+    addHistory(state, actor.id, `${actor.name} saved his bKash / Nagad numbers.`);
+    return { message: "bKash / Nagad numbers saved." };
+  }
+
   if (action === "resetPassword") {
     if (!actor.isAdmin) fail("Only a manager can give a password reset code.");
     const target = state.members.find((m) => m.id === clean(args.id) && m.active);
@@ -915,12 +962,16 @@ export function applyAction(
       fail(mine
         ? `You can pay now ${money(line.payableCents)} only. Your due to ${toName} is ${money(line.amountCents)}${waiting ? `, and ${money(waiting)} is already waiting for ${toName} to confirm` : ""}.`
         : `${fromName} can pay now ${money(line.payableCents)} only. The due to ${toName} is ${money(line.amountCents)}${waiting ? `, and ${money(waiting)} is already waiting for ${toName} to confirm` : ""}.`);
+    const methodRaw = clean(args.method, 10).toLowerCase();
+    if (methodRaw && methodRaw !== "cash" && methodRaw !== "bkash" && methodRaw !== "nagad")
+      fail("Please choose Cash, bKash or Nagad.");
+    const method = (methodRaw || "cash") as PaymentMethod;
     const p: Payment = {
-      id: uid(), fromId, toId, amountCents, note: clean(args.note, 80),
+      id: uid(), fromId, toId, amountCents, note: clean(args.note, 80), method,
       status: "waiting", addedBy: actor.id, createdAt: nowISO(), decidedBy: null, decidedAt: null,
     };
     state.payments.unshift(p);
-    addHistory(state, actor.id, `${memberName(state, fromId)} said: I paid ${memberName(state, toId)} ${money(amountCents)}${p.note ? ` (${p.note})` : ""}. Waiting for ${memberName(state, toId)} to confirm he got the money.`);
+    addHistory(state, actor.id, `${memberName(state, fromId)} said: I paid ${memberName(state, toId)} ${money(amountCents)} by ${paymentMethodLabel(method)}${p.note ? ` (${p.note})` : ""}. Waiting for ${memberName(state, toId)} to confirm he got the money.`);
     return { message: `Waiting for ${memberName(state, toId)} to confirm he got the money.` };
   }
 
@@ -1116,6 +1167,7 @@ type BackupFile = {
   }[];
   payments: {
     fromName: string; toName: string; amountCents: number; note: string;
+    method?: PaymentMethod;
     status: "waiting" | "confirmed" | "rejected"; addedByName: string;
     createdAt: string; decidedByName: string | null; decidedAt: string | null;
   }[];
@@ -1161,7 +1213,7 @@ export function buildBackupJson(root: State, actorId: string | null): string {
     })),
     payments: state.payments.map((p) => ({
       fromName: memberName(state, p.fromId), toName: memberName(state, p.toId),
-      amountCents: p.amountCents, note: p.note, status: p.status,
+      amountCents: p.amountCents, note: p.note, method: p.method ?? "cash", status: p.status,
       addedByName: memberName(state, p.addedBy), createdAt: p.createdAt,
       decidedByName: nameOf(p.decidedBy), decidedAt: p.decidedAt,
     })),
@@ -1263,9 +1315,11 @@ export function parseBackup(raw: unknown): BackupFile {
     if (fromName.toLowerCase() === toName.toLowerCase()) fail(BAD_BACKUP);
     if (x.status !== "waiting" && x.status !== "confirmed" && x.status !== "rejected")
       fail(BAD_BACKUP);
+    if (x.method !== undefined && x.method !== "cash" && x.method !== "bkash" && x.method !== "nagad")
+      fail(BAD_BACKUP);
     return {
       fromName, toName, amountCents: backupCents(x.amountCents),
-      note: clean(x.note, 80),
+      note: clean(x.note, 80), method: (x.method as PaymentMethod | undefined) ?? "cash",
       status: x.status as Payment["status"],
       addedByName: backupName(x.addedByName),
       createdAt: backupTime(x.createdAt),
@@ -1340,7 +1394,7 @@ function restoreBackupInto(state: Flat, actor: Member, backup: BackupFile): void
   }));
   const payments: Payment[] = backup.payments.map((p) => ({
     id: uid(), fromId: memberFor(p.fromName).id, toId: memberFor(p.toName).id,
-    amountCents: p.amountCents, note: p.note, status: p.status,
+    amountCents: p.amountCents, note: p.note, method: p.method ?? "cash", status: p.status,
     addedBy: memberFor(p.addedByName).id, createdAt: p.createdAt,
     decidedBy: p.decidedByName ? memberFor(p.decidedByName).id : null,
     decidedAt: p.decidedAt,
@@ -1418,11 +1472,11 @@ export function buildBackupCsv(root: State, actorId: string | null): string {
   lines.push("");
 
   lines.push(row(["Payments"]));
-  lines.push(row(["Date", "From", "To", "Amount (৳)", "Status", "Note"]));
+  lines.push(row(["Date", "From", "To", "Amount (৳)", "Method", "Status", "Note"]));
   for (const p of state.payments) {
     lines.push(row([
       day(p.createdAt), memberName(state, p.fromId), memberName(state, p.toId),
-      taka(p.amountCents),
+      taka(p.amountCents), paymentMethodLabel(p.method),
       p.status === "confirmed" ? "Confirmed"
         : p.status === "waiting" ? "Waiting for confirmation" : "Rejected",
       p.note,
@@ -1453,11 +1507,22 @@ export function publicView(root: State, me: Member | null) {
   const flat = flatOfMember(root, me.id);
   if (!flat) return { me: null, adminNeedsSetup };
   const bal = balances(flat);
+  const numbersOf = (m: Member) => {
+    const a = m.accountId
+      ? (root.accounts ?? []).find((x) => x.id === m.accountId) : null;
+    return {
+      bkashNumber: a?.bkashNumber ?? m.bkashNumber ?? null,
+      nagadNumber: a?.nagadNumber ?? m.nagadNumber ?? null,
+    };
+  };
   return {
+    // bKash/Nagad numbers: only members of THIS flat, only when logged
+    // in. Logged-out view above has no members at all.
     members: flat.members.map((m) => ({
       id: m.id, name: m.name, isAdmin: m.isAdmin, isMainAdmin: isMainAdmin(m), active: m.active,
       hasAccount: !!m.passwordHash || !!m.accountId,
       balanceCents: bal.get(m.id) ?? 0,
+      ...numbersOf(m),
     })),
     adminNeedsSetup,
     flatName: flat.name,
@@ -1471,7 +1536,7 @@ export function publicView(root: State, me: Member | null) {
       current: x.flat.id === flat.id,
     })),
     me: { id: me.id, name: me.name, isAdmin: me.isAdmin, isMainAdmin: isMainAdmin(me), email: me.email,
-      mustChangePassword: me.mustChangePassword === true },
+      mustChangePassword: me.mustChangePassword === true, ...numbersOf(me) },
     inviteCode: me.isAdmin ? flat.inviteCode : null,
     expenses: flat.expenses,
     payments: flat.payments,

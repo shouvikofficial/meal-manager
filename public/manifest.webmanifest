@@ -1,0 +1,12 @@
+{
+  "name": "Flat Manager",
+  "short_name": "Flat Manager",
+  "description": "Flat money manager for flatmates. Add what you bought, split equally, see who will pay whom.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a2e23",
+  "theme_color": "#0a2e23",
+  "icons": [
+    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

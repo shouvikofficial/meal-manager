@@ -526,9 +526,9 @@ p{margin:0}
   box-shadow:var(--shadow-l);
 }
 .brand{display:flex;align-items:center;gap:13px}
-.brand-mark{width:48px;height:48px;border-radius:15px;flex:none;display:flex;align-items:center;justify-content:center;
-  background:linear-gradient(140deg,var(--brand-2),var(--brand-dark));color:#fff;
-  box-shadow:0 10px 20px -8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35)}
+.brand-mark{width:48px;height:48px;border-radius:22%;flex:none;display:block;overflow:hidden;
+  box-shadow:0 10px 20px -8px rgba(0,0,0,.5)}
+.brand-mark img{width:100%;height:100%;display:block;object-fit:cover}
 .brand-name{font-size:20px;font-weight:800;letter-spacing:-.015em;color:#fff;line-height:1.15}
 .brand-sub{font-size:13px;color:#a8c8b8}
 .auth-hero h1{font-size:34px;line-height:1.14;letter-spacing:-.025em;margin:30px 0 12px;max-width:13ch}
@@ -614,7 +614,7 @@ p{margin:0}
 .splash-mark::before,.splash-mark::after{content:"";position:absolute;border-radius:50%;pointer-events:none}
 .splash-mark::before{inset:-16px;border:1.5px solid rgba(255,217,138,.45);animation:splashRing 1.6s ease-out infinite}
 .splash-mark::after{inset:-16px;border:1.5px solid rgba(255,255,255,.18);animation:splashRing 1.6s ease-out .55s infinite}
-.splash-mark .brand-mark{border-radius:26px;box-shadow:0 22px 40px -14px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.35)}
+.splash-mark .brand-mark{box-shadow:0 22px 40px -14px rgba(0,0,0,.6)}
 .splash-name{margin-top:30px;font-size:34px;font-weight:800;letter-spacing:-.025em;color:#fff;line-height:1.1}
 .splash-tag{margin-top:8px;color:#a8c8b8;font-size:15.5px}
 .splash-bar{margin-top:30px;width:168px;height:5px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden}
@@ -789,7 +789,7 @@ p{margin:0}
   .toast{left:16px;right:16px;width:auto;bottom:calc(112px + env(safe-area-inset-bottom))}
   .auth-split{display:flex;flex-direction:column;padding:0;max-width:none;height:100dvh}
   .auth-hero{border-radius:0;padding:22px 20px 36px;box-shadow:none;flex:none}
-  .auth-hero .brand-mark{width:42px;height:42px;border-radius:13px}
+  .auth-hero .brand-mark{width:42px;height:42px}
   .auth-hero h1{font-size:24px;margin:18px 0 7px;max-width:none}
   .auth-hero .lede{font-size:14px;line-height:1.5}
   /* tall form (choose-your-name step): compact hero so everything stays on one screen */
@@ -1355,3 +1355,159 @@ html[lang="bn"] .payment-group-head h3,html[lang="bn"] .more-group-label{
 .payment-side{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
 .payment-side .payment-delete-btn{width:28px;height:28px;border-color:transparent}
 .payment-side .payment-delete-btn:hover{border-color:#f2cfcc}
+
+/* ---------- Due row: ONE line, pill beside the names ----------
+   User still saw "অপেক্ষায় …" under the names, because the pill lived in
+   a column under them. The row is now a single grid line:
+   avatars | names | waiting pill | amount | Pay.
+   Only the names column can shrink (both names ellipsis), every other
+   part is flex:none / nowrap, so the pill can never wrap below — even
+   at 360px with long names and large amounts. */
+.due-row.compact{display:grid;align-items:center;row-gap:0;
+  grid-template-columns:auto minmax(0,1fr) auto auto 80px;
+  grid-template-areas:"avatars names pill amount pay";
+  column-gap:12px;min-height:58px;padding:9px 4px}
+.due-row.compact .due-avatars{grid-area:avatars}
+.due-row.compact{width:100%;max-width:100%}
+.due-row.compact .due-names{grid-area:names;display:flex;flex-direction:row;
+  align-items:center;gap:5px;min-width:0;overflow:hidden;
+  font-size:14.5px;line-height:1.3;white-space:nowrap}
+.due-row.compact .due-name{min-width:0;flex:0 1 auto;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.due-row.compact .due-name-arrow{flex:none}
+.due-row.compact .due-wait-pill{grid-area:pill;align-self:center;flex:none;
+  white-space:nowrap}
+.due-row.compact .due-kind{grid-area:pill;align-self:center;flex:none;
+  font-size:12px;color:var(--muted);white-space:nowrap}
+.due-row.compact .due-amount{grid-area:amount;align-self:center;flex:none;
+  white-space:nowrap;font-variant-numeric:tabular-nums}
+.due-row.compact .due-pay,.due-row.compact .due-pay-spacer{grid-area:pay;
+  align-self:center;justify-self:end;width:80px;white-space:nowrap}
+@media(max-width:767px){
+  /* a little more room for the row itself */
+  .main{padding-left:12px;padding-right:12px}
+  .card.who-pay-card,.card.due-card{padding-left:12px;padding-right:12px}
+  .due-row.compact{grid-template-columns:0 minmax(0,1fr) auto auto 52px;
+    column-gap:6px;min-height:54px;padding:8px 0}
+  /* On a phone the names matter more than the initial circles:
+     hiding the avatars gives the names ~40px back, so even
+     "Shouvik → Mohammad Shihan" stays readable beside the pill. */
+  .due-row.compact .due-avatars{display:none}
+  .due-row.compact .due-avatars{gap:0}
+  .due-row.compact .due-avatars .avatar{width:26px;height:26px;font-size:11.5px;
+    border:2px solid #fff}
+  .due-row.compact .due-avatars .avatar:last-child{margin-left:-11px}
+  .due-row.compact .due-avatars .due-arrow{display:none}
+  .due-row.compact .due-names{font-size:12.5px;gap:4px;letter-spacing:-.01em}
+  /* the kind text ("Your due" / "আপনি এটি পাবেন") is desktop-only;
+     on a phone it would steal the names' width for no new information */
+  .due-row.compact .due-kind{display:none}
+  .pill.due-wait-pill{font-size:10px;min-height:22px;padding:2px 7px 3px;gap:3px}
+  .pill.due-wait-pill svg{display:none}
+  .due-row.compact .due-amount{font-size:13.5px;letter-spacing:-.01em}
+  .due-row.compact .due-pay,.due-row.compact .due-pay-spacer{width:52px}
+  .due-row.compact .due-pay{min-height:38px;padding:0 3px;font-size:12.5px}
+  .due-row.compact .due-pay:disabled{font-size:11px}
+}
+@media(max-width:380px){
+  .due-row.compact{grid-template-columns:0 minmax(0,1fr) auto auto 50px;
+    column-gap:5px}
+  .due-row.compact .due-avatars .avatar{width:24px;height:24px;font-size:11px}
+  .due-row.compact .due-avatars .avatar:last-child{margin-left:-12px}
+  .due-row.compact .due-names{font-size:12px;gap:3px}
+  .pill.due-wait-pill{font-size:9.5px;padding:2px 6px 3px}
+  .due-row.compact .due-amount{font-size:13px}
+  .due-row.compact .due-pay,.due-row.compact .due-pay-spacer{width:50px}
+  .due-row.compact .due-pay{font-size:12px}
+  .due-row.compact .due-pay:disabled{font-size:10.5px}
+}
+
+/* ---------- bKash / Nagad copy-and-open pay box ---------- */
+.pay-method{display:flex;gap:6px}
+.pay-method button{flex:1;min-height:42px}
+.pay-send-box{margin-top:12px;border:1px solid #f0dcab;border-radius:14px;
+  background:linear-gradient(180deg,#fffaf0,#fff6e0);padding:13px 14px}
+.pay-send-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.pay-send-top span{display:block;font-size:12px;font-weight:700;color:var(--muted)}
+.pay-send-number{display:block;font-size:20px;font-weight:850;letter-spacing:.02em;
+  font-variant-numeric:tabular-nums;color:var(--ink);line-height:1.35}
+.pay-send-amount{text-align:right;flex:none}
+.pay-send-amount b{display:block;font-size:18px;font-weight:850;color:var(--brand-dark);
+  font-variant-numeric:tabular-nums;line-height:1.35}
+.pay-send-only{margin-top:9px;font-size:14.5px;font-weight:850;color:#8a3b00;
+  background:#ffe9c4;border:1px solid #eec27a;border-radius:10px;padding:8px 11px}
+.pay-steps{margin:10px 0 0;padding-left:21px;font-size:13.5px;line-height:1.55;color:var(--ink-2)}
+.pay-steps li{margin:3px 0}
+.pay-steps li::marker{font-weight:850;color:var(--brand-dark)}
+.pay-send-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.btn.pay-open-btn{flex:1 1 210px;min-height:46px;padding:10px 16px;font-size:14.5px}
+.pay-send-missing{font-size:13.5px;line-height:1.55;color:var(--ink-2)}
+.payment-method{font-weight:800;color:var(--brand-dark)}
+.account-numbers{margin-top:14px;border-top:1px solid var(--line);padding-top:13px}
+.account-numbers-head{display:flex;flex-direction:column;gap:1px}
+.account-numbers-head b{font-size:14.5px}
+.account-numbers-head span{font-size:12.5px;color:var(--muted);line-height:1.45}
+.account-numbers-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.account-numbers-grid label{margin-top:11px}
+.account-numbers-grid input{font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.account-numbers-save{margin-top:12px}
+@media(max-width:560px){
+  .account-numbers-grid{grid-template-columns:1fr;gap:0}
+  .pay-send-number{font-size:18px}
+  .btn.pay-open-btn{flex-basis:100%}
+}
+@media(max-width:767px){
+  /* both names share the width evenly, so neither is crushed to "S…" */
+  .due-row.compact .due-name{flex:1 1 0}
+  .account-numbers-grid{grid-template-columns:1fr 1fr;gap:8px}
+  .account-numbers-grid label{font-size:12.5px}
+  .account-numbers-grid input{padding:11px 10px}
+}
+
+/* ---------- Purchases: compact, grouped by date ---------- */
+.purchase-card{padding:14px 16px 10px}
+.purchase-tools{display:flex;gap:8px;margin-bottom:6px}
+.purchase-search{flex:1;min-width:0;position:relative;display:flex;align-items:center}
+.purchase-search>svg{position:absolute;left:13px;color:var(--faint);pointer-events:none}
+.purchase-search input{min-height:44px;padding:10px 38px 10px 40px;border-radius:999px}
+.purchase-clear{position:absolute;right:6px;width:32px;height:32px;border:0;border-radius:50%;
+  background:var(--bg-soft,#eef3f0);color:var(--muted);display:flex;align-items:center;justify-content:center}
+.purchase-filter{flex:none;width:auto;max-width:190px;min-height:44px;border-radius:999px;
+  padding:10px 38px 10px 15px;font-size:13.5px;font-weight:650}
+.purchase-group{margin-top:8px}
+.purchase-group-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 2px 3px}
+.purchase-group-head h3{font-size:12.5px;font-weight:800;letter-spacing:.02em;color:var(--muted)}
+.purchase-group-head span{font-size:12.5px;font-weight:750;color:var(--muted);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.purchase-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto auto;
+  align-items:center;column-gap:11px;padding:9px 2px;border-bottom:1px solid var(--line)}
+.purchase-row:last-child{border-bottom:0}
+.purchase-row .avatar.sm{width:36px;height:36px}
+.purchase-main{min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.purchase-main b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.purchase-main span{font-size:12px;color:var(--muted);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.purchase-amount{font-size:15.5px;font-weight:850;text-align:right;white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+.purchase-actions{display:flex;gap:5px}
+.purchase-actions-spacer{width:69px}
+.purchase-icon-btn{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);
+  background:#fff;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;
+  transition:color .15s,border-color .15s,background .15s}
+.purchase-icon-btn:hover{color:var(--brand-dark);border-color:var(--brand-soft-2);background:var(--brand-soft)}
+.purchase-icon-btn.danger:hover{color:var(--danger);border-color:#f2cfcc;background:var(--danger-soft)}
+.purchase-icon-btn:disabled{opacity:.5;cursor:default}
+.purchase-edit{grid-column:1/-1;padding:4px 0 10px}
+@media(max-width:767px){
+  .purchase-card{padding:12px 12px 8px}
+  .purchase-tools{gap:7px}
+  .purchase-filter{max-width:132px;padding-left:12px;font-size:12.5px}
+  .purchase-row{grid-template-columns:32px minmax(0,1fr) auto auto;column-gap:9px;padding:8px 0}
+  .purchase-row .avatar.sm{width:32px;height:32px;font-size:13px}
+  .purchase-main b{font-size:13.5px}
+  .purchase-main span{font-size:11.5px}
+  .purchase-amount{font-size:14.5px}
+  .purchase-icon-btn{width:30px;height:30px}
+  .purchase-actions-spacer{width:65px}
+}

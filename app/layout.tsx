@@ -4,6 +4,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Flat Manager — Flat Money, Clear and Fair",
   description: "Flat money manager for flatmates. Add what you bought, split equally, see who will pay whom.",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [{ url: "/logo.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/logo.svg", type: "image/svg+xml" }],
+  },
 };
 
 export const viewport = {

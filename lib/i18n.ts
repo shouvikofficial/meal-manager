@@ -267,6 +267,21 @@ export const BN: Record<string, string> = {
   "Save purchase": "কেনাকাটা সংরক্ষণ",
 
   // Purchases
+  "Recent first. Search or filter by who paid.":
+    "সাম্প্রতিক আগে। খুঁজুন অথবা কে টাকা দিয়েছে তা দিয়ে ফিল্টার করুন।",
+  "Total spent": "মোট খরচ",
+  "{count} purchases": "{count}টি কেনাকাটা",
+  "You paid": "আপনি দিয়েছেন",
+  "All time": "সব সময়",
+  "Search purchases": "কেনাকাটা খুঁজুন",
+  "Search item or person…": "জিনিস বা ব্যক্তি খুঁজুন…",
+  "Clear search": "খোঁজা মুছুন",
+  "No purchase found": "কোনো কেনাকাটা পাওয়া যায়নি",
+  "Try another item or person name.": "অন্য জিনিস বা ব্যক্তির নাম দিয়ে চেষ্টা করুন।",
+  "Each {amount}": "প্রত্যেকে {amount}",
+  " · Split: {names}": " · ভাগ: {names}",
+  " · {count} people": " · {count} জন",
+  "Show more purchases ({count})": "আরও কেনাকাটা দেখান ({count})",
   "Everything the flat bought. Total:": "ফ্ল্যাট যা যা কিনেছে। মোট:",
   "Nothing bought yet": "এখনো কিছু কেনা হয়নি",
   "Add your first purchase from the Add purchase section.":
@@ -318,6 +333,35 @@ export const BN: Record<string, string> = {
     " {amount} ইতিমধ্যে {name}-এর নিশ্চিত করার অপেক্ষায় আছে।",
   "After this, you can still pay {amount}.": "এরপরও আপনি {amount} দিতে পারবেন।",
   "After this, {name} can still pay {amount}.": "এরপরও {name} {amount} দিতে পারবে।",
+  "How did you pay?": "কীভাবে টাকা দিলেন?",
+  "Cash": "ক্যাশ",
+  "bKash": "bKash",
+  "Nagad": "Nagad",
+  "{name}'s {app} number": "{name}-এর {app} নম্বর",
+  "Amount to write": "যে পরিমাণ লিখবেন",
+  "Use Send Money only. Not Payment, not Cash Out.":
+    "শুধু Send Money ব্যবহার করুন। Payment নয়, Cash Out নয়।",
+  "Tap the button below. The number will copy and {app} will open.":
+    "নিচের বাটনে ট্যাপ করুন। নম্বর কপি হবে আর {app} খুলবে।",
+  "Tap Send Money only, then paste the number.":
+    "শুধু Send Money-তে ট্যাপ করুন, তারপর নম্বরটি পেস্ট করুন।",
+  "Write the amount {amount} and your PIN.":
+    "পরিমাণ {amount} আর আপনার PIN লিখুন।",
+  "Come back here and tap “I paid”. {name} will confirm.":
+    "এখানে ফিরে এসে “আমি দিয়েছি”-তে ট্যাপ করুন। {name} নিশ্চিত করবেন।",
+  "Copy number & open {app}": "নম্বর কপি করে {app} খুলুন",
+  "Copy amount": "পরিমাণ কপি করুন",
+  "{app} number copied: {number}": "{app} নম্বর কপি হয়েছে: {number}",
+  "Amount copied: {amount}": "পরিমাণ কপি হয়েছে: {amount}",
+  "Long-press the number to copy it.": "নম্বরটি লং-প্রেস করে কপি করুন।",
+  "{name} has not saved a {app} number yet. Ask {name} to add it in Members → Your account. You can still pay cash, then tap “I paid”.":
+    "{name} এখনো {app} নম্বর সংরক্ষণ করেননি। {name}-কে সদস্য → আপনার অ্যাকাউন্টে নম্বর যোগ করতে বলুন। আপনি ক্যাশে টাকা দিয়ে “আমি দিয়েছি”-তে ট্যাপ করতে পারবেন।",
+  "Your bKash / Nagad numbers": "আপনার bKash / Nagad নম্বর",
+  "Flatmates see your number when they pay you. Nobody else can see it.":
+    "ফ্ল্যাটমেটরা আপনাকে টাকা দেওয়ার সময় নম্বরটি দেখবে। আর কেউ দেখতে পারবে না।",
+  "bKash number (if you want)": "bKash নম্বর (চাইলে)",
+  "Nagad number (if you want)": "Nagad নম্বর (চাইলে)",
+  "Save numbers": "নম্বর সংরক্ষণ করুন",
   "Note / bKash TrxID (if you want)": "নোট / bKash TrxID (চাইলে)",
   "Example: bKash TrxID 9HX7…": "উদাহরণ: bKash TrxID 9HX7…",
   "I paid": "আমি দিয়েছি",
@@ -457,6 +501,8 @@ const SERVER_EXACT: Record<string, string> = {
   "New password saved. Welcome back.": "নতুন পাসওয়ার্ড সংরক্ষিত। আবার স্বাগতম।",
   "Password changed.": "পাসওয়ার্ড বদলেছে।",
   "Payment deleted.": "পেমেন্ট মুছে গেছে।",
+  "bKash / Nagad numbers saved.": "bKash / Nagad নম্বর সংরক্ষিত হয়েছে।",
+  "Please choose Cash, bKash or Nagad.": "ক্যাশ, bKash অথবা Nagad বেছে নিন।",
   "Purchase deleted.": "কেনাকাটা মুছে গেছে।",
   "Purchase saved.": "কেনাকাটা সংরক্ষিত।",
   "You are logged out.": "আপনি লগ আউট হয়েছেন।",
@@ -573,6 +619,8 @@ const SERVER_PATTERNS: [RegExp, string][] = [
   [/^(.+) is the main manager\. His password cannot be reset by a manager\.$/,
     "$1 প্রধান ম্যানেজার। ম্যানেজার তার পাসওয়ার্ড রিসেট করতে পারবেন না।"],
   [/^You can pay now (.+) only\.(.*)$/, "এখন শুধু $1 দিতে পারবেন।"],
+  [/^Please write a correct (.+) number, like 01712345678\. Or leave it empty\.$/,
+    "সঠিক $1 নম্বর লিখুন, যেমন 01712345678। অথবা খালি রাখুন।"],
   [/^This backup file is not correct\..*$/,
     "এই ব্যাকআপ ফাইল সঠিক নয়। সঠিক Flat Manager ব্যাকআপ ফাইল বেছে নিন।"],
 ];

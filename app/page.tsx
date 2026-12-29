@@ -71,6 +71,9 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   download: <><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5" /><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5V17" /></>,
   upload: <><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5" /><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5V17" /></>,
   dots: <><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.8-3.8" /></>,
+  edit: <><path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4z" /><path d="m14.5 6.5 3 3" /></>,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5" /></>,
   more: <><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
@@ -81,14 +84,9 @@ function Icon({ name, size = 21 }: { name: string; size?: number }) {
 }
 function BrandMark({ size = 48 }: { size?: number }) {
   return (
-    <div className="brand-mark" style={{ width: size, height: size }}>
-      <svg width={size * 0.58} height={size * 0.58} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M4 17.5h16" /><path d="M5.5 17.5a6.5 6.5 0 0 1 13 0" />
-        <path d="M12 8V6.2" /><circle cx="12" cy="5" r="1.1" fill="currentColor" stroke="none" />
-        <path d="M3 20.5h18" />
-      </svg>
-    </div>
+    <span className="brand-mark" style={{ width: size, height: size }}>
+      <img src="/logo.svg" alt="" aria-hidden="true" width={size} height={size} />
+    </span>
   );
 }
 function PageHead({ eyebrow, title, sub }: { eyebrow: string; title: React.ReactNode; sub: React.ReactNode }) {
@@ -334,7 +332,7 @@ export default function Page() {
         {section === "home" && <Home view={view} name={name} go={setSection} goPay={goPay} act={act} busy={busy} askConfirm={askConfirm} />}
         {section === "add" && <AddPurchase view={view} act={act} busy={busy} done={() => setSection("purchases")} />}
         {section === "purchases" && <Purchases view={view} name={name} act={act} busy={busy} askConfirm={askConfirm} />}
-        {section === "due" && <DueMoney view={view} name={name} act={act} busy={busy} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
+        {section === "due" && <DueMoney view={view} name={name} act={act} busy={busy} show={show} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
         {section === "monthly" && <Monthly view={view} name={name} />}
         {section === "history" && <History view={view} />}
         {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} confirmLogout={confirmLogout} />}
@@ -991,7 +989,7 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
               <Avatar name={name(p.fromId)} small />
               <div className="attn-main">
                 <b>{p.toId === view.me.id ? t("{from} paid you {amount}", { from: name(p.fromId), amount: money(p.amountCents) }) : t("{from} paid {to} {amount}", { from: name(p.fromId), to: name(p.toId), amount: money(p.amountCents) })}</b>
-                <span>{fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
+                <span>{t(p.method === "bkash" ? "bKash" : p.method === "nagad" ? "Nagad" : "Cash")} · {fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
               </div>
               <div className="attn-actions">
                 <button className="btn attn-btn" disabled={busy}
@@ -1008,7 +1006,7 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
           ))}
         </div>
       )}
-      <div className="card">
+      <div className="card who-pay-card">
         <div className="card-head"><div>
           <h2>{t("Who will pay whom")}</h2>
           <p className="sub">{t("Your dues come first. Tap Pay when you have paid.")}</p>
@@ -1053,31 +1051,33 @@ function DueRow({ view, name, line, goPay }: any) {
         : (mine ? t(" · All your due is waiting.")
           : t(" · All of {name}'s due is waiting.", { name: from })))
     : "";
+  /* One horizontal line, always: avatars | names | waiting pill |
+     amount | Pay. The names are the only flexible part — both names
+     shrink with an ellipsis — so the pill can never drop below. */
   return (
-    <div className="due-row compact">
-      <div className="due-people">
-        <span className="due-avatars" aria-hidden="true">
-          <Avatar name={from} small />
-          <span className="due-arrow"><Icon name="arrow" size={13} /></span>
-          <Avatar name={to} small />
-        </span>
-        <span className="due-names">
-          <b title={t("{from} will pay {to}", { from, to })}>{from} <span className="due-name-arrow">→</span> {to}</b>
-          <span className="due-names-sub">
-            {waiting === 0 && <span className="due-kind">{t(mine ? "Your due" : line.toId === view.me.id ? "You get this" : "Flat due")}</span>}
-            {waiting > 0 && (
-              <span className="pill wait due-wait-pill" title={waitingFull} aria-label={waitingFull}>
-                <Icon name="clock" size={11} />{t("Waiting {amount}", { amount: money(waiting) })}
-              </span>
-            )}
+    <div className={`due-row compact${waiting > 0 ? " has-waiting" : ""}`}>
+      <span className="due-avatars" aria-hidden="true">
+        <Avatar name={from} small />
+        <span className="due-arrow"><Icon name="arrow" size={13} /></span>
+        <Avatar name={to} small />
+      </span>
+      <b className="due-names" title={t("{from} will pay {to}", { from, to })}>
+        <span className="due-name">{from}</span>
+        <span className="due-name-arrow" aria-hidden="true">→</span>
+        <span className="due-name">{to}</span>
+      </b>
+      {waiting > 0
+        ? (
+          <span className="pill wait due-wait-pill" title={waitingFull} aria-label={waitingFull}>
+            <Icon name="clock" size={11} />{t("Waiting {amount}", { amount: money(waiting) })}
           </span>
-        </span>
-      </div>
+        )
+        : <span className="due-kind">{t(mine ? "Your due" : line.toId === view.me.id ? "You get this" : "Flat due")}</span>}
       <div className="due-amount">{money(line.amountCents)}</div>
       {canPay
         ? (payable > 0
           ? <button className="btn small due-pay" onClick={() => goPay(line)}>{t("Pay")}</button>
-          : <button className="btn small due-pay" disabled title={waitingFull}>{t("Waiting")}</button>)
+          : <button className="btn small due-pay" disabled title={waitingFull} aria-label={waitingFull}>{t("Waiting")}</button>)
         : <span className="due-pay-spacer" aria-hidden="true" />}
     </div>
   );
@@ -1265,92 +1265,195 @@ function AddPurchase({ view, act, busy, done }: any) {
 function Purchases({ view, name, act, busy, askConfirm }: any) {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<any>({});
+  const [query, setQuery] = useState("");
+  const [payerFilter, setPayerFilter] = useState("all");
+  const [visibleCount, setVisibleCount] = useState(15);
   const canTouch = (e: any) => view.me.isAdmin || e.addedBy === view.me.id;
+  const active = view.members.filter((m: any) => m.active);
+  const sorted = [...view.expenses].sort((a: any, b: any) =>
+    (b.date || "").localeCompare(a.date || "") ||
+    (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  const q = query.trim().toLowerCase();
+  const filtered = sorted.filter((e: any) =>
+    (payerFilter === "all" || e.payerId === payerFilter) &&
+    (!q || e.product.toLowerCase().includes(q) || name(e.payerId).toLowerCase().includes(q)));
+  const visible = filtered.slice(0, visibleCount);
+  const thisMonth = todayStr().slice(0, 7);
+  const monthTotal = view.expenses
+    .filter((e: any) => (e.date || "").startsWith(thisMonth))
+    .reduce((s: number, e: any) => s + e.priceCents, 0);
+  const youPaid = view.expenses
+    .filter((e: any) => e.payerId === view.me.id)
+    .reduce((s: number, e: any) => s + e.priceCents, 0);
+  const dayLabel = (date: string) => {
+    const today = todayStr();
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const yesterday = y.toLocaleDateString("en-CA");
+    return date === today ? t("Today") : date === yesterday ? t("Yesterday") : fmtDate(date);
+  };
+  // Group the visible rows by date, recent first, with a day total.
+  const groups: { date: string; items: any[]; total: number }[] = [];
+  for (const e of visible) {
+    const g = groups.find((x) => x.date === e.date);
+    if (g) { g.items.push(e); g.total += e.priceCents; }
+    else groups.push({ date: e.date, items: [e], total: e.priceCents });
+  }
+  const startEdit = (e: any) => {
+    const ids = e.participants ?? e.shares.map((s: any) => s.memberId);
+    const activeIds = active.map((m: any) => m.id);
+    setEditId(e.id);
+    setForm({
+      product: e.product, price: e.priceCents / 100, date: e.date, payerId: e.payerId,
+      splitMode: ids.length < activeIds.length ? "choose" : "all",
+      selected: ids.filter((id: string) => activeIds.includes(id)),
+    });
+  };
   return (
     <>
-      <PageHead eyebrow={t("Purchases")} title={t("Purchases")}
-        sub={<>{t("Everything the flat bought. Total:")} <b>{money(view.totalSpentCents)}</b></>} />
-      <div className="card">
-        {view.expenses.length === 0 && <Empty icon="receipt" title={t("Nothing bought yet")} text={t("Add your first purchase from the Add purchase section.")} />}
-        {view.expenses.map((e: any) => (
-          <div className="list-item" key={e.id}>
-            <Avatar name={name(e.payerId)} />
-            <div className="item-main">
-              <span className="item-title">{e.product}</span> · <span className="item-price">{money(e.priceCents)}</span>
-              <div className="muted">{t("Paid by {name} · {date} · Each person pays {amount}",
-                { name: name(e.payerId), date: fmtDate(e.date), amount: money(e.shares[0]?.shareCents ?? 0) })}
-                {e.participants && e.participants.length < view.members.filter((m: any) => m.active).length &&
-                  t(" · Split between {names}", { names: e.participants.map((id: string) => name(id)).join(", ") })}
-              </div>
-            </div>
-            <span className="spacer" />
-            {canTouch(e) && editId !== e.id && (
-              <>
-                <button className="btn ghost small" onClick={() => {
-                  const ids = e.participants ?? e.shares.map((s: any) => s.memberId);
-                  const activeIds = view.members.filter((m: any) => m.active).map((m: any) => m.id);
-                  setEditId(e.id);
-                  setForm({
-                    product: e.product, price: e.priceCents / 100, date: e.date, payerId: e.payerId,
-                    splitMode: ids.length < activeIds.length ? "choose" : "all",
-                    selected: ids.filter((id: string) => activeIds.includes(id)),
-                  });
-                }}>{t("Change")}</button>
-                <button className="btn danger-ghost" disabled={busy}
-                  onClick={async () => { if (await askConfirm({ title: t("Delete {product}?", { product: e.product }), message: t("Price {amount}. This purchase will be removed for everyone.", { amount: money(e.priceCents) }), actionLabel: t("Delete"), danger: true })) act("deleteExpense", { id: e.id }); }}>{t("Delete")}</button>
-              </>
-            )}
-            {editId === e.id && (
-              <div style={{ width: "100%" }}>
-                <label>{t("What was bought?")}</label>
-                <input value={form.product} onChange={(ev) => setForm({ ...form, product: ev.target.value })} />
-                <label>{t("Price (৳)")}</label>
-                <input type="number" inputMode="decimal" value={form.price} onChange={(ev) => setForm({ ...form, price: ev.target.value })} />
-                <label>{t("Date")}</label>
-                <input type="date" value={form.date} onChange={(ev) => setForm({ ...form, date: ev.target.value })} />
-                {view.me.isAdmin && (<><label>{t("Who paid?")}</label>
-                  <select value={form.payerId} onChange={(ev) => setForm({ ...form, payerId: ev.target.value })}>
-                    {view.members.filter((m: any) => m.active).map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                  </select></>)}
-                <SplitChooser members={view.members.filter((m: any) => m.active)}
-                  mode={form.splitMode ?? "all"}
-                  setMode={(mode: string) => setForm({ ...form, splitMode: mode })}
-                  selected={form.selected ?? []}
-                  setSelected={(selected: string[]) => setForm({ ...form, selected })}
-                  payerId={form.payerId} />
-                {Number(form.price) > 0 && (
-                  <div className="split-preview">
-                    <span className="split-preview-ico"><Icon name="split" size={17} /></span>
-                    <span>{t("Each person pays")} <b>{money(Math.round((Number(form.price) * 100) /
-                      (form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
-                        : view.members.filter((m: any) => m.active).length)))}</b> {t("· split between {count} people", {
-                      count: form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
-                        : view.members.filter((m: any) => m.active).length })}</span>
-                  </div>
-                )}
-                <div className="row" style={{ marginTop: 16 }}>
-                  <button className="btn small" disabled={busy}
-                    onClick={async () => {
-                      const { splitMode, selected, ...rest } = form;
-                      const args: any = { id: e.id, ...rest };
-                      args.participantIds = splitMode === "choose" ? selected
-                        : view.members.filter((m: any) => m.active).map((m: any) => m.id);
-                      if (await act("editExpense", args)) setEditId(null);
-                    }}>{t("Save")}</button>
-                  <button className="btn ghost small" onClick={() => setEditId(null)}>{t("Cancel")}</button>
-                </div>
-              </div>
+      <div className="add-head due-head">
+        <div>
+          <span className="eyebrow">{t("Purchases")}</span>
+          <h1>{t("Purchases")}</h1>
+        </div>
+        <p>{t("Recent first. Search or filter by who paid.")}</p>
+      </div>
+      <div className="due-summary" role="status">
+        <div className="due-stat get"><span>{t("Total spent")}</span><b>{money(view.totalSpentCents)}</b>
+          <small>{t("{count} purchases", { count: view.expenses.length })}</small></div>
+        <div className="due-stat"><span>{t("This month")}</span><b>{money(monthTotal)}</b>
+          <small>{fmtDate(todayStr()).replace(/^\d+ /, "")}</small></div>
+        <div className="due-stat wait"><span>{t("You paid")}</span><b>{money(youPaid)}</b>
+          <small>{t("All time")}</small></div>
+      </div>
+      <div className="card purchase-card">
+        <div className="purchase-tools">
+          <div className="purchase-search">
+            <Icon name="search" size={17} />
+            <input value={query} autoComplete="off" aria-label={t("Search purchases")}
+              placeholder={t("Search item or person…")}
+              onChange={(e) => { setQuery(e.target.value); setVisibleCount(15); }} />
+            {query && (
+              <button type="button" className="purchase-clear" aria-label={t("Clear search")}
+                onClick={() => { setQuery(""); setVisibleCount(15); }}>
+                <Icon name="x" size={15} />
+              </button>
             )}
           </div>
-        ))}
+          <select className="purchase-filter" value={payerFilter} aria-label={t("Who paid?")}
+            onChange={(e) => { setPayerFilter(e.target.value); setVisibleCount(15); }}>
+            <option value="all">{t("All flatmates")}</option>
+            {active.map((m: any) => (
+              <option key={m.id} value={m.id}>{m.id === view.me.id ? t("{name} (you)", { name: m.name }) : m.name}</option>
+            ))}
+          </select>
+        </div>
+        {view.expenses.length === 0
+          ? <Empty icon="receipt" title={t("Nothing bought yet")} text={t("Add your first purchase from the Add purchase section.")} />
+          : filtered.length === 0
+            ? <Empty icon="search" title={t("No purchase found")} text={t("Try another item or person name.")} />
+            : groups.map((g) => (
+              <section className="purchase-group" key={g.date} aria-label={dayLabel(g.date)}>
+                <div className="purchase-group-head">
+                  <h3>{dayLabel(g.date)}</h3>
+                  <span>{money(g.total)}</span>
+                </div>
+                {g.items.map((e: any) => {
+                  const splitIds = e.participants ?? e.shares.map((s: any) => s.memberId);
+                  const subset = splitIds.length < active.length;
+                  return (
+                    <div className="purchase-row" key={e.id}>
+                      <Avatar name={name(e.payerId)} small />
+                      <div className="purchase-main">
+                        <b title={e.product}>{e.product}</b>
+                        <span title={t("Paid by {name}", { name: name(e.payerId) })}>
+                          {name(e.payerId)} · {t("Each {amount}", { amount: money(e.shares[0]?.shareCents ?? 0) })}
+                          {subset
+                            ? t(" · Split: {names}", { names: splitIds.map((id: string) => name(id)).join(", ") })
+                            : t(" · {count} people", { count: splitIds.length })}
+                        </span>
+                      </div>
+                      <div className="purchase-amount">{money(e.priceCents)}</div>
+                      {canTouch(e) && editId !== e.id ? (
+                        <div className="purchase-actions">
+                          <button type="button" className="purchase-icon-btn" disabled={busy}
+                            aria-label={t("Change")} title={t("Change")} onClick={() => startEdit(e)}>
+                            <Icon name="edit" size={15} />
+                          </button>
+                          <button type="button" className="purchase-icon-btn danger" disabled={busy}
+                            aria-label={t("Delete")} title={t("Delete")}
+                            onClick={async () => { if (await askConfirm({ title: t("Delete {product}?", { product: e.product }), message: t("Price {amount}. This purchase will be removed for everyone.", { amount: money(e.priceCents) }), actionLabel: t("Delete"), danger: true })) act("deleteExpense", { id: e.id }); }}>
+                            <Icon name="trash" size={15} />
+                          </button>
+                        </div>
+                      ) : <span className="purchase-actions-spacer" aria-hidden="true" />}
+                      {editId === e.id && (
+                        <div className="purchase-edit">
+                          <label>{t("What was bought?")}</label>
+                          <input value={form.product} onChange={(ev) => setForm({ ...form, product: ev.target.value })} />
+                          <label>{t("Price (৳)")}</label>
+                          <input type="number" inputMode="decimal" value={form.price} onChange={(ev) => setForm({ ...form, price: ev.target.value })} />
+                          <label>{t("Date")}</label>
+                          <input type="date" value={form.date} onChange={(ev) => setForm({ ...form, date: ev.target.value })} />
+                          {view.me.isAdmin && (<><label>{t("Who paid?")}</label>
+                            <select value={form.payerId} onChange={(ev) => setForm({ ...form, payerId: ev.target.value })}>
+                              {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                            </select></>)}
+                          <SplitChooser members={active}
+                            mode={form.splitMode ?? "all"}
+                            setMode={(mode: string) => setForm({ ...form, splitMode: mode })}
+                            selected={form.selected ?? []}
+                            setSelected={(selected: string[]) => setForm({ ...form, selected })}
+                            payerId={form.payerId} />
+                          {Number(form.price) > 0 && (
+                            <div className="split-preview">
+                              <span className="split-preview-ico"><Icon name="split" size={17} /></span>
+                              <span>{t("Each person pays")} <b>{money(Math.round((Number(form.price) * 100) /
+                                (form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
+                                  : active.length)))}</b> {t("· split between {count} people", {
+                                count: form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
+                                  : active.length })}</span>
+                            </div>
+                          )}
+                          <div className="row" style={{ marginTop: 16 }}>
+                            <button className="btn small" disabled={busy}
+                              onClick={async () => {
+                                const { splitMode, selected, ...rest } = form;
+                                const args: any = { id: e.id, ...rest };
+                                args.participantIds = splitMode === "choose" ? selected
+                                  : active.map((m: any) => m.id);
+                                if (await act("editExpense", args)) setEditId(null);
+                              }}>{t("Save")}</button>
+                            <button className="btn ghost small" onClick={() => setEditId(null)}>{t("Cancel")}</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+            ))}
+        {filtered.length > visible.length && (
+          <button type="button" className="payment-show-all"
+            onClick={() => setVisibleCount((c) => c + 15)}>
+            {t("Show more purchases ({count})", { count: filtered.length - visible.length })}
+            <Icon name="chevD" size={15} />
+          </button>
+        )}
+        {visibleCount > 15 && filtered.length > 15 && (
+          <button type="button" className="payment-show-all"
+            onClick={() => setVisibleCount(15)}>
+            {t("Show less")}
+          </button>
+        )}
       </div>
     </>
   );
 }
 
-function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: any) {
+function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfirm }: any) {
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   const [toId, setToId] = useState(""); const [amount, setAmount] = useState(""); const [note, setNote] = useState("");
+  const [method, setMethod] = useState<"cash" | "bkash" | "nagad">("cash");
   const [fromId, setFromId] = useState(view.me.id);
   const [showAllPayments, setShowAllPayments] = useState(false);
   useEffect(() => {
@@ -1372,6 +1475,48 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
   const amountCents = Math.round(Number(amount) * 100);
   const amountTooMuch = !!chosenDue && Number(amount) > 0 && amountCents > chosenPayable;
   const mine = fromId === view.me.id;
+  const receiver = view.members.find((m: any) => m.id === toId);
+  const receiverNumber = method === "bkash" ? receiver?.bkashNumber
+    : method === "nagad" ? receiver?.nagadNumber : null;
+  const appName = method === "bkash" ? "bKash" : "Nagad";
+  const copyText = async (text: string, okMsg: string) => {
+    try { await navigator.clipboard.writeText(text); show(okMsg); return true; }
+    catch {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+      ta.remove();
+      show(ok ? okMsg : t("Long-press the number to copy it."), !ok);
+      return ok;
+    }
+  };
+  /* Copy the receiver number, then open bKash/Nagad. Android: launch
+     the app by its official package, Play Store if not installed.
+     iPhone: App Store page (shows Open if installed). Other: official
+     website. The money itself is sent inside bKash/Nagad — this app
+     only copies the number and records the payment. */
+  const copyAndOpenApp = async () => {
+    if (!receiverNumber) return;
+    await copyText(receiverNumber, t("{app} number copied: {number}", { app: appName, number: receiverNumber }));
+    const pkg = method === "bkash" ? "com.bKash.customerapp" : "com.konasl.nagad";
+    const play = `https://play.google.com/store/apps/details?id=${pkg}`;
+    const store = method === "bkash"
+      ? "https://apps.apple.com/app/bkash/id1351183172"
+      : "https://apps.apple.com/app/nagad/id1471844924";
+    const site = method === "bkash" ? "https://www.bkash.com" : "https://nagad.com.bd";
+    const ua = navigator.userAgent || "";
+    if (/android/i.test(ua)) {
+      window.location.href = "intent:#Intent;action=android.intent.action.MAIN;"
+        + "category=android.intent.category.LAUNCHER;package=" + pkg
+        + ";S.browser_fallback_url=" + encodeURIComponent(play) + ";end";
+    } else if (/iphone|ipad|ipod/i.test(ua)) {
+      window.open(store, "_blank");
+    } else {
+      window.open(site, "_blank");
+    }
+  };
   const youPay = view.dues.filter((d: any) => d.fromId === view.me.id)
     .reduce((sum: number, d: any) => sum + d.amountCents, 0);
   const youGet = view.dues.filter((d: any) => d.toId === view.me.id)
@@ -1415,7 +1560,8 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
             {name(p.fromId)} <span className="due-name-arrow">→</span> {name(p.toId)}
           </b>
           <span className="payment-sub">
-            <span className={"payment-status-text " + p.status}>{statusText}</span>
+            <span className="payment-method">{t(p.method === "bkash" ? "bKash" : p.method === "nagad" ? "Nagad" : "Cash")}</span>
+            <span className={"payment-status-text " + p.status}>· {statusText}</span>
             <span className="payment-date">· {fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
           </span>
         </div>
@@ -1523,12 +1669,61 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
                 )}
                 {chosenDue && Number(amount) > 0 && !amountTooMuch && amountCents < chosenPayable &&
                   <p style={{ marginTop: 10 }}><span className="pill wait">{mine ? t("After this, you can still pay {amount}.", { amount: money(chosenPayable - amountCents) }) : t("After this, {name} can still pay {amount}.", { name: name(fromId), amount: money(chosenPayable - amountCents) })}</span></p>}
+                <label>{t("How did you pay?")}</label>
+                <div className="date-quick pay-method" role="group" aria-label={t("How did you pay?")}>
+                  {(["cash", "bkash", "nagad"] as const).map((m) => (
+                    <button type="button" key={m} className={method === m ? "on" : ""}
+                      aria-pressed={method === m} onClick={() => setMethod(m)}>
+                      {t(m === "cash" ? "Cash" : m === "bkash" ? "bKash" : "Nagad")}
+                    </button>
+                  ))}
+                </div>
+                {method !== "cash" && chosenDue && (
+                  <div className="pay-send-box">
+                    {receiverNumber ? (
+                      <>
+                        <div className="pay-send-top">
+                          <div>
+                            <span>{t("{name}'s {app} number", { name: name(toId), app: appName })}</span>
+                            <b className="pay-send-number">{receiverNumber}</b>
+                          </div>
+                          <div className="pay-send-amount">
+                            <span>{t("Amount to write")}</span>
+                            <b>{Number(amount) > 0 ? money(amountCents) : "—"}</b>
+                          </div>
+                        </div>
+                        <p className="pay-send-only">{t("Use Send Money only. Not Payment, not Cash Out.")}</p>
+                        <ol className="pay-steps">
+                          <li>{t("Tap the button below. The number will copy and {app} will open.", { app: appName })}</li>
+                          <li>{t("Tap Send Money only, then paste the number.")}</li>
+                          <li>{t("Write the amount {amount} and your PIN.", { amount: Number(amount) > 0 ? money(amountCents) : "৳…" })}</li>
+                          <li>{t("Come back here and tap “I paid”. {name} will confirm.", { name: name(toId) })}</li>
+                        </ol>
+                        <div className="pay-send-actions">
+                          <button type="button" className="btn pay-open-btn" disabled={busy}
+                            onClick={copyAndOpenApp}>
+                            <Icon name="copy" size={16} />{t("Copy number & open {app}", { app: appName })}
+                          </button>
+                          <button type="button" className="btn ghost small" disabled={busy || !(Number(amount) > 0)}
+                            onClick={() => copyText(String(Number(amount)), t("Amount copied: {amount}", { amount: money(amountCents) }))}>
+                            {t("Copy amount")}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="pay-send-missing">
+                        {t("{name} has not saved a {app} number yet. Ask {name} to add it in Members → Your account. You can still pay cash, then tap “I paid”.",
+                          { name: name(toId), app: appName })}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <label>{t("Note / bKash TrxID (if you want)")}</label>
                 <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("Example: bKash TrxID 9HX7…")} />
                 <div style={{ height: 16 }} />
                 <button className="btn" style={{ width: "100%" }}
                   disabled={busy || !toId || amountTooMuch || !(Number(amount) > 0)}
-                  onClick={async () => { if (await act("recordPayment", { fromId, toId, amount, note })) { setAmount(""); setNote(""); setToId(""); } }}>
+                  onClick={async () => { if (await act("recordPayment", { fromId, toId, amount, note, method })) { setAmount(""); setNote(""); setToId(""); setMethod("cash"); } }}>
                   {toId ? t("I paid {name}", { name: name(toId) }) : t("I paid")}
                 </button>
               </>
@@ -1761,6 +1956,8 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
   const [downloading, setDownloading] = useState(false);
   const [flatNameInput, setFlatNameInput] = useState(view.flatName ?? "");
   const [showChangePw, setShowChangePw] = useState(false);
+  const [bkashInput, setBkashInput] = useState(view.me.bkashNumber ?? "");
+  const [nagadInput, setNagadInput] = useState(view.me.nagadNumber ?? "");
   const [curPw, setCurPw] = useState(""); const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -1986,6 +2183,28 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
               <Icon name="logout" size={16} />{t("Log out")}
             </button>
           </div>
+        </div>
+        <div className="account-numbers">
+          <div className="account-numbers-head">
+            <b>{t("Your bKash / Nagad numbers")}</b>
+            <span>{t("Flatmates see your number when they pay you. Nobody else can see it.")}</span>
+          </div>
+          <div className="account-numbers-grid">
+            <div>
+              <label htmlFor="bkash-number">{t("bKash number (if you want)")}</label>
+              <input id="bkash-number" value={bkashInput} inputMode="tel" autoComplete="tel"
+                placeholder="01712345678" onChange={(e) => setBkashInput(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="nagad-number">{t("Nagad number (if you want)")}</label>
+              <input id="nagad-number" value={nagadInput} inputMode="tel" autoComplete="tel"
+                placeholder="01712345678" onChange={(e) => setNagadInput(e.target.value)} />
+            </div>
+          </div>
+          <button className="btn ghost small account-numbers-save" disabled={busy}
+            onClick={() => act("savePaymentNumbers", { bkashNumber: bkashInput, nagadNumber: nagadInput })}>
+            {t("Save numbers")}
+          </button>
         </div>
         {showChangePw && (
           <div className="change-pw">
