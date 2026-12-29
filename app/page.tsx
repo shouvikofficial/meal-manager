@@ -475,10 +475,13 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
         <div className="card-head"><div><h2>Everyone</h2>
         <p className="sub">Each flatmate&apos;s money right now.</p></div></div>
         {view.members.filter((m: any) => m.active).map((m: any) => (
-          <div className="list-item" key={m.id}>
-            <Avatar name={m.name} /><b>{m.name}</b>
-            {m.isMainAdmin ? <span className="pill admin">Main manager</span> : m.isAdmin && <span className="pill admin">Manager</span>}
-            <span className="spacer" /><BalanceText cents={m.balanceCents} />
+          <div className="member-row" key={m.id}>
+            <Avatar name={m.name} />
+            <div className="member-row-id">
+              <b className="member-row-name">{m.name}</b>
+              {m.isMainAdmin ? <span className="pill admin">Main manager</span> : m.isAdmin && <span className="pill admin">Manager</span>}
+            </div>
+            <div className="member-row-money"><BalanceText cents={m.balanceCents} /></div>
           </div>
         ))}
       </div>
@@ -879,9 +882,12 @@ function Monthly({ view, name }: any) {
             .filter((e: any) => { const d = new Date(e.date + "T12:00:00"); return e.payerId === m.id && d.getFullYear() === ym.y && d.getMonth() === ym.m; })
             .reduce((s: number, e: any) => s + e.priceCents, 0);
           return (
-            <div className="list-item" key={m.id}>
-              <Avatar name={m.name} /><b>{m.name}</b><span className="spacer" />
-              <span className="muted">Paid this month</span><b>{money(paid)}</b>
+            <div className="member-row" key={m.id}>
+              <Avatar name={m.name} />
+              <div className="member-row-id"><b className="member-row-name">{m.name}</b></div>
+              <div className="member-row-money">
+                <span className="muted">Paid this month</span> <b>{money(paid)}</b>
+              </div>
             </div>
           );
         })}

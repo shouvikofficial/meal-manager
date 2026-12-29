@@ -105,6 +105,17 @@ p{margin:0}
 .item-main{min-width:0;flex:1 1 190px}
 .item-title{font-weight:700;overflow-wrap:anywhere}
 .item-price{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* member rows (Home "Everyone", Monthly person-by-person): one fixed grid on
+   every row — avatar | name + role pill | money right — so a long balance or
+   role pill can never push the money onto a new line or change the row height */
+.member-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;
+  column-gap:13px;min-height:84px;padding:13px 2px;border-bottom:1px solid var(--line)}
+.member-row:last-child{border-bottom:0}
+.member-row-id{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;min-width:0}
+.member-row-name{font-weight:750;line-height:1.25;overflow-wrap:anywhere}
+.member-row .pill{white-space:nowrap}
+.member-row-money{justify-self:end;text-align:right;white-space:nowrap;
+  font-variant-numeric:tabular-nums;line-height:1.35}
 
 /* stat cards */
 .stat{position:relative;overflow:hidden;padding:20px 22px}
@@ -285,6 +296,7 @@ p{margin:0}
   padding:20px;display:flex;flex-direction:column;gap:16px;transition:border-color .15s,box-shadow .15s}
 .member-card:hover{border-color:var(--line-strong);box-shadow:var(--shadow-l)}
 .member-top{display:flex;align-items:center;gap:14px;min-width:0}
+@media(min-width:768px){.member-top{min-height:90px}}
 .member-avatar .avatar{width:58px;height:58px;font-size:23px;box-shadow:0 10px 20px -10px rgba(13,43,34,.45)}
 .member-id{min-width:0}
 .member-name{font-size:18px;font-weight:800;letter-spacing:-.015em;overflow-wrap:anywhere;line-height:1.25}
@@ -508,6 +520,9 @@ p{margin:0}
   .cal-day{min-height:62px;padding:6px;border-radius:11px}
   .cal-total{font-size:10.5px}
   .cal-head{font-size:10.5px}
+  .member-row{column-gap:11px;padding:13px 0}
+  .member-row .pill{font-size:11.5px;padding:2px 9px}
+  .member-row-money{font-size:14.5px}
   .due-row{padding:14px;column-gap:12px;row-gap:10px}
   .due-pay{width:104px}
   .due-amount{font-size:21px}
