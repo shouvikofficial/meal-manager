@@ -2,6 +2,7 @@ import assert from "node:assert";
 import {
   seedState, applyAction, balances, whoWillPayWhom, calendarMonth,
   pruneHistory, memberForToken, publicView, AppError,
+  applyOneTimeReset, RESET_EPOCH,
 } from "../lib/core.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
@@ -301,6 +302,65 @@ ok("history older than 2 months removed; money data stays");
   const view = publicView(t, tShihan);
   assert(view.dues.every((d) => typeof d.waitingCents === "number" && typeof d.payableCents === "number"));
   ok("multiple waiting payments: due grows, second request allowed, over-payable refused, confirm/reject separately");
+}
+
+// One-time fresh-start reset: clear records once, keep members/accounts/invite
+{
+  const r = seedState();
+  const [rShouvik, rShihan] = r.members;
+  const adminRes = applyAction(r, null, "createAccount",
+    { memberId: rShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(r, null, "createAccount",
+    { memberId: rShihan.id, email: "shihan3@example.com", password: "secret1", code: r.inviteCode }, SETUP);
+  // Records of every kind: purchase, waiting payment, confirmed payment, history
+  applyAction(r, rShouvik.id, "addExpense", { product: "Rice", price: 800, date: "2026-12-29" }, SETUP);
+  applyAction(r, rShihan.id, "recordPayment", { toId: rShouvik.id, amount: 100 }, SETUP);
+  applyAction(r, rShouvik.id, "decidePayment", { id: r.payments[0].id, confirm: true }, SETUP);
+  applyAction(r, rShihan.id, "recordPayment", { toId: rShouvik.id, amount: 50 }, SETUP);
+  assert(r.expenses.length && r.payments.some((p) => p.status === "confirmed")
+    && r.payments.some((p) => p.status === "waiting") && r.history.length);
+  assert([...balances(r).values()].some((v) => v !== 0));
+
+  // Simulate old saved data from before the reset existed, then a state
+  // load (JSON round-trip = what the database stores and returns).
+  delete r.resetEpoch;
+  const membersBefore = JSON.parse(JSON.stringify(r.members));
+  const sessionsBefore = JSON.parse(JSON.stringify(r.sessions));
+  const inviteBefore = r.inviteCode;
+  const loaded = JSON.parse(JSON.stringify(r));
+  assert.equal(applyOneTimeReset(loaded), true, "first load runs the reset");
+  assert.deepEqual(loaded.expenses, []);
+  assert.deepEqual(loaded.payments, []);
+  assert.deepEqual(loaded.history, []);
+  assert.equal(loaded.resetEpoch, RESET_EPOCH);
+  assert([...balances(loaded).values()].every((v) => v === 0), "all dues/balances zero");
+  assert.deepEqual(whoWillPayWhom(loaded), []);
+  // Members, accounts, roles, sessions and invite code are untouched
+  assert.deepEqual(loaded.members, membersBefore);
+  assert.deepEqual(loaded.sessions, sessionsBefore);
+  assert.equal(loaded.inviteCode, inviteBefore);
+  assert.equal(memberForToken(loaded, adminRes.sessionToken)?.id, rShouvik.id,
+    "existing login session still works after reset");
+  const view = publicView(loaded, loaded.members[0]);
+  assert.equal(view.totalSpentCents, 0);
+  assert(view.members.every((m) => m.balanceCents === 0));
+
+  // New records after the reset survive the next load (reset runs once only)
+  applyAction(loaded, rShouvik.id, "addExpense", { product: "Egg", price: 400, date: "2026-12-30" }, SETUP);
+  const reloaded = JSON.parse(JSON.stringify(loaded));
+  assert.equal(applyOneTimeReset(reloaded), false, "second load must not reset again");
+  assert.equal(reloaded.expenses.length, 1);
+  assert.equal(reloaded.expenses[0].product, "Egg");
+  assert(reloaded.history.length > 0, "new history kept");
+  assert([...balances(reloaded).values()].some((v) => v !== 0), "new dues kept");
+
+  // A mismatched (older) epoch also resets; fresh seed data is already marked
+  const stale = JSON.parse(JSON.stringify(reloaded));
+  stale.resetEpoch = "some-older-epoch";
+  assert.equal(applyOneTimeReset(stale), true);
+  assert.deepEqual(stale.expenses, []);
+  assert.equal(applyOneTimeReset(seedState()), false, "fresh seed needs no reset");
+  ok("one-time reset clears purchases/payments/history once; members/accounts/sessions/invite kept; new records survive");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

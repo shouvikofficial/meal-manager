@@ -19,7 +19,29 @@ export type Session = { tokenHash: string; memberId: string; expiresAt: string }
 export type State = {
   members: Member[]; expenses: Expense[]; payments: Payment[];
   history: HistoryItem[]; sessions: Session[]; inviteCode: string;
+  /** Marker for the one-time fresh-start reset below. Absent in older data. */
+  resetEpoch?: string;
 };
+
+/**
+ * One-time fresh start (requested 2026-12-29, before giving the app to the
+ * flatmates): on the first state load after deploy, all purchases, payments
+ * and history are cleared and every due/balance goes back to zero, while
+ * members, accounts, roles, sessions and the invite code are kept. The
+ * epoch is then stored, so it never runs again. To reset again in future,
+ * change this value to a new unique string.
+ */
+export const RESET_EPOCH = "fresh-start-2026-12-29";
+
+/** Runs the one-time reset if needed. Returns true when state changed. */
+export function applyOneTimeReset(state: State): boolean {
+  if (state.resetEpoch === RESET_EPOCH) return false;
+  state.expenses = [];
+  state.payments = [];
+  state.history = [];
+  state.resetEpoch = RESET_EPOCH;
+  return true;
+}
 
 export const uid = (): string => randomBytes(9).toString("hex");
 /** Fresh invite code, always different from the current one. */
@@ -42,6 +64,7 @@ export function seedState(): State {
     })),
     expenses: [], payments: [], history: [], sessions: [],
     inviteCode: randomBytes(4).toString("hex").toUpperCase(),
+    resetEpoch: RESET_EPOCH,
   };
 }
 
