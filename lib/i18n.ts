@@ -333,6 +333,7 @@ export const BN: Record<string, string> = {
   "Finished payments": "শেষ হওয়া পেমেন্ট",
   "{from} paid {to}": "{from} {to}-কে দিয়েছেন",
   "✓ Got the money": "✓ টাকা পেয়েছেন",
+  "Got the money": "টাকা পেয়েছেন",
   "Waiting for {name}": "{name}-এর অপেক্ষায়",
   "Did not get the money": "টাকা পাননি",
   "Delete this payment?": "এই পেমেন্ট মুছবেন?",

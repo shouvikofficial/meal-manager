@@ -1296,3 +1296,62 @@ html[lang="bn"] .payment-group-head h3,html[lang="bn"] .more-group-label{
   .lang-toggle.side button{padding:0 2px;font-size:11px}
   .who-card{justify-content:center}
 }
+
+/* ---------- Payments + confirm: simple and clean ----------
+   No pills, dots, badges or highlights. One clear line per payment:
+   avatars, name -> name, amount right; status is plain coloured text
+   with the date. Buttons only where an action is needed. */
+.card.attn.compact{border-color:var(--line);background:#fff;padding:14px 16px 6px}
+.attn-head{padding-bottom:2px}
+.attn-head h2{font-size:16px}
+.attn-row{padding:10px 0;border-top:1px solid var(--line);row-gap:8px}
+.attn-main b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.attn-main span{font-size:12px}
+.btn.attn-btn{flex:none;width:auto;min-height:36px;padding:0 16px;font-size:13px}
+@media(max-width:767px){
+  .attn-actions{justify-content:flex-end}
+  .btn.attn-btn{flex:1 1 0;max-width:170px;padding:0 10px}
+}
+.payments-card{padding-bottom:8px}
+.payment-group{margin-top:4px}
+.payment-group + .payment-group{margin-top:18px}
+.payment-group-head{margin:0 0 2px;font-size:12.5px;font-weight:700;
+  letter-spacing:.02em;text-transform:none;color:var(--muted)}
+.payment-row{column-gap:10px;row-gap:8px;padding:9px 0;border-radius:0;
+  border-bottom:1px solid var(--line)}
+.payment-row.waiting{background:none}
+.payment-row .due-avatars{gap:0}
+.payment-row .due-avatars .avatar:last-child{margin-left:-9px;border:2px solid #fff}
+.payment-main{gap:1px}
+.payment-main>b{font-size:14px;font-weight:700;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.payment-sub{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:12px;color:var(--muted)}
+.payment-status-text{font-weight:650}
+.payment-status-text.confirmed{color:var(--brand-dark)}
+.payment-status-text.waiting{color:#8a6100}
+.payment-status-text.rejected{color:var(--danger)}
+.payment-date{font-size:12px}
+.payment-amount{font-size:15px;font-weight:800}
+.payment-actions{gap:8px}
+.btn.payment-action-btn{flex:none;width:auto;min-height:36px;padding:0 16px;font-size:13px}
+.payment-delete-btn{flex:none;width:36px;height:36px;padding:0;border-radius:50%;
+  border:1px solid var(--line);background:#fff;color:var(--faint);
+  display:inline-flex;align-items:center;justify-content:center;
+  transition:color .15s,border-color .15s,background .15s}
+.payment-delete-btn:hover{color:var(--danger);border-color:#f2cfcc;background:var(--danger-soft)}
+.payment-delete-btn:disabled{opacity:.5;cursor:default}
+.payment-show-all{display:flex;align-items:center;gap:5px;margin:8px auto 2px;
+  padding:8px 14px;border:0;background:none;color:var(--brand-dark);
+  font-size:13.5px;font-weight:700;border-radius:999px}
+.payment-show-all:hover{background:var(--brand-soft)}
+.payment-show-all svg{transition:transform .18s}
+.payment-show-all[aria-expanded="true"] svg{transform:rotate(180deg)}
+@media(max-width:767px){
+  .payment-main>b{font-size:13.5px}
+  .payment-amount{font-size:14.5px}
+  .btn.payment-action-btn{flex:1 1 0;max-width:170px;padding:0 10px}
+}
+.payment-side{display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.payment-side .payment-delete-btn{width:28px;height:28px;border-color:transparent}
+.payment-side .payment-delete-btn:hover{border-color:#f2cfcc}

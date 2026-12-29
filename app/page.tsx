@@ -984,9 +984,7 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
       {waitingForMe.length > 0 && (
         <div className="card attn compact">
           <div className="attn-head">
-            <h2><span className="attn-dot" />{t("Please confirm")}</h2>
-            <span className="attn-sub">{t("Did you get this money?")}</span>
-            <span className="attn-count">{waitingForMe.length}</span>
+            <h2>{t("Please confirm")}</h2>
           </div>
           {waitingForMe.map((p: any) => (
             <div className="attn-row" key={p.id}>
@@ -1389,54 +1387,51 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
   const waitingPayments = sortedPayments.filter((p: any) => p.status === "waiting");
   const finishedPayments = sortedPayments.filter((p: any) => p.status !== "waiting");
   const visibleFinished = showAllPayments ? finishedPayments : finishedPayments.slice(0, 5);
-  const waitingActionCount = waitingPayments.filter((p: any) =>
-    (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id).length;
   const renderPayment = (p: any) => {
     const canDecide = p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id;
     const canDelete = canDecide ? view.me.isAdmin
       : ((p.status === "confirmed" && view.me.isAdmin) ||
         (p.status !== "confirmed" && (view.me.isAdmin || p.addedBy === view.me.id)));
+    const statusText = p.status === "confirmed" ? t("Got the money")
+      : p.status === "waiting" ? t("Waiting for {name}", { name: name(p.toId) })
+      : t("Did not get the money");
+    const deleteBtn = canDelete ? (
+      <button type="button" className="payment-delete-btn" disabled={busy}
+        aria-label={t("Delete")} title={t("Delete")}
+        onClick={async () => { if (await askConfirm(p.status === "confirmed"
+          ? { title: t("Delete this finished payment?"), message: t("If you delete this, the due will come back."), actionLabel: t("Delete"), danger: true }
+          : { title: t("Delete this payment?"), message: t("This payment record will be removed."), actionLabel: t("Delete"), danger: true })) act("deletePayment", { id: p.id }); }}>
+        <Icon name="trash" size={15} />
+      </button>
+    ) : null;
     return (
-      <div className={"payment-row" + (p.status === "waiting" ? " waiting" : "")} key={p.id}>
+      <div className="payment-row" key={p.id}>
         <span className="due-avatars" aria-hidden="true">
           <Avatar name={name(p.fromId)} small />
-          <span className="due-arrow"><Icon name="arrow" size={12} /></span>
           <Avatar name={name(p.toId)} small />
         </span>
         <div className="payment-main">
-          <b>{t("{from} paid {to}", { from: name(p.fromId), to: name(p.toId) })}</b>
+          <b title={t("{from} paid {to}", { from: name(p.fromId), to: name(p.toId) })}>
+            {name(p.fromId)} <span className="due-name-arrow">→</span> {name(p.toId)}
+          </b>
           <span className="payment-sub">
-            {p.status === "confirmed" && <span className="pill payment-status">{t("✓ Got the money")}</span>}
-            {p.status === "waiting" && (
-              <span className="pill wait payment-status">
-                <Icon name="clock" size={12} />{t("Waiting for {name}", { name: name(p.toId) })}
-              </span>
-            )}
-            {p.status === "rejected" && <span className="pill bad payment-status">{t("Did not get the money")}</span>}
-            <span className="payment-date">{fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
+            <span className={"payment-status-text " + p.status}>{statusText}</span>
+            <span className="payment-date">· {fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
           </span>
         </div>
-        <div className="payment-amount">{money(p.amountCents)}</div>
-        {(canDecide || canDelete) && (
+        <div className="payment-side">
+          <div className="payment-amount">{money(p.amountCents)}</div>
+          {!canDecide && deleteBtn}
+        </div>
+        {canDecide && (
           <div className="payment-actions">
-            {canDecide && (
-              <>
-                <button className="btn payment-action-btn" disabled={busy}
-                  onClick={() => act("decidePayment", { id: p.id, confirm: true })}>{t("I got the money")}</button>
-                <button className="btn danger-ghost payment-action-btn" disabled={busy}
-                  onClick={async () => { if (await askConfirm({ title: t("You did not get the money?"), message: t("The due will stay. The other person can pay again."), actionLabel: t("Yes, I did not get it"), danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>
-                  {t("I did not get it")}
-                </button>
-              </>
-            )}
-            {canDelete && (
-              <button className="btn danger-ghost payment-delete-btn" disabled={busy}
-                onClick={async () => { if (await askConfirm(p.status === "confirmed"
-                  ? { title: t("Delete this finished payment?"), message: t("If you delete this, the due will come back."), actionLabel: t("Delete"), danger: true }
-                  : { title: t("Delete this payment?"), message: t("This payment record will be removed."), actionLabel: t("Delete"), danger: true })) act("deletePayment", { id: p.id }); }}>
-                {t("Delete")}
-              </button>
-            )}
+            <button className="btn payment-action-btn" disabled={busy}
+              onClick={() => act("decidePayment", { id: p.id, confirm: true })}>{t("I got the money")}</button>
+            <button className="btn danger-ghost payment-action-btn" disabled={busy}
+              onClick={async () => { if (await askConfirm({ title: t("You did not get the money?"), message: t("The due will stay. The other person can pay again."), actionLabel: t("Yes, I did not get it"), danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>
+              {t("I did not get it")}
+            </button>
+            {deleteBtn}
           </div>
         )}
       </div>
@@ -1544,7 +1539,6 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
       <div className="card due-card payments-card">
         <div className="card-head compact"><div>
           <h2>{t("Payments")}</h2>
-          <p className="sub">{t("Waiting payments come first. A finished payment can be deleted only by a manager.")}</p>
         </div></div>
         {view.payments.length === 0 ? (
           <Empty icon="swap" title={t("No payment yet")} text={t("When someone pays a due, it will show here.")} />
@@ -1552,24 +1546,16 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
           <>
             {waitingPayments.length > 0 && (
               <section className="payment-group" aria-label={t("Waiting for confirmation")}>
-                <div className="payment-group-head">
-                  <h3><span className="payment-group-dot wait" aria-hidden="true" />{t("Waiting for confirmation")}</h3>
-                  <span className="payment-group-count">
-                    {waitingActionCount > 0 ? t("{count} for you", { count: waitingActionCount }) : waitingPayments.length}
-                  </span>
-                </div>
+                <h3 className="payment-group-head">{t("Waiting for confirmation")}</h3>
                 {waitingPayments.map(renderPayment)}
               </section>
             )}
             {finishedPayments.length > 0 && (
               <section className="payment-group" aria-label={t("Finished payments")}>
-                <div className="payment-group-head">
-                  <h3><span className="payment-group-dot done" aria-hidden="true" />{t("Finished payments")}</h3>
-                  <span className="payment-group-count">{finishedPayments.length}</span>
-                </div>
+                <h3 className="payment-group-head">{t("Finished payments")}</h3>
                 {visibleFinished.map(renderPayment)}
                 {finishedPayments.length > 5 && (
-                  <button type="button" className="btn ghost payment-show-all"
+                  <button type="button" className="payment-show-all"
                     aria-expanded={showAllPayments}
                     onClick={() => setShowAllPayments((v) => !v)}>
                     {showAllPayments
