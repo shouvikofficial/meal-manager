@@ -106,7 +106,21 @@ export function balances(state: State): Map<string, number> {
   return bal;
 }
 
-export type DueLine = { fromId: string; toId: string; amountCents: number };
+export type DueLine = {
+  fromId: string; toId: string; amountCents: number;
+  /** Total of payment requests already sent and waiting for the receiver. */
+  waitingCents: number;
+  /** What can be paid now: due − already waiting (never below 0). */
+  payableCents: number;
+};
+
+/** Total waiting payment requests from one flatmate to another. */
+export function waitingCents(state: State, fromId: string, toId: string): number {
+  return state.payments
+    .filter((p) => p.status === "waiting" && p.fromId === fromId && p.toId === toId)
+    .reduce((s, p) => s + p.amountCents, 0);
+}
+
 export function whoWillPayWhom(state: State): DueLine[] {
   const bal = balances(state);
   const debtors = [...bal.entries()].filter(([, v]) => v < 0).map(([id, v]) => ({ id, amt: -v })).sort((a, b) => b.amt - a.amt);
@@ -115,7 +129,14 @@ export function whoWillPayWhom(state: State): DueLine[] {
   let i = 0, j = 0;
   while (i < debtors.length && j < creditors.length) {
     const amt = Math.min(debtors[i].amt, creditors[j].amt);
-    if (amt > 0) lines.push({ fromId: debtors[i].id, toId: creditors[j].id, amountCents: amt });
+    if (amt > 0) {
+      const waiting = waitingCents(state, debtors[i].id, creditors[j].id);
+      lines.push({
+        fromId: debtors[i].id, toId: creditors[j].id, amountCents: amt,
+        waitingCents: waiting,
+        payableCents: Math.max(0, amt - waiting),
+      });
+    }
     debtors[i].amt -= amt; creditors[j].amt -= amt;
     if (debtors[i].amt === 0) i++;
     if (creditors[j].amt === 0) j++;
@@ -319,12 +340,30 @@ export function applyAction(
     if (fromId === toId) fail("You cannot pay yourself.");
     const amountCents = toCents(args.amount);
     const due = whoWillPayWhom(state).find((l) => l.fromId === fromId && l.toId === toId);
-    if (!due) fail(`${memberName(state, fromId)} has no due to ${memberName(state, toId)}.`);
-    const waiting = state.payments
-      .filter((p) => p.status === "waiting" && p.fromId === fromId && p.toId === toId)
-      .reduce((s, p) => s + p.amountCents, 0);
-    if (amountCents + waiting > (due as DueLine).amountCents)
-      fail(`This is more than the due. Due is ${money((due as DueLine).amountCents)}${waiting ? `, and ${money(waiting)} is already waiting` : ""}.`);
+    const waiting = waitingCents(state, fromId, toId);
+    const fromName = memberName(state, fromId);
+    const toName = memberName(state, toId);
+    const mine = fromId === actor.id;
+    if (!due) {
+      if (waiting > 0)
+        fail(mine
+          ? `All your due is waiting for ${toName} to confirm.`
+          : `All of ${fromName}'s due is waiting for ${toName} to confirm.`);
+      fail(`${fromName} has no due to ${toName}.`);
+    }
+    // Many payment requests can wait at the same time, one amount at a
+    // time. Together they must not pass the current due, so what can be
+    // paid now is: current due − already waiting. New purchases raise
+    // the due, so more can be paid while old requests still wait.
+    const line = due as DueLine;
+    if (line.payableCents <= 0)
+      fail(mine
+        ? `All your due is waiting for ${toName} to confirm.`
+        : `All of ${fromName}'s due is waiting for ${toName} to confirm.`);
+    if (amountCents > line.payableCents)
+      fail(mine
+        ? `You can pay now ${money(line.payableCents)} only. Your due to ${toName} is ${money(line.amountCents)}${waiting ? `, and ${money(waiting)} is already waiting for ${toName} to confirm` : ""}.`
+        : `${fromName} can pay now ${money(line.payableCents)} only. The due to ${toName} is ${money(line.amountCents)}${waiting ? `, and ${money(waiting)} is already waiting for ${toName} to confirm` : ""}.`);
     const p: Payment = {
       id: uid(), fromId, toId, amountCents, note: clean(args.note, 80),
       status: "waiting", addedBy: actor.id, createdAt: nowISO(), decidedBy: null, decidedAt: null,
@@ -345,9 +384,9 @@ export function applyAction(
     pay.status = ok ? "confirmed" : "rejected";
     pay.decidedBy = actor.id; pay.decidedAt = nowISO();
     addHistory(state, actor.id, ok
-      ? `${memberName(state, pay.toId)} confirmed he got ${money(pay.amountCents)} from ${memberName(state, pay.fromId)}. This due is finished.`
+      ? `${memberName(state, pay.toId)} confirmed he got ${money(pay.amountCents)} from ${memberName(state, pay.fromId)}. This payment is finished.`
       : `${memberName(state, pay.toId)} said: I did not get ${money(pay.amountCents)} from ${memberName(state, pay.fromId)}.`);
-    return { message: ok ? "Thank you. This due is finished." : "Okay. The due is still there." };
+    return { message: ok ? "Thank you. This payment is finished." : "Okay. The due is still there." };
   }
 
   if (action === "deletePayment") {

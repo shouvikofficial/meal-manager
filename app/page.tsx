@@ -39,6 +39,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   shield: <><path d="M12 3 5 5.8v5.4c0 4.6 3 7.7 7 9.3 4-1.6 7-4.7 7-9.3V5.8z" /><path d="m9 11.8 2.2 2.2L15.5 9.7" /></>,
   split: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><path d="M8.5 8.5 15.5 15.5M18 5v4h-4M6 19v-4h4" /></>,
   bell: <><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15z" /><path d="M10 21a2.2 2.2 0 0 0 4 0" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></>,
   mail: <><rect x="3" y="5.5" width="18" height="13" rx="2.5" /><path d="m4 7.5 8 6 8-6" /></>,
   x: <path d="m6 6 12 12M18 6 6 18" />,
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5h.01" /></>,
@@ -125,6 +126,9 @@ export default function Page() {
       });
       const data = await r.json();
       if (!data.ok) { show(data.message, true); return false; }
+      // After login / account creation always land on Home, whatever
+      // section was open before logout.
+      if (action === "login" || action === "createAccount" || action === "logout") setSection("home");
       setView(data.view);
       show(data.message);
       return data;
@@ -406,6 +410,15 @@ function Auth({ view, act, busy }: any) {
   );
 }
 
+/* A flatmate can send many payment requests, one amount at a time.
+   Payable now = current due − already waiting for confirmation. */
+const waitingOf = (view: any, line: any): number =>
+  line.waitingCents ?? view.payments
+    .filter((p: any) => p.status === "waiting" && p.fromId === line.fromId && p.toId === line.toId)
+    .reduce((s: number, p: any) => s + p.amountCents, 0);
+const payableOf = (view: any, line: any): number =>
+  line.payableCents ?? Math.max(0, line.amountCents - waitingOf(view, line));
+
 function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
   const me = view.members.find((m: any) => m.id === view.me.id);
   const waitingForMe = view.payments.filter((p: any) => p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin));
@@ -439,8 +452,8 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
           {waitingForMe.map((p: any) => (
             <div className="list-item" key={p.id}>
               <Avatar name={name(p.fromId)} />
-              <div><b>{name(p.fromId)}</b> said: I paid you <b>{money(p.amountCents)}</b>
-                {p.note && <div className="muted">{p.note}</div>}</div>
+              <div><b>{name(p.fromId)}</b> said: I paid {p.toId === view.me.id ? "you" : name(p.toId)} <b>{money(p.amountCents)}</b>
+                <div className="muted">{fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</div></div>
               <span className="spacer" />
               <button className="btn small" disabled={busy} onClick={() => act("decidePayment", { id: p.id, confirm: true })}>I got the money</button>
               <button className="btn danger-ghost" disabled={busy} onClick={async () => { if (await askConfirm({ title: "You did not get the money?", message: "The due will stay. The other person can pay again.", actionLabel: "Yes, I did not get it", danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>I did not get the money</button>
@@ -475,25 +488,45 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
 }
 
 function DueRow({ view, name, line, goPay }: any) {
-  const waiting = view.payments.filter((p: any) => p.status === "waiting" && p.fromId === line.fromId && p.toId === line.toId);
+  const waitingList = view.payments.filter((p: any) => p.status === "waiting" && p.fromId === line.fromId && p.toId === line.toId);
+  const waiting = waitingOf(view, line);
+  const payable = payableOf(view, line);
   const canPay = line.fromId === view.me.id || view.me.isAdmin;
+  const mine = line.fromId === view.me.id;
+  const from = name(line.fromId); const to = name(line.toId);
   return (
-    <div className="due-row">
+    <div className={"due-row" + (waiting > 0 ? " has-status" : "")}>
       <div className="due-people">
-        <span className="due-person"><Avatar name={name(line.fromId)} /><span>{name(line.fromId)}</span></span>
+        <span className="due-person"><Avatar name={from} /><span>{from}</span></span>
         <span className="due-arrow"><Icon name="arrow" size={16} /></span>
-        <span className="due-person"><Avatar name={name(line.toId)} /><span>{name(line.toId)}</span></span>
+        <span className="due-person"><Avatar name={to} /><span>{to}</span></span>
       </div>
       <div className="due-meta">
         <div className="due-amount">{money(line.amountCents)}</div>
-        <div className="muted">{name(line.fromId)} will pay {name(line.toId)}</div>
-        {waiting.map((p: any) => (
-          <div key={p.id} className="due-wait">
-            <span className="pill wait">Waiting for {name(p.toId)} to confirm he got {money(p.amountCents)}</span>
-          </div>
-        ))}
+        <div className="muted">{from} will pay {to}</div>
       </div>
-      {canPay && <button className="btn small due-pay" onClick={() => goPay(line)}>Pay</button>}
+      {canPay && (payable > 0
+        ? <button className="btn small due-pay" onClick={() => goPay(line)}>Pay</button>
+        : <button className="btn small due-pay" disabled>Waiting</button>)}
+      {waiting > 0 && (
+        <div className="due-status">
+          <span className="due-status-ico"><Icon name="clock" size={17} /></span>
+          <div className="due-status-main">
+            <div className="due-status-title">
+              Waiting for {to} to confirm
+              {waitingList.length > 1 ? ` · ${waitingList.length} payments` : ""}
+            </div>
+            <div className="due-status-sub">
+              {mine ? `Your due to ${to}` : `${from}'s due to ${to}`} {money(line.amountCents)}
+              {" · "}Waiting {money(waiting)}
+              {payable > 0
+                ? <>{" · "}<b>{mine ? "You" : from} can pay now {money(payable)}</b></>
+                : <>{" · "}{mine ? "All your due is waiting." : `All of ${from}'s due is waiting.`}</>}
+            </div>
+          </div>
+          <div className="due-status-amount">{money(waiting)}</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -503,6 +536,9 @@ function AddPurchase({ view, act, busy, done }: any) {
   const [date, setDate] = useState(todayStr()); const [payerId, setPayerId] = useState(view.me.id);
   const active = view.members.filter((m: any) => m.active);
   const each = price && Number(price) > 0 ? money(Math.round((Number(price) * 100) / active.length)) : null;
+  const today = todayStr();
+  const yesterday = new Date(Date.now() - 24 * 3600 * 1000).toLocaleDateString("en-CA");
+  const commonItems = ["Rice", "Chicken", "Oil", "Egg", "Vegetables", "Gas", "Water", "Internet"];
   return (
     <>
       <PageHead eyebrow="Add purchase" title="Add what you bought"
@@ -510,10 +546,30 @@ function AddPurchase({ view, act, busy, done }: any) {
       <div className="card" style={{ maxWidth: 560 }}>
         <label>What did you buy?</label>
         <input value={product} onChange={(e) => setProduct(e.target.value)} placeholder="Example: Rice, Chicken, Oil" />
-        <label>Price (৳)</label>
-        <input type="number" inputMode="decimal" min="0" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Example: 600" />
-        {each && <p style={{ marginTop: 10 }}><span className="pill">Each person pays {each}</span></p>}
+        <div className="chip-row" aria-label="Common items">
+          {commonItems.map((item) => (
+            <button type="button" key={item}
+              className={"item-chip" + (product.trim().toLowerCase() === item.toLowerCase() ? " on" : "")}
+              onClick={() => setProduct(item)}>{item}</button>
+          ))}
+        </div>
+        <label>Price</label>
+        <div className="price-wrap">
+          <span className="price-prefix" aria-hidden="true">৳</span>
+          <input type="number" inputMode="decimal" min="0" value={price}
+            onChange={(e) => setPrice(e.target.value)} placeholder="Example: 600" />
+        </div>
+        {each && (
+          <div className="split-preview">
+            <span className="split-preview-ico"><Icon name="split" size={17} /></span>
+            <span>Each person pays <b>{each}</b> · split between {active.length} flatmates</span>
+          </div>
+        )}
         <label>Date</label>
+        <div className="date-quick" role="group" aria-label="Quick date">
+          <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>Today</button>
+          <button type="button" className={date === yesterday ? "on" : ""} onClick={() => setDate(yesterday)}>Yesterday</button>
+        </div>
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         <label>Who paid?</label>
         {view.me.isAdmin ? (
@@ -521,7 +577,10 @@ function AddPurchase({ view, act, busy, done }: any) {
             {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.id === view.me.id ? " (you)" : ""}</option>)}
           </select>
         ) : (
-          <div className="due-row" style={{ marginTop: 0 }}><Avatar name={view.me.name} /><b>Paid by you ({view.me.name})</b></div>
+          <div className="paid-by-box">
+            <Avatar name={view.me.name} small />
+            <span>Paid by you <b>({view.me.name})</b></span>
+          </div>
         )}
         <div style={{ height: 8 }} />
         <button className="btn" style={{ width: "100%" }} disabled={busy}
@@ -590,16 +649,23 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
   const [fromId, setFromId] = useState(view.me.id);
   useEffect(() => {
     if (prefill) {
-      setFromId(prefill.fromId); setToId(prefill.toId); setAmount(String(prefill.amountCents / 100));
+      setFromId(prefill.fromId); setToId(prefill.toId);
+      setAmount(String(payableOf(view, prefill) / 100));
       clearPrefill();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill, clearPrefill]);
   const payerDues = view.dues.filter((d: any) => d.fromId === fromId);
   useEffect(() => {
-    if (payerDues.length === 1 && !toId) { setToId(payerDues[0].toId); setAmount(String(payerDues[0].amountCents / 100)); }
+    if (payerDues.length === 1 && !toId) { setToId(payerDues[0].toId); setAmount(String(payableOf(view, payerDues[0]) / 100)); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromId]);
   const chosenDue = payerDues.find((d: any) => d.toId === toId);
+  const chosenWaiting = chosenDue ? waitingOf(view, chosenDue) : 0;
+  const chosenPayable = chosenDue ? payableOf(view, chosenDue) : 0;
+  const amountCents = Math.round(Number(amount) * 100);
+  const amountTooMuch = !!chosenDue && Number(amount) > 0 && amountCents > chosenPayable;
+  const mine = fromId === view.me.id;
   return (
     <>
       <PageHead eyebrow="Due money" title="Due money"
@@ -612,7 +678,7 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
         {view.dues.length === 0 && <Empty icon="check" title="All settled" text="Nobody has any due. Great — the flat money is fully clear." />}
         {view.dues.map((d: any, i: number) => (
           <DueRow key={i} view={view} name={name} line={d}
-            goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(l.amountCents / 100)); window.scrollTo({ top: 99999, behavior: "smooth" }); }} />
+            goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(payableOf(view, l) / 100)); window.scrollTo({ top: 99999, behavior: "smooth" }); }} />
         ))}
       </div>
       <div className="card" style={{ maxWidth: 560 }}>
@@ -632,22 +698,57 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
             <select value={toId} onChange={(e) => {
               setToId(e.target.value);
               const d = payerDues.find((x: any) => x.toId === e.target.value);
-              if (d) setAmount(String(d.amountCents / 100));
+              if (d) setAmount(String(payableOf(view, d) / 100));
             }}>
               <option value="">Choose a person</option>
-              {payerDues.map((d: any) => <option key={d.toId} value={d.toId}>{name(d.toId)} — due {money(d.amountCents)}</option>)}
+              {payerDues.map((d: any) => (
+                <option key={d.toId} value={d.toId}>
+                  {name(d.toId)} — due {money(d.amountCents)}
+                  {waitingOf(view, d) > 0 ? `, can pay now ${money(payableOf(view, d))}` : ""}
+                </option>
+              ))}
             </select>
-            <label>Amount (৳)</label>
-            <input type="number" inputMode="decimal" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} />
-            {chosenDue && Number(amount) > 0 && Number(amount) * 100 < chosenDue.amountCents &&
-              <p style={{ marginTop: 10 }}><span className="pill wait">After this, {money(chosenDue.amountCents - Math.round(Number(amount) * 100))} due will stay.</span></p>}
-            <label>Note / bKash TrxID (if you want)</label>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Example: bKash TrxID 9HX7…" />
-            <div style={{ height: 16 }} />
-            <button className="btn" style={{ width: "100%" }} disabled={busy || !toId}
-              onClick={async () => { if (await act("recordPayment", { fromId, toId, amount, note })) { setAmount(""); setNote(""); setToId(""); } }}>
-              I paid{toId ? ` ${name(toId)}` : ""}
-            </button>
+            {chosenDue && (
+              <div className="pay-breakdown">
+                <div><span>{mine ? `Your due to ${name(toId)}` : `${name(fromId)}'s due to ${name(toId)}`}</span><b>{money(chosenDue.amountCents)}</b></div>
+                {chosenWaiting > 0 && (
+                  <div><span>Waiting for {name(toId)} to confirm</span><b>{money(chosenWaiting)}</b></div>
+                )}
+                <div className="pay-breakdown-now">
+                  <span>{mine ? "You can pay now" : `${name(fromId)} can pay now`}</span><b>{money(chosenPayable)}</b>
+                </div>
+              </div>
+            )}
+            {chosenDue && chosenPayable <= 0 ? (
+              <p className="pay-all-waiting">
+                {mine
+                  ? `All your due is waiting for ${name(toId)} to confirm.`
+                  : `All of ${name(fromId)}'s due is waiting for ${name(toId)} to confirm.`}
+              </p>
+            ) : (
+              <>
+                <label>Amount (৳)</label>
+                <input type="number" inputMode="decimal" min="0"
+                  max={chosenDue ? chosenPayable / 100 : undefined}
+                  value={amount} onChange={(e) => setAmount(e.target.value)} />
+                {amountTooMuch && (
+                  <p className="pay-error">
+                    {mine ? "You" : name(fromId)} can pay now {money(chosenPayable)} only.
+                    {chosenWaiting > 0 ? ` ${money(chosenWaiting)} is already waiting for ${name(toId)} to confirm.` : ""}
+                  </p>
+                )}
+                {chosenDue && Number(amount) > 0 && !amountTooMuch && amountCents < chosenPayable &&
+                  <p style={{ marginTop: 10 }}><span className="pill wait">After this, {mine ? "you" : name(fromId)} can still pay {money(chosenPayable - amountCents)}.</span></p>}
+                <label>Note / bKash TrxID (if you want)</label>
+                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Example: bKash TrxID 9HX7…" />
+                <div style={{ height: 16 }} />
+                <button className="btn" style={{ width: "100%" }}
+                  disabled={busy || !toId || amountTooMuch || !(Number(amount) > 0)}
+                  onClick={async () => { if (await act("recordPayment", { fromId, toId, amount, note })) { setAmount(""); setNote(""); setToId(""); } }}>
+                  I paid{toId ? ` ${name(toId)}` : ""}
+                </button>
+              </>
+            )}
           </>
         )}
       </div>
@@ -662,9 +763,9 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
             <div className="item-main">
               <b>{name(p.fromId)}</b> paid <b>{name(p.toId)}</b> <b>{money(p.amountCents)}</b>{" "}
               {p.status === "confirmed" && <span className="pill">✓ He got the money</span>}
-              {p.status === "waiting" && <span className="pill wait">Waiting for {name(p.toId)} to confirm he got the money</span>}
+              {p.status === "waiting" && <span className="wait-tag"><Icon name="clock" size={14} />Waiting for {name(p.toId)} to confirm he got the money</span>}
               {p.status === "rejected" && <span className="pill bad">He did not get the money</span>}
-              <div className="muted">{fmtDate(p.createdAt)}{p.decidedBy ? ` · Confirmed by ${name(p.decidedBy)}` : ""}{p.note ? ` · ${p.note}` : ""}</div>
+              <div className="muted">{fmtTime(p.createdAt)}{p.decidedBy ? ` · Confirmed by ${name(p.decidedBy)}` : ""}{p.note ? ` · ${p.note}` : ""}</div>
             </div>
             <span className="spacer" />
             {p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id && (

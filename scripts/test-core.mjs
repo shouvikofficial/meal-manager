@@ -117,7 +117,7 @@ bal = balances(s);
 assert.equal(bal.get(shouvik.id), -34750);
 assert.equal(bal.get(shihan.id), 64250);
 throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: kamal.id, amount: 10 }, SETUP), "no due");
-throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 9999 }, SETUP), "more than the due");
+throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 9999 }, SETUP), "You can pay now");
 applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 100, note: "bKash TrxID TEST1" }, SETUP);
 const pay = s.payments[0];
 assert.equal(pay.status, "waiting");
@@ -230,5 +230,77 @@ assert(!s.history.some((h) => h.id === "old"));
 assert(s.history.some((h) => h.id === "recent"));
 assert.equal(s.expenses.reduce((a, e) => a + e.priceCents, 0), totalBefore);
 ok("history older than 2 months removed; money data stays");
+
+// Multiple waiting payment requests, one amount at a time:
+// Shihan pays Shouvik, Shouvik buys more before confirming, Shihan pays again.
+{
+  const t = seedState();
+  const [tShouvik, tShihan] = t.members;
+  applyAction(t, null, "createAccount",
+    { memberId: tShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(t, null, "createAccount",
+    { memberId: tShihan.id, email: "shihan2@example.com", password: "secret1", code: t.inviteCode }, SETUP);
+  // Shouvik buys ৳772 for 4 -> each ৳193, so Shihan's due to Shouvik is ৳193
+  applyAction(t, tShouvik.id, "addExpense", { product: "Chicken", price: 772, date: "2026-12-29" }, SETUP);
+  let line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  assert.equal(line.amountCents, 19300);
+  assert.equal(line.waitingCents, 0);
+  assert.equal(line.payableCents, 19300);
+  // First request: full ৳193, now waiting for Shouvik to confirm
+  applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 193, note: "bKash 1" }, SETUP);
+  const first = t.payments[0];
+  assert.equal(first.status, "waiting");
+  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  assert.equal(line.amountCents, 19300, "waiting does not clear the due");
+  assert.equal(line.waitingCents, 19300);
+  assert.equal(line.payableCents, 0);
+  // Nothing more can be paid until the due grows
+  throws(() => applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 1 }, SETUP),
+    "All your due is waiting for Shouvik to confirm.");
+  // Before Shouvik confirms, he buys ৳240 more -> each ৳60, due grows to ৳253
+  applyAction(t, tShouvik.id, "addExpense", { product: "Rice", price: 240, date: "2026-12-29" }, SETUP);
+  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  assert.equal(line.amountCents, 25300);
+  assert.equal(line.waitingCents, 19300);
+  assert.equal(line.payableCents, 6000, "payable now = due 253 − waiting 193");
+  // More than payable now is refused with easy words
+  throws(() => applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 61 }, SETUP),
+    "You can pay now ৳60 only");
+  // Second separate request for the new ৳60 is allowed while the first waits
+  applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 60, note: "bKash 2" }, SETUP);
+  const second = t.payments[0];
+  assert.notEqual(second.id, first.id);
+  assert.equal(t.payments.filter((p) => p.status === "waiting").length, 2);
+  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  assert.equal(line.waitingCents, 25300);
+  assert.equal(line.payableCents, 0);
+  throws(() => applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 1 }, SETUP),
+    "All your due is waiting");
+  // Receiver confirms the first, rejects the second: each decided separately
+  applyAction(t, tShouvik.id, "decidePayment", { id: first.id, confirm: true }, SETUP);
+  assert.equal(balances(t).get(tShihan.id), -6000, "only the confirmed 193 cleared");
+  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  assert.equal(line.amountCents, 6000);
+  assert.equal(line.waitingCents, 6000, "second request still waiting on its own");
+  assert.equal(line.payableCents, 0);
+  // Confirmed payment stays locked: no re-decide, no flatmate delete, no re-claim
+  throws(() => applyAction(t, tShouvik.id, "decidePayment", { id: first.id, confirm: true }, SETUP), "already finished");
+  throws(() => applyAction(t, tShihan.id, "deletePayment", { id: first.id }, SETUP), "cannot be deleted by flatmates");
+  applyAction(t, tShouvik.id, "decidePayment", { id: second.id, confirm: false }, SETUP);
+  assert.equal(balances(t).get(tShihan.id), -6000, "rejected request keeps the 60 due");
+  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  assert.equal(line.amountCents, 6000);
+  assert.equal(line.waitingCents, 0);
+  assert.equal(line.payableCents, 6000, "after rejection he can pay the 60 again");
+  // Pay it again and confirm: fully settled
+  applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 60 }, SETUP);
+  applyAction(t, tShouvik.id, "decidePayment", { id: t.payments[0].id, confirm: true }, SETUP);
+  assert.equal(balances(t).get(tShihan.id), 0);
+  assert(!whoWillPayWhom(t).some((d) => d.fromId === tShihan.id && d.toId === tShouvik.id));
+  // The browser view carries the same waiting/payable numbers
+  const view = publicView(t, tShihan);
+  assert(view.dues.every((d) => typeof d.waitingCents === "number" && typeof d.payableCents === "number"));
+  ok("multiple waiting payments: due grows, second request allowed, over-payable refused, confirm/reject separately");
+}
 
 console.log(`\nAll ${passed} core checks passed.`);
