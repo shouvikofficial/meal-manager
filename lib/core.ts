@@ -22,6 +22,13 @@ export type State = {
 };
 
 export const uid = (): string => randomBytes(9).toString("hex");
+/** Fresh invite code, always different from the current one. */
+function freshInviteCode(state: State): string {
+  let code = randomBytes(4).toString("hex").toUpperCase();
+  while (code === state.inviteCode.toUpperCase()) code = randomBytes(4).toString("hex").toUpperCase();
+  return code;
+}
+const BAD_CODE = "This code is not working. Ask manager for the new flat invite code.";
 export const nowISO = (): string => new Date().toISOString();
 export const money = (cents: number): string =>
   "৳" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
@@ -176,7 +183,7 @@ export function applyAction(
   if (action === "checkInviteCode") {
     // Logged-out visitors see no names until the flat invite code is correct.
     if (clean(args.code).toUpperCase() !== state.inviteCode.toUpperCase())
-      fail("Flat invite code is not correct. Ask manager for the code.");
+      fail(BAD_CODE);
     return { message: "Code is correct. Choose your name.", joinOptions: joinOptions(state) };
   }
 
@@ -208,11 +215,11 @@ export function applyAction(
           fail("Main manager is not ready yet. Please set the main manager email (ADMIN_EMAIL) on Vercel.");
         }
       } else if (code !== state.inviteCode.toUpperCase()) {
-        fail("Flat invite code is not correct. Ask manager for the code.");
+        fail(BAD_CODE);
       }
     } else {
       if (!newName) fail("Please write your name.");
-      if (code !== state.inviteCode.toUpperCase()) fail("Flat invite code is not correct. Ask manager for the code.");
+      if (code !== state.inviteCode.toUpperCase()) fail(BAD_CODE);
       const removed = state.members.find((m) => !m.active && m.name.toLowerCase() === newName.toLowerCase());
       if (removed) { member = removed; member.active = true; }
       else {
@@ -225,6 +232,9 @@ export function applyAction(
     member.email = email;
     member.passwordHash = hashPassword(password);
     member.active = true;
+    // One-time invite code: a successful join burns the code and a new one
+    // is made automatically for the manager. Checking the code does not burn it.
+    if (!isMainAdmin(member)) state.inviteCode = freshInviteCode(state);
     addHistory(state, member.id, `${member.name} created an account and joined the flat.`);
     return { sessionToken: startSession(state, member.id), message: `Welcome, ${member.name}.` };
   }
@@ -409,7 +419,7 @@ export function applyAction(
 
   if (action === "newInviteCode") {
     if (!actor.isAdmin) fail("Only a manager can do this.");
-    state.inviteCode = randomBytes(4).toString("hex").toUpperCase();
+    state.inviteCode = freshInviteCode(state);
     addHistory(state, actor.id, `${actor.name} (manager) made a new flat invite code.`);
     return { message: "New invite code made." };
   }

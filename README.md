@@ -8,7 +8,7 @@ Meal Manager is a professional, easy-to-use web app for flatmates. When anyone b
 
 ## Features
 
-- **Real accounts** — every flatmate creates an account with their own email and password. New flatmates join with the flat invite code (the flat is not fixed to a set number of people).
+- **Real accounts** — every flatmate creates an account with their own email and password. New flatmates join with the flat invite code (the flat is not fixed to a set number of people). The code is one-time use: it works for one flatmate only, and after they join a new code is made automatically for the manager.
 - **Add what you bought** — product + price, split equally between current flatmates. A purchase is automatically "Paid by you"; only a manager can choose a different payer.
 - **Who will pay whom** — clear cards like "one flatmate will pay another ৳100", with a Pay button that fills in the person and amount automatically. Partial payments are supported; the remaining due stays.
 - **Payment proof** — tapping "I paid" does not clear a due. It waits until the receiver confirms **"I got the money"** from their own account (optional bKash TrxID/note). Once confirmed, the payment is finished and cannot be claimed again or deleted by flatmates.
@@ -43,9 +43,9 @@ Environment variables (see `.env.example`):
 
 1. Open the app → **Create account** → **I am the main manager**.
 2. Write your main manager email (the `ADMIN_EMAIL` you set) and create a password. No code is needed.
-3. Log in → **Members** → copy the **flat invite code** and give it to your flatmates.
-4. Each flatmate: **Create account** → write the invite code → choose their name → write email and password.
-5. A new flatmate later chooses **+ New flatmate** and uses the same invite code.
+3. Log in → **Members** → copy the **flat invite code** and give it to one flatmate. One code works for one flatmate only.
+4. The flatmate: **Create account** → write the invite code → choose their name → write email and password.
+5. After they join, the old code stops working and a new code comes automatically in **Members**. Give the new code to the next flatmate (a later new flatmate chooses **+ New flatmate**).
 
 ## Deploy on Vercel
 

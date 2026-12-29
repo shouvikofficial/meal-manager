@@ -253,7 +253,7 @@ function Auth({ view, act, busy }: any) {
     if (data) { setOptions(data.joinOptions ?? []); setMode("names"); }
   };
   return (
-    <div className="auth-wrap"><div className="auth-split">
+    <div className={"auth-wrap" + (tab === "create" && mode === "names" ? " auth-tall" : "")}><div className="auth-split">
       <section className="auth-hero">
         <div className="brand">
           <BrandMark />
@@ -264,6 +264,9 @@ function Auth({ view, act, busy }: any) {
         </div>
         <h1>Flat money, <em>clear and fair</em> for everyone.</h1>
         <p className="lede">Add what you bought. The price is split equally. See who will pay whom — no confusion, no notebook.</p>
+        <div className="hero-chips">
+          <span>Equal split</span><span>Who will pay whom</span><span>Private — invite code only</span>
+        </div>
         <div className="hero-points">
           <div className="hero-point">
             <div className="hero-point-ico"><Icon name="split" size={20} /></div>
@@ -369,6 +372,7 @@ function Auth({ view, act, busy }: any) {
         )}
         <p className="auth-note">Only flatmates can join. New flatmate? Ask manager for the flat invite code.</p>
       </div>
+      <div className="auth-foot">Meal Manager <span aria-hidden="true">·</span> Flat meal &amp; money, made easy</div>
       </section>
     </div></div>
   );
@@ -791,7 +795,7 @@ function Members({ view, act, busy, show, askConfirm }: any) {
         <div className="invite-card">
           <div className="invite-text">
             <h2>Flat invite code</h2>
-            <p>Give this code to a new flatmate. He needs it to create his account.</p>
+            <p>Give this code to a new flatmate. One code works for one flatmate only. After they join, a new code comes automatically.</p>
           </div>
           <div className="invite-code">{view.inviteCode}</div>
           <div className="invite-actions">

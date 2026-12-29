@@ -43,6 +43,31 @@ const throws = (fn, part) => {
   ok("privacy: no names logged out; names only after correct invite code; manager by email");
 }
 
+// One-time invite code: check does not burn it; one join burns it; new code auto-made
+{
+  const q = seedState();
+  const code1 = q.inviteCode;
+  applyAction(q, null, "checkInviteCode", { code: code1 }, SETUP);
+  applyAction(q, null, "checkInviteCode", { code: code1 }, SETUP);
+  assert.equal(q.inviteCode, code1, "checking the code must not burn it");
+  const first = q.members[1];
+  applyAction(q, null, "createAccount",
+    { memberId: first.id, email: "one@example.com", password: "secret1", code: code1 }, SETUP);
+  assert.notEqual(q.inviteCode, code1, "new code made automatically after one join");
+  // Old code fails at both check and claim steps
+  throws(() => applyAction(q, null, "checkInviteCode", { code: code1 }, SETUP), "not working");
+  throws(() => applyAction(q, null, "createAccount",
+    { memberId: q.members[2].id, email: "two@example.com", password: "secret1", code: code1 }, SETUP), "not working");
+  // New code works for the next flatmate, then burns too
+  const code2 = q.inviteCode;
+  applyAction(q, null, "checkInviteCode", { code: code2 }, SETUP);
+  applyAction(q, null, "createAccount",
+    { memberId: q.members[2].id, email: "two@example.com", password: "secret1", code: code2 }, SETUP);
+  assert.notEqual(q.inviteCode, code2);
+  throws(() => applyAction(q, null, "checkInviteCode", { code: code2 }, SETUP), "not working");
+  ok("one-time invite code: check keeps it, one join burns it, new code auto-made");
+}
+
 const s = seedState();
 const [shouvik, shihan, siam, kamal] = s.members;
 assert.equal(shouvik.isAdmin, true);
