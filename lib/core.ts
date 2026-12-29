@@ -787,7 +787,7 @@ export function buildBackupCsv(root: State, actorId: string | null): string {
   const day = (iso: string) => iso.slice(0, 10);
   const lines: string[] = [];
 
-  lines.push(row(["Meal Manager backup", state.name]));
+  lines.push(row(["Flat Manager backup", state.name]));
   lines.push(row(["Downloaded on",
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date())]));
   lines.push("");

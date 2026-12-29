@@ -141,11 +141,11 @@ export default function Page() {
   }, []);
 
   if (!view || !splashDone) return (
-    <div className="splash" role="status" aria-label="Loading Meal Manager">
+    <div className="splash" role="status" aria-label="Loading Flat Manager">
       <div className="splash-inner">
         <div className="splash-mark"><BrandMark size={84} /></div>
-        <div className="splash-name">Meal Manager</div>
-        <p className="splash-tag">Flat meal &amp; money, made easy</p>
+        <div className="splash-name">Flat Manager</div>
+        <p className="splash-tag">Flat money, clear and fair for everyone</p>
         <div className="splash-bar"><span /></div>
       </div>
     </div>
@@ -172,8 +172,8 @@ export default function Page() {
         <div className="brand">
           <BrandMark />
           <div className="brand-text">
-            <div className="brand-name">Meal Manager</div>
-            <div className="brand-sub">{view.flatName ?? "Flat meal & money"}</div>
+            <div className="brand-name">Flat Manager</div>
+            <div className="brand-sub">{view.flatName ?? "Flat money, made easy"}</div>
           </div>
         </div>
         {NAV.map((n) => (
@@ -238,8 +238,8 @@ function SetNewPassword({ view, act, busy }: any) {
         <div className="brand">
           <BrandMark />
           <div>
-            <div className="brand-name">Meal Manager</div>
-            <div className="brand-sub">{view.flatName ?? "Flat meal & money"}</div>
+            <div className="brand-name">Flat Manager</div>
+            <div className="brand-sub">{view.flatName ?? "Flat money, made easy"}</div>
           </div>
         </div>
         <h1>Flat money, <em>clear and fair</em> for everyone.</h1>
@@ -262,7 +262,7 @@ function SetNewPassword({ view, act, busy }: any) {
           <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
             onClick={() => act("logout")}>Log out</button>
         </div>
-        <div className="auth-foot">Meal Manager <span aria-hidden="true">·</span> Flat meal &amp; money, made easy</div>
+        <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> Flat money, clear and fair for everyone</div>
       </section>
     </div></div>
   );
@@ -375,8 +375,8 @@ function Auth({ view, act, busy }: any) {
         <div className="brand">
           <BrandMark />
           <div>
-            <div className="brand-name">Meal Manager</div>
-            <div className="brand-sub">Flat meal &amp; money</div>
+            <div className="brand-name">Flat Manager</div>
+            <div className="brand-sub">Flat money, made easy</div>
           </div>
         </div>
         <h1>Flat money, <em>clear and fair</em> for everyone.</h1>
@@ -533,7 +533,7 @@ function Auth({ view, act, busy }: any) {
           </>
         )}
       </div>
-      <div className="auth-foot">Meal Manager <span aria-hidden="true">·</span> Flat meal &amp; money, made easy</div>
+      <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> Flat money, clear and fair for everyone</div>
       </section>
     </div></div>
   );
@@ -1165,7 +1165,7 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `meal-manager-backup-${todayStr()}.csv`;
+      a.download = `flat-manager-backup-${todayStr()}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();

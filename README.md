@@ -1,10 +1,10 @@
-# 🍽️ Meal Manager
+# 🏠 Flat Manager
 
-**Flat meal & money manager — add what you bought, split equally, see who will pay whom.**
+**Flat money manager — add what you bought, split equally, see who will pay whom.**
 
 Built by **Shouvik Dhali** — Computer Science Engineer · Research & Development · AI & Machine Learning · Full-Stack Development.
 
-Meal Manager is a professional, easy-to-use web app for flatmates. When anyone buys food or anything for the flat, they add the product name and price. The app splits the cost equally, calculates due and get-back money automatically, and shows clearly **who will pay whom** — in simple, easy words everyone can understand.
+Flat Manager is a professional, easy-to-use web app for flatmates. When anyone buys food or anything for the flat, they add the product name and price. The app splits the cost equally, calculates due and get-back money automatically, and shows clearly **who will pay whom** — in simple, easy words everyone can understand.
 
 ## Features
 
@@ -65,7 +65,7 @@ Environment variables (see `.env.example`):
 ```bash
 git init
 git add .
-git commit -m "Meal Manager: flat meal and money manager"
+git commit -m "Flat Manager: flat money manager"
 git branch -M main
 git remote add origin https://github.com/shouvikofficial/meal-manager.git
 git push -u origin main

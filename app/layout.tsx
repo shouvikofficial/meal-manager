@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Meal Manager — Flat Meal & Money",
-  description: "Flat meal and money manager. Add what you bought, split equally, see who will pay whom.",
+  title: "Flat Manager — Flat Money, Clear and Fair",
+  description: "Flat money manager for flatmates. Add what you bought, split equally, see who will pay whom.",
 };
 
 export const viewport = {

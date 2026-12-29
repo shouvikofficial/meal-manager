@@ -384,7 +384,7 @@ ok("history older than 2 months removed; money data stays");
   const csv = buildBackupCsv(b, bShouvik.id);
   assert(csv.startsWith("\uFEFF"), "UTF-8 BOM for Excel");
   // Sections and records present
-  for (const part of ["Meal Manager backup", "Members", "Purchases", "Payments", "History",
+  for (const part of ["Flat Manager backup", "Members", "Purchases", "Payments", "History",
     "Name,Role,Paid (৳),Share (৳),Balance",
     "Shouvik,Main manager,800.00,200.00,Will get back ৳500",
     "Shihan,Member,0.00,200.00,Has due ৳100",
