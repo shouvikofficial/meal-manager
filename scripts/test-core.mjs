@@ -3,9 +3,9 @@ import {
   seedState, applyAction, balances, whoWillPayWhom, calendarMonth,
   pruneHistory, memberForToken, publicView, AppError,
   applyOneTimeReset, RESET_EPOCH, buildBackupCsv, buildBackupJson, parseBackup,
-  migrateToGroups, GROUPS_EPOCH,
+  migrateToGroups, GROUPS_EPOCH, migrateAccounts, ACCOUNTS_EPOCH, membershipsOf,
 } from "../lib/core.ts";
-import { smartItemSuggestions, suggestionFor } from "../lib/suggestions.ts";
+import { smartItemSuggestions } from "../lib/suggestions.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
 let passed = 0;
@@ -534,7 +534,13 @@ ok("history older than 2 months removed; money data stays");
   const migratedOnce = JSON.stringify(liveOld);
   assert.equal(migrateToGroups(liveOld), false, "migration is exactly once");
   assert.equal(JSON.stringify(liveOld), migratedOnce, "second load changes nothing");
-  assert.equal(applyOneTimeReset(liveOld), false, "reset does not rerun after migration");
+  // Accounts migration runs once inside applyOneTimeReset, then never again
+  applyOneTimeReset(liveOld);
+  const accountsOnce = JSON.stringify(liveOld);
+  assert.equal(applyOneTimeReset(liveOld), false, "migrations do not rerun");
+  assert.equal(JSON.stringify(liveOld), accountsOnce, "second load changes nothing");
+  assert.equal(memberForToken(liveOld, loginRes.sessionToken)?.id, oShouvik.id,
+    "old session still works in its flat after accounts migration");
   // Existing login lands in his group
   const relogin = applyAction(liveOld, null, "login",
     { email: "main-admin@example.com", password: "secret1" }, SETUP);
@@ -553,13 +559,17 @@ ok("history older than 2 months removed; money data stays");
   assert.equal(arif.isMainAdmin, true, "creator is main manager of his own flat");
   assert.notEqual(flatB.inviteCode, flatA.inviteCode, "own invite code");
   assert.equal(memberForToken(root, created.sessionToken)?.id, arif.id);
-  // Same email cannot make a second account anywhere
+  // Same email + wrong password cannot create or join anything
   throws(() => applyAction(root, null, "createFlat",
-    { flatName: "Copy Flat", name: "Arif2", email: "arif@example.com", password: "secret1" }, SETUP),
-    "already has an account");
+    { flatName: "Copy Flat", name: "Arif2", email: "arif@example.com", password: "wrong-pass" }, SETUP),
+    "password is not correct");
+  assert.equal(root.groups.length, 2, "wrong password creates no flat");
+  const bCodeBefore = flatB.inviteCode;
   throws(() => applyAction(root, null, "createAccount",
-    { name: "Copy", email: "main-admin@example.com", password: "secret1", code: flatB.inviteCode }, SETUP),
-    "already has an account");
+    { name: "Copy", email: "main-admin@example.com", password: "wrong-pass", code: flatB.inviteCode }, SETUP),
+    "password is not correct");
+  assert.equal(flatB.inviteCode, bCodeBefore, "wrong password does not burn the code");
+  assert(!flatB.members.some((m) => m.name === "Copy"), "wrong password joins nothing");
 
   // Join flat B with B's code; B's code shows only B's names
   const checkB = applyAction(root, null, "checkInviteCode", { code: flatB.inviteCode }, SETUP);
@@ -692,6 +702,8 @@ ok("history older than 2 months removed; money data stays");
   // Expired code fails with easy words
   const made2 = applyAction(f, fShouvik.id, "resetPassword", { id: fShihan.id }, SETUP);
   fShihan.resetCodeExpiresAt = new Date(Date.now() - 1000).toISOString();
+  f.accounts.find((x) => x.email === "shihan-pw@example.com").resetCodeExpiresAt =
+    fShihan.resetCodeExpiresAt;
   throws(() => applyAction(f, null, "login",
     { email: "shihan-pw@example.com", password: made2.resetCode }, SETUP), "code is finished");
 
@@ -818,10 +830,11 @@ ok("history older than 2 months removed; money data stays");
     { backup: "hello", name: "Shihan", email: "new@example.com", password: "secret1" }, SETUP),
     "not a correct");
   assert.equal(r.groups.length, 1, "wrong file creates no flat");
-  // Email already used cannot restore
+  // Existing email + wrong password cannot restore
   throws(() => applyAction(r, null, "restoreAsNewFlat",
-    { backup: json, name: "Shihan", email: "main-admin@example.com", password: "secret1" }, SETUP),
-    "already has an account");
+    { backup: json, name: "Shihan", email: "main-admin@example.com", password: "wrong-pass" }, SETUP),
+    "password is not correct");
+  assert.equal(r.groups.length, 1, "wrong password restores nothing");
 
   // Creator name matches a backup member (case-insensitive): he is main manager
   const made = applyAction(r, null, "restoreAsNewFlat",
@@ -869,15 +882,15 @@ ok("history older than 2 months removed; money data stays");
 }
 
 
-// Smart item suggestions: most bought first, recent breaks ties, defaults fill
+// Smart item suggestions: name only, most bought first, recent breaks ties
 {
   const buy = (product, priceCents, date, createdAt) =>
     ({ product, priceCents, date, createdAt: createdAt ?? date + "T10:00:00.000Z" });
-  // No purchases: common items, no prices
+  // No purchases: common items, name only (no price anywhere)
   const empty = smartItemSuggestions([]);
   assert.deepEqual(empty.map((x) => x.name),
     ["Rice", "Chicken", "Oil", "Egg", "Vegetables", "Gas", "Water", "Internet"]);
-  assert(empty.every((x) => x.count === 0 && x.lastPriceCents === null));
+  assert(empty.every((x) => x.count === 0 && !("lastPriceCents" in x)));
 
   const history = [
     buy("Milk", 9000, "2026-12-20"),
@@ -895,27 +908,198 @@ ok("history older than 2 months removed; money data stays");
   assert.deepEqual(top.map((x) => x.name),
     ["Rice", "Egg", "Chicken", "Milk", "Oil", "Vegetables", "Gas", "Water"]);
   assert.equal(top[0].count, 3);
-  assert.equal(top[0].lastPriceCents, 62000, "last price = most recent purchase");
-  assert.equal(top[1].lastPriceCents, 14000, "newer date wins over older row order");
   assert.equal(top[2].name, "Chicken", "most-used spelling kept");
-  assert.equal(top[2].lastPriceCents, 48000);
   assert.equal(top[4].count, 0);
-  assert.equal(top[4].lastPriceCents, null);
-  // Same-day tie: later added time is the last price
-  const sameDay = smartItemSuggestions([
-    buy("Oil", 20000, "2026-12-20", "2026-12-20T09:00:00.000Z"),
-    buy("Oil", 21000, "2026-12-20", "2026-12-20T18:00:00.000Z"),
-  ]);
-  assert.equal(sameDay[0].lastPriceCents, 21000);
-  // Typed name in any case finds its last price; unknown/default finds none
-  assert.equal(suggestionFor(smartItemSuggestions(history, 100), "  rIcE ")?.lastPriceCents, 62000);
-  assert.equal(suggestionFor(top, "Oil"), null, "never bought: no price hint");
-  assert.equal(suggestionFor(top, "Soap"), null);
-  assert.equal(suggestionFor(top, ""), null);
+  assert(top.every((x) => !("lastPriceCents" in x)), "suggestions carry no price");
   // Limit respected, blank products ignored
   assert.equal(smartItemSuggestions(history, 3).length, 3);
   assert.equal(smartItemSuggestions([buy("  ", 100, "2026-12-20")])[0].name, "Rice");
-  ok("smart suggestions: frequency order, recent tie-break, spelling, last price, defaults fill");
+  ok("smart suggestions: name only, frequency order, recent tie-break, spelling, defaults fill");
+}
+
+// One account, many flats: same email joins/creates, switch, isolation, removal
+{
+  const w = seedState();
+  const [wShouvik, wShihan, wSiam] = w.groups[0].members;
+  applyAction(w, null, "createAccount",
+    { memberId: wShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  const shihanLogin = applyAction(w, null, "createAccount",
+    { memberId: wShihan.id, email: "shihan-many@example.com", password: "secret1", code: w.groups[0].inviteCode }, SETUP);
+  applyAction(w, wShihan.id, "addExpense", { product: "Rice A", price: 400, date: "2026-12-30" }, SETUP);
+
+  // Another team flat; Shihan joins it with the SAME email + password
+  applyAction(w, null, "createFlat",
+    { flatName: "Sunrise Mess", name: "Arif", email: "arif-many@example.com", password: "secret1" }, SETUP);
+  const flatB = w.groups[1];
+  const arif = flatB.members[0];
+  const codeB = flatB.inviteCode;
+  throws(() => applyAction(w, null, "createAccount",
+    { name: "Shihan", email: "shihan-many@example.com", password: "wrong-pass", code: codeB }, SETUP),
+    "password is not correct");
+  assert.equal(flatB.inviteCode, codeB, "wrong password does not burn B code");
+  assert.equal(flatB.members.length, 1, "wrong password joins nothing");
+  const joined = applyAction(w, null, "createAccount",
+    { name: "Shihan", email: "shihan-many@example.com", password: "secret1", code: codeB }, SETUP);
+  const shihanB = flatB.members.find((m) => m.name === "Shihan");
+  assert(shihanB && shihanB.id !== wShihan.id, "own member record in flat B");
+  assert.equal(shihanB.accountId, wShihan.accountId, "same account in both flats");
+  assert.equal(w.accounts.filter((a) => a.email === "shihan-many@example.com").length, 1);
+  assert.equal(memberForToken(w, joined.sessionToken)?.id, shihanB.id, "lands in joined flat");
+  assert.notEqual(flatB.inviteCode, codeB, "B code one-time after join");
+  // Roles are per flat: member in A and B; Arif main in B only
+  assert(!shihanB.isAdmin && !wShihan.isAdmin);
+  // Already in the flat: cannot join again, code not burned
+  const codeB2 = flatB.inviteCode;
+  throws(() => applyAction(w, shihanB.id, "joinAnotherFlat",
+    { name: "Shihan", code: codeB2 }, SETUP), "already in this flat");
+  assert.equal(flatB.inviteCode, codeB2);
+
+  // Records/balances isolated per flat
+  applyAction(w, shihanB.id, "addExpense", { product: "Fish B", price: 200, date: "2026-12-30" }, SETUP);
+  assert.deepEqual(w.groups[0].expenses.map((e) => e.product), ["Rice A"]);
+  assert.deepEqual(flatB.expenses.map((e) => e.product), ["Fish B"]);
+  assert.equal(balances(w.groups[0]).get(wShihan.id), 40000 - 10000);
+  assert.equal(balances(flatB).get(shihanB.id), 20000 - 10000);
+
+  // Login once sees both flats, lands in last used (B); switch to A
+  const login = applyAction(w, null, "login",
+    { email: "shihan-many@example.com", password: "secret1" }, SETUP);
+  let view = publicView(w, memberForToken(w, login.sessionToken));
+  assert.equal(view.flatName, "Sunrise Mess", "login lands in last used flat");
+  assert.deepEqual(view.myFlats.map((f) => [f.name, f.role, f.current]),
+    [["Shouvik's flat", "Member", false], ["Sunrise Mess", "Member", true]]);
+  const switched = applyAction(w, shihanB.id, "switchFlat",
+    { flatId: w.groups[0].id }, { ...SETUP, sessionToken: login.sessionToken });
+  assert.equal(memberForToken(w, switched.sessionToken)?.id, wShihan.id);
+  assert.equal(memberForToken(w, login.sessionToken), null, "old session replaced on switch");
+  view = publicView(w, memberForToken(w, switched.sessionToken));
+  assert.equal(view.flatName, "Shouvik's flat");
+  assert.deepEqual(view.expenses.map((e) => e.product), ["Rice A"], "only A records after switch");
+  assert(!JSON.stringify(view.expenses).includes("Fish B"));
+  // Cross-flat switch denied: Arif is not in A; Shihan cannot switch to a fake flat
+  throws(() => applyAction(w, arif.id, "switchFlat", { flatId: w.groups[0].id }, SETUP),
+    "not in that flat");
+  throws(() => applyAction(w, wShihan.id, "switchFlat", { flatId: "nope" }, SETUP),
+    "not in that flat");
+  // Login now lands in A (last used)
+  const login2 = applyAction(w, null, "login",
+    { email: "shihan-many@example.com", password: "secret1" }, SETUP);
+  assert.equal(publicView(w, memberForToken(w, login2.sessionToken)).flatName, "Shouvik's flat");
+
+  // While logged in: create a new flat, no second password; main manager there
+  const createdC = applyAction(w, wShihan.id, "createFlat",
+    { flatName: "Shihan Flat" }, { ...SETUP, sessionToken: login2.sessionToken });
+  const flatC = w.groups[2];
+  const shihanC = flatC.members[0];
+  assert.equal(shihanC.name, "Shihan");
+  assert.equal(shihanC.isMainAdmin, true, "creator main manager in new flat");
+  assert.equal(shihanC.accountId, wShihan.accountId);
+  assert.equal(memberForToken(w, createdC.sessionToken)?.id, shihanC.id);
+  assert.equal(membershipsOf(w, wShihan.accountId).length, 3);
+  // While logged in: join another flat by code, claim a waiting name
+  applyAction(w, null, "createFlat",
+    { flatName: "Delta Mess", name: "Rahim", email: "rahim-many@example.com", password: "secret1" }, SETUP);
+  const flatD = w.groups[3];
+  flatD.members.push({ id: "waiting-d", name: "Shihan D", isAdmin: false, active: true,
+    email: null, passwordHash: null, createdAt: new Date().toISOString() });
+  const checkD = applyAction(w, shihanC.id, "checkInviteCode", { code: flatD.inviteCode }, SETUP);
+  assert.deepEqual(checkD.joinOptions.map((o) => o.name), ["Shihan D"]);
+  const joinedD = applyAction(w, shihanC.id, "joinAnotherFlat",
+    { code: flatD.inviteCode, memberId: "waiting-d" }, { ...SETUP, sessionToken: createdC.sessionToken });
+  const shihanD = flatD.members.find((m) => m.id === "waiting-d");
+  assert.equal(shihanD.accountId, wShihan.accountId, "claimed name linked to same account");
+  assert.equal(memberForToken(w, joinedD.sessionToken)?.id, shihanD.id);
+  assert.equal(membershipsOf(w, wShihan.accountId).length, 4);
+
+  // Restore as new flat with existing email + correct password = same account
+  const backupJson = buildBackupJson(w, wShouvik.id);
+  const restored = applyAction(w, null, "restoreAsNewFlat",
+    { backup: backupJson, name: "Shihan", email: "shihan-many@example.com", password: "secret1" }, SETUP);
+  const flatE = w.groups[4];
+  const shihanE = memberForToken(w, restored.sessionToken);
+  assert.equal(shihanE.accountId, wShihan.accountId);
+  assert.equal(shihanE.isMainAdmin, true);
+  assert.equal(membershipsOf(w, wShihan.accountId).length, 5);
+
+  // Change password once: works for every flat, old password dead
+  applyAction(w, shihanE.id, "changePassword",
+    { currentPassword: "secret1", newPassword: "newpass9", confirm: "newpass9" }, SETUP);
+  throws(() => applyAction(w, null, "login",
+    { email: "shihan-many@example.com", password: "secret1" }, SETUP), "not correct");
+  const login3 = applyAction(w, null, "login",
+    { email: "shihan-many@example.com", password: "newpass9" }, SETUP);
+  assert.equal(publicView(w, memberForToken(w, login3.sessionToken)).myFlats.length, 5);
+
+  // Manager reset: Shihan is main manager in C/E, so no manager can reset him.
+  // Siam (member only) can be reset, and the code logs into his one account.
+  throws(() => applyAction(w, wShouvik.id, "resetPassword", { id: wShihan.id }, SETUP),
+    "main manager");
+  applyAction(w, null, "createAccount",
+    { memberId: wSiam.id, email: "siam-many@example.com", password: "secret1", code: w.groups[0].inviteCode }, SETUP);
+  const reset = applyAction(w, wShouvik.id, "resetPassword", { id: wSiam.id }, SETUP);
+  const codeLogin = applyAction(w, null, "login",
+    { email: "siam-many@example.com", password: reset.resetCode }, SETUP);
+  assert.equal(memberForToken(w, codeLogin.sessionToken)?.id, wSiam.id);
+  applyAction(w, wSiam.id, "setNewPassword", { password: "siampass1", confirm: "siampass1" }, SETUP);
+  assert(applyAction(w, null, "login",
+    { email: "siam-many@example.com", password: "siampass1" }, SETUP).sessionToken);
+
+  // Remove Shihan from flat B only: other flats + login stay, session moves
+  const shihanSessionB = applyAction(w, shihanE.id, "switchFlat",
+    { flatId: flatB.id }, SETUP);
+  assert.equal(memberForToken(w, shihanSessionB.sessionToken)?.id, shihanB.id);
+  applyAction(w, arif.id, "removeMember", { id: shihanB.id }, SETUP);
+  assert(!flatB.members.some((m) => m.id === shihanB.id), "gone from B");
+  assert.equal(flatB.expenses.length, 0, "his B purchase deleted with him");
+  assert.equal(membershipsOf(w, wShihan.accountId).length, 4, "other flats stay");
+  const moved = memberForToken(w, shihanSessionB.sessionToken);
+  assert(moved && moved.id !== shihanB.id, "open session moved to another flat");
+  assert(publicView(w, moved).flatName !== "Sunrise Mess");
+  const login4 = applyAction(w, null, "login",
+    { email: "shihan-many@example.com", password: "newpass9" }, SETUP);
+  assert.equal(publicView(w, memberForToken(w, login4.sessionToken)).myFlats.length, 4);
+  // Backup of A still only A, even though Shihan is in many flats
+  const backupA = buildBackupCsv(w, wShouvik.id);
+  assert(backupA.includes("Rice A") && !backupA.includes("Fish B"));
+  // Logged-out leaks nothing about flats
+  const out = publicView(w, null);
+  assert(!JSON.stringify(out).includes("Sunrise") && !("myFlats" in out));
+  ok("one account many flats: join/create/restore same email, switch isolation, wrong password refused, removal keeps other flats");
+}
+
+// Accounts migration: old grouped data, sessions keep working, exactly once
+{
+  const old = seedState();
+  const [oShouvik, oShihan] = old.groups[0].members;
+  applyAction(old, null, "createAccount",
+    { memberId: oShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  const sess = applyAction(old, null, "createAccount",
+    { memberId: oShihan.id, email: "shihan-mig@example.com", password: "secret1", code: old.groups[0].inviteCode }, SETUP);
+  applyAction(old, oShihan.id, "addExpense", { product: "Oil", price: 400, date: "2026-12-30" }, SETUP);
+  // Simulate pre-accounts live data: strip account fields
+  const live = JSON.parse(JSON.stringify(old));
+  delete live.accounts; delete live.accountsEpoch;
+  for (const g of live.groups) for (const m of g.members) delete m.accountId;
+  for (const x of live.sessions) { delete x.accountId; delete x.activeFlatId; }
+  const membersBefore = JSON.stringify(live.groups[0].members.map(
+    (m) => [m.id, m.name, m.email, m.passwordHash, m.isAdmin, m.isMainAdmin]));
+  assert.equal(migrateAccounts(live), true, "first load migrates accounts");
+  assert.equal(live.accountsEpoch, ACCOUNTS_EPOCH);
+  assert.equal(live.accounts.length, 2);
+  assert.equal(JSON.stringify(live.groups[0].members.map(
+    (m) => [m.id, m.name, m.email, m.passwordHash, m.isAdmin, m.isMainAdmin])), membersBefore,
+    "members/roles/passwords preserved");
+  assert.equal(live.groups[0].expenses.length, 1, "records preserved");
+  const me = memberForToken(live, sess.sessionToken);
+  assert.equal(me?.id, oShihan.id, "old session works in its flat");
+  assert.equal(publicView(live, me).flatName, "Shouvik's flat");
+  assert.equal(publicView(live, me).myFlats.length, 1);
+  const once = JSON.stringify(live);
+  assert.equal(migrateAccounts(live), false, "accounts migration exactly once");
+  assert.equal(JSON.stringify(live), once, "second load changes nothing");
+  assert(applyAction(live, null, "login",
+    { email: "shihan-mig@example.com", password: "secret1" }, SETUP).sessionToken);
+  ok("accounts migration: preserved, old session in same flat, idempotent");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

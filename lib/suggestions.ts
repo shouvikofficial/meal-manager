@@ -10,10 +10,9 @@
 export type ItemSuggestion = {
   /** Display name: the spelling this flat uses most for the item. */
   name: string;
-  /** How many times the flat bought it (0 for a common-item filler). */
+  /** How many times the flat bought it (0 for a common-item filler).
+   *  Name only by design: no price is shown or filled in. */
   count: number;
-  /** Price of the most recent purchase, or null if never bought. */
-  lastPriceCents: number | null;
 };
 
 export const COMMON_ITEMS = [
@@ -22,7 +21,6 @@ export const COMMON_ITEMS = [
 
 type PurchaseLike = {
   product: string;
-  priceCents: number;
   date?: string;
   createdAt?: string;
 };
@@ -53,7 +51,6 @@ export function smartItemSuggestions(
     count: number;
     spellings: Map<string, { count: number; last: [number, number, number] }>;
     last: [number, number, number];
-    lastPriceCents: number;
   };
   const groups = new Map<string, Group>();
 
@@ -64,7 +61,7 @@ export function smartItemSuggestions(
     const when = recency(e, index);
     let g = groups.get(key);
     if (!g) {
-      g = { count: 0, spellings: new Map(), last: when, lastPriceCents: e.priceCents };
+      g = { count: 0, spellings: new Map(), last: when };
       groups.set(key, g);
     }
     g.count++;
@@ -72,10 +69,7 @@ export function smartItemSuggestions(
     spelling.count++;
     if (newer(when, spelling.last)) spelling.last = when;
     g.spellings.set(name, spelling);
-    if (newer(when, g.last)) {
-      g.last = when;
-      g.lastPriceCents = e.priceCents;
-    }
+    if (newer(when, g.last)) g.last = when;
   });
 
   const bought = [...groups.values()]
@@ -89,32 +83,22 @@ export function smartItemSuggestions(
           b[1].count - a[1].count ||
           cleanScore(b[0]) - cleanScore(a[0]) ||
           (newer(b[1].last, a[1].last) ? 1 : -1))[0][0];
-      return { name, count: g.count, lastPriceCents: g.lastPriceCents, last: g.last };
+      return { name, count: g.count, last: g.last };
     })
     // Most bought first; equally bought items: most recently bought first.
     .sort((a, b) => b.count - a.count || (newer(b.last, a.last) ? 1 : -1));
 
   const out: ItemSuggestion[] = bought
     .slice(0, limit)
-    .map(({ name, count, lastPriceCents }) => ({ name, count, lastPriceCents }));
+    .map(({ name, count }) => ({ name, count }));
 
   if (out.length < limit) {
     const have = new Set(out.map((s) => s.name.toLowerCase()));
     for (const name of COMMON_ITEMS) {
       if (out.length >= limit) break;
       if (!have.has(name.toLowerCase()))
-        out.push({ name, count: 0, lastPriceCents: null });
+        out.push({ name, count: 0 });
     }
   }
   return out;
-}
-
-/** The suggestion matching a typed name (any spelling/case), if bought before. */
-export function suggestionFor(
-  suggestions: readonly ItemSuggestion[],
-  typed: string,
-): ItemSuggestion | null {
-  const key = cleanName(typed).toLowerCase();
-  if (!key) return null;
-  return suggestions.find((s) => s.name.toLowerCase() === key && s.lastPriceCents !== null) ?? null;
 }

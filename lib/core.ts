@@ -1,7 +1,12 @@
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
 
+
 export type Member = {
   id: string; name: string; isAdmin: boolean; isMainAdmin?: boolean; active: boolean;
+  /** The one account (email + password) this flat membership belongs to.
+   *  One account can have a membership in many flats; role is per flat.
+   *  email/passwordHash below mirror the account for this membership. */
+  accountId?: string | null;
   email: string | null; passwordHash: string | null; createdAt: string;
   /** One-time password reset code (hashed only) + expiry. Manager-issued:
    *  there is no email service, so no email reset is faked. If the main
@@ -24,7 +29,21 @@ export type Payment = {
   createdAt: string; decidedBy: string | null; decidedAt: string | null;
 };
 export type HistoryItem = { id: string; text: string; actorId: string | null; createdAt: string };
-export type Session = { tokenHash: string; memberId: string; groupId?: string; expiresAt: string };
+export type Session = {
+  tokenHash: string; memberId: string; groupId?: string; expiresAt: string;
+  /** One account, many flats: the account signed in, and the flat this
+   *  session is looking at now (memberId = membership in that flat). */
+  accountId?: string; activeFlatId?: string;
+};
+/** One login identity. The same email + password works in every flat
+ *  the person belongs to; each flat keeps its own member record/role. */
+export type Account = {
+  id: string; email: string; passwordHash: string; createdAt: string;
+  resetCodeHash?: string | null; resetCodeExpiresAt?: string | null;
+  mustChangePassword?: boolean;
+  /** Flat to open first at login: the last flat this account used. */
+  lastFlatId?: string | null;
+};
 
 /** One separate flat group. Its members/records never mix with another flat. */
 export type Flat = {
@@ -35,15 +54,18 @@ export type Flat = {
   history: HistoryItem[]; inviteCode: string;
 };
 export type State = {
-  groups: Flat[]; sessions: Session[];
+  groups: Flat[]; sessions: Session[]; accounts?: Account[];
   /** Marker for the one-time fresh-start reset. Absent in older data. */
   resetEpoch?: string;
   /** Marker for the one-time move into separate flat groups. */
   groupsEpoch?: string;
+  /** Marker for the one-time move to one account in many flats. */
+  accountsEpoch?: string;
 };
 
 export const RESET_EPOCH = "fresh-start-2026-12-29";
 export const GROUPS_EPOCH = "flat-groups-2026-12-30";
+export const ACCOUNTS_EPOCH = "one-account-many-flats-2026-12-30";
 export const uid = (): string => randomBytes(9).toString("hex");
 export const nowISO = (): string => new Date().toISOString();
 export const money = (cents: number): string =>
@@ -82,12 +104,109 @@ export function migrateToGroups(state: State): boolean {
 }
 
 /**
+ * One-time migration to one account in many flats (2026-12-30): every
+ * existing member with an email + password gets an account record, and
+ * memberships with the same email are linked to the same account.
+ * Members, roles, records, invite codes and sessions are kept exactly;
+ * old sessions gain the account + their flat as the active flat, so a
+ * person already logged in stays logged in, in the same flat.
+ * Idempotent: running it again changes nothing.
+ */
+export function migrateAccounts(state: State): boolean {
+  migrateToGroups(state);
+  let changed = false;
+  if (!Array.isArray(state.accounts)) { state.accounts = []; changed = true; }
+  const byEmail = new Map<string, Account>();
+  for (const a of state.accounts) byEmail.set(a.email.toLowerCase(), a);
+  for (const g of state.groups) {
+    for (const m of g.members) {
+      if (!m.email || !m.passwordHash) continue;
+      const email = m.email.toLowerCase();
+      let account = byEmail.get(email);
+      if (!account) {
+        account = {
+          id: uid(), email, passwordHash: m.passwordHash,
+          createdAt: m.createdAt ?? nowISO(),
+          resetCodeHash: m.resetCodeHash ?? null,
+          resetCodeExpiresAt: m.resetCodeExpiresAt ?? null,
+          mustChangePassword: m.mustChangePassword === true,
+          lastFlatId: g.id,
+        };
+        state.accounts.push(account);
+        byEmail.set(email, account);
+        changed = true;
+      }
+      if (m.accountId !== account.id) { m.accountId = account.id; changed = true; }
+      if (m.email !== email) { m.email = email; changed = true; }
+      // The account password is the one password everywhere.
+      if (m.passwordHash !== account.passwordHash) {
+        m.passwordHash = account.passwordHash; changed = true;
+      }
+    }
+  }
+  for (const sess of state.sessions ?? []) {
+    const flat = flatOfMember(state, sess.memberId);
+    const member = flat?.members.find((m) => m.id === sess.memberId);
+    if (member?.accountId && sess.accountId !== member.accountId) {
+      sess.accountId = member.accountId; changed = true;
+    }
+    const active = sess.activeFlatId ?? sess.groupId ?? flat?.id;
+    if (active && sess.activeFlatId !== active) { sess.activeFlatId = active; changed = true; }
+    if (active && sess.groupId !== active) { sess.groupId = active; changed = true; }
+  }
+  if (state.accountsEpoch !== ACCOUNTS_EPOCH) {
+    state.accountsEpoch = ACCOUNTS_EPOCH; changed = true;
+  }
+  return changed;
+}
+
+/** Every flat membership of one account: [{ flat, member }] in flat order. */
+export function membershipsOf(root: State, accountId: string | null | undefined):
+  { flat: Flat; member: Member }[] {
+  if (!accountId) return [];
+  const out: { flat: Flat; member: Member }[] = [];
+  for (const flat of root.groups)
+    for (const member of flat.members)
+      if (member.active && member.accountId === accountId) out.push({ flat, member });
+  return out;
+}
+export function accountByEmail(root: State, email: string): Account | null {
+  migrateAccounts(root);
+  return (root.accounts ?? []).find((a) => a.email === email.toLowerCase()) ?? null;
+}
+export function accountOfMember(root: State, member: Member | null): Account | null {
+  if (!member) return null;
+  migrateAccounts(root);
+  if (member.accountId)
+    return (root.accounts ?? []).find((a) => a.id === member.accountId) ?? null;
+  return member.email ? accountByEmail(root, member.email) : null;
+}
+/** Keep the account and every membership mirror in step after a
+ *  password / reset-code / must-change change. */
+function syncIdentity(root: State, account: Account): void {
+  for (const { member } of membershipsOf(root, account.id)) {
+    member.email = account.email;
+    member.passwordHash = account.passwordHash;
+    member.resetCodeHash = account.resetCodeHash ?? null;
+    member.resetCodeExpiresAt = account.resetCodeExpiresAt ?? null;
+    member.mustChangePassword = account.mustChangePassword === true;
+  }
+}
+/** End every session of one account (all flats, all devices). */
+function endAccountSessions(root: State, accountId: string): void {
+  const memberIds = new Set(membershipsOf(root, accountId).map((x) => x.member.id));
+  root.sessions = root.sessions.filter(
+    (x) => x.accountId !== accountId && !memberIds.has(x.memberId));
+}
+
+/**
  * One-time fresh start (2026-12-29): first load after that deploy cleared
  * purchases/payments/history once. Kept for old data; the epoch is stored
  * so it never runs again. Also runs the groups migration first.
  */
 export function applyOneTimeReset(state: State): boolean {
   let changed = migrateToGroups(state);
+  changed = migrateAccounts(state) || changed;
   if (state.resetEpoch !== RESET_EPOCH) {
     for (const g of state.groups ?? []) {
       g.expenses = []; g.payments = []; g.history = [];
@@ -118,9 +237,10 @@ export function seedState(): State {
       expenses: [], payments: [], history: [],
       inviteCode: randomBytes(4).toString("hex").toUpperCase(),
     }],
-    sessions: [],
+    sessions: [], accounts: [],
     resetEpoch: RESET_EPOCH,
     groupsEpoch: GROUPS_EPOCH,
+    accountsEpoch: ACCOUNTS_EPOCH,
   };
 }
 
@@ -273,6 +393,8 @@ export type AuthOptions = {
   setupCode?: string;
   /** Local dev without a database: allow claiming main admin with no email/code set. */
   localDev?: boolean;
+  /** Current session token, so switching flat replaces this session. */
+  sessionToken?: string | null;
 };
 
 /** One-time reset code like "KJTC-62PD" (no confusing 0/O/1/I letters). */
@@ -301,24 +423,60 @@ export function applyAction(
 } {
   const adminEmail = (opts.adminEmail ?? "").trim().toLowerCase();
   migrateToGroups(root);
+  migrateAccounts(root);
   pruneHistory(root);
   for (const g of root.groups) ensureMainAdmin(g);
-  // One email = one account in the whole app, so login always finds one flat.
-  const emailTaken = (email: string) =>
-    root.groups.some((g) => g.members.some((m) => m.email === email && m.passwordHash));
   const flatByCode = (code: string) =>
     root.groups.find((g) => g.inviteCode.toUpperCase() === code.toUpperCase()) ?? null;
-  const checkEmailPassword = (email: string, password: string) => {
+  // One email + password = one account, in as many flats as he joins.
+  // An email that already has an account joins with the same account
+  // when the password is correct; a wrong password joins nothing.
+  const resolveAccount = (email: string, password: string): Account => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail("Please write a correct email.");
     if (password.length < 6) fail("Password must be at least 6 letters or numbers.");
-    if (emailTaken(email))
-      fail("This email already has an account. Please log in.");
+    const existing = (root.accounts ?? []).find((a) => a.email === email);
+    if (existing) {
+      if (!checkPassword(password, existing.passwordHash))
+        fail("This email already has an account, but the password is not correct. Please write your account password.");
+      return existing;
+    }
+    const account: Account = {
+      id: uid(), email, passwordHash: hashPassword(password),
+      createdAt: nowISO(), lastFlatId: null,
+    };
+    root.accounts = [...(root.accounts ?? []), account];
+    return account;
   };
+  const actorMemberEarly = (): Member | null => {
+    const flat = flatOfMember(root, actorId);
+    return flat?.members.find((m) => m.id === actorId && m.active) ?? null;
+  };
+  /** Logged-in identity, or the email+password identity from the form. */
+  const identityFor = (email: string, password: string): Account => {
+    const me = actorMemberEarly();
+    if (me) {
+      const account = accountOfMember(root, me);
+      if (account) return account;
+    }
+    return resolveAccount(email, password);
+  };
+  const linkMember = (member: Member, account: Account): void => {
+    member.accountId = account.id;
+    member.email = account.email;
+    member.passwordHash = account.passwordHash;
+    member.active = true;
+  };
+  const alreadyInFlat = (account: Account, flat: Flat): boolean =>
+    flat.members.some((m) => m.active && m.accountId === account.id);
 
   if (action === "checkInviteCode") {
     // Logged-out visitors see no names until a flat invite code is correct.
     const flat = flatByCode(clean(args.code));
     if (!flat) fail(BAD_CODE);
+    const meEarly = actorMemberEarly();
+    const myAccount = meEarly ? accountOfMember(root, meEarly) : null;
+    if (myAccount && alreadyInFlat(myAccount, flat as Flat))
+      fail("You are already in this flat. Use Switch flat to open it.");
     return {
       message: "Code is correct. Choose your name.",
       joinOptions: joinOptions(flat), flatName: flat.name,
@@ -338,8 +496,8 @@ export function applyAction(
     const email = clean(args.email).toLowerCase();
     const password = String(args.password ?? "");
     if (!yourName) fail("Please write your name.");
-    checkEmailPassword(email, password);
     const backup = parseBackup(args.backup);
+    const account = identityFor(email, password);
     // A brand-new flat from the backup. No existing flat is touched,
     // and no account or password comes from the backup file.
     const flat: Flat = {
@@ -362,14 +520,13 @@ export function applyAction(
     }
     creator.isAdmin = true;
     creator.isMainAdmin = true;
-    creator.email = email;
-    creator.passwordHash = hashPassword(password);
+    linkMember(creator, account);
     restoreBackupInto(flat, creator, backup);
     addHistory(flat, creator.id,
       `${creator.name} restored this flat from a backup and is the main manager.`);
     root.groups.push(flat);
     return {
-      sessionToken: startSession(root, creator.id, flat.id),
+      sessionToken: startSession(root, creator.id, flat.id, opts.sessionToken),
       message: `Welcome, ${creator.name}. Your flat is restored.`,
     };
   }
@@ -380,53 +537,60 @@ export function applyAction(
     const email = clean(args.email).toLowerCase();
     const password = String(args.password ?? "");
     if (!flatName) fail("Please write your flat name.");
-    if (!yourName) fail("Please write your name.");
-    checkEmailPassword(email, password);
+    const meNow = actorMemberEarly();
+    const name = yourName || meNow?.name || "";
+    if (!name) fail("Please write your name.");
+    const account = identityFor(email, password);
     const creator: Member = {
-      id: uid(), name: yourName, isAdmin: true, isMainAdmin: true, active: true,
-      email, passwordHash: hashPassword(password), createdAt: nowISO(),
+      id: uid(), name, isAdmin: true, isMainAdmin: true, active: true,
+      accountId: account.id, email: account.email,
+      passwordHash: account.passwordHash, createdAt: nowISO(),
     };
     const flat: Flat = {
       id: uid(), name: flatName, members: [creator],
       expenses: [], payments: [], history: [], inviteCode: freshInviteCode(root),
     };
     root.groups.push(flat);
-    addHistory(flat, creator.id, `${yourName} created the flat "${flatName}" and is the main manager.`);
+    addHistory(flat, creator.id, `${name} created the flat "${flatName}" and is the main manager.`);
     return {
-      sessionToken: startSession(root, creator.id, flat.id),
-      message: `Welcome, ${yourName}. Your flat is ready.`,
+      sessionToken: startSession(root, creator.id, flat.id, opts.sessionToken),
+      message: `Welcome, ${name}. Your flat is ready.`,
     };
   }
 
-  if (action === "createAccount") {
+  if (action === "createAccount" || action === "joinAnotherFlat") {
+    // Join a flat: logged out with email + password (a new account, or
+    // the same account when the email already has one and the password
+    // is correct), or logged in with no second password at all.
     const email = clean(args.email).toLowerCase();
     const password = String(args.password ?? "");
     const code = clean(args.code).toUpperCase();
-    checkEmailPassword(email, password);
-
-    // Joining: the invite code decides which flat. Main-manager claim is
-    // only for the original flat. A name from another flat is not found here.
-    const claimingOriginalMain = args.mainManager === true ||
-      originalFlat(root).members.some((m) => m.id === clean(args.memberId) && isMainAdmin(m));
+    const claimingOriginalMain = action === "createAccount" && (args.mainManager === true ||
+      originalFlat(root).members.some((m) => m.id === clean(args.memberId) && isMainAdmin(m)));
     const state: Flat | null = claimingOriginalMain
       ? originalFlat(root) : flatByCode(code);
     if (!state) fail(BAD_CODE);
     const flat = state as Flat;
+    const account = identityFor(email, password);
+    if (alreadyInFlat(account, flat))
+      fail("You are already in this flat. Use Switch flat to open it.");
 
     let member: Member | undefined;
     const claimId = args.mainManager === true
       ? (flat.members.find((m) => isMainAdmin(m))?.id ?? "")
       : clean(args.memberId);
-    const newName = clean(args.name, 40);
+    const meNow = actorMemberEarly();
+    const newName = clean(args.name, 40) || (action === "joinAnotherFlat" ? meNow?.name ?? "" : "");
     if (claimId) {
       member = flat.members.find((m) => m.id === claimId);
       if (!member) fail("This name was not found.");
-      if (member.passwordHash) fail("This person already has an account. Please log in.");
+      if (member.passwordHash || member.accountId)
+        fail("This person already has an account. Please log in.");
       if (isMainAdmin(member)) {
         if (!flat.original)
           fail("This name is for the main manager of that flat.");
         if (adminEmail) {
-          if (email !== adminEmail)
+          if (account.email !== adminEmail)
             fail("This name is for the main manager. Use the main manager email.");
         } else if (opts.setupCode) {
           if (code !== opts.setupCode.toUpperCase())
@@ -437,8 +601,9 @@ export function applyAction(
       }
     } else {
       if (!newName) fail("Please write your name.");
-      const removed = flat.members.find((m) => !m.active && m.name.toLowerCase() === newName.toLowerCase());
-      if (removed) { member = removed; member.active = true; }
+      const removed = flat.members.find((m) => !m.active && !m.accountId &&
+        m.name.toLowerCase() === newName.toLowerCase());
+      if (removed) { member = removed; }
       else {
         if (flat.members.some((m) => m.active && m.name.toLowerCase() === newName.toLowerCase()))
           fail("This name is already in the flat. Choose your name from the list.");
@@ -446,36 +611,39 @@ export function applyAction(
         flat.members.push(member);
       }
     }
-    member.email = email;
-    member.passwordHash = hashPassword(password);
-    member.active = true;
+    linkMember(member, account);
     // One-time invite code per flat: a successful join burns that flat's
     // code and a new one is made automatically. Checking does not burn it.
     if (!isMainAdmin(member)) flat.inviteCode = freshInviteCode(root);
-    addHistory(flat, member.id, `${member.name} created an account and joined the flat.`);
-    return { sessionToken: startSession(root, member.id, flat.id), message: `Welcome, ${member.name}.` };
+    addHistory(flat, member.id, `${member.name} joined the flat.`);
+    return {
+      sessionToken: startSession(root, member.id, flat.id, opts.sessionToken),
+      message: `Welcome, ${member.name}. You are now in ${flat.name}.`,
+    };
   }
 
   if (action === "login") {
     const email = clean(args.email).toLowerCase();
-    let found: { flat: Flat; member: Member } | null = null;
-    for (const g of root.groups) {
-      const m = g.members.find((x) => x.email === email && x.active);
-      if (m) { found = { flat: g, member: m }; break; }
-    }
-    if (!found) fail("Email or password is not correct.");
-    const { flat, member: m } = found as { flat: Flat; member: Member };
+    const account = (root.accounts ?? []).find((a) => a.email === email) ?? null;
+    if (!account) fail("Email or password is not correct.");
+    const acct = account as Account;
+    const mine = membershipsOf(root, acct.id);
+    if (mine.length === 0) fail("Email or password is not correct.");
+    // Open the last flat he used, or his first flat.
+    const chosen = mine.find((x) => x.flat.id === acct.lastFlatId) ?? mine[0];
+    const { flat, member: m } = chosen;
     const given = String(args.password ?? "");
-    if (!checkPassword(given, m.passwordHash)) {
+    if (!checkPassword(given, acct.passwordHash)) {
       // Or a manager-given one-time code, typed instead of the password.
       const code = given.replace(/[-\s]/g, "").toUpperCase();
-      if (m.resetCodeHash && code && tokenHash(code) === m.resetCodeHash) {
-        if (!m.resetCodeExpiresAt || new Date(m.resetCodeExpiresAt) <= new Date())
+      if (acct.resetCodeHash && code && tokenHash(code) === acct.resetCodeHash) {
+        if (!acct.resetCodeExpiresAt || new Date(acct.resetCodeExpiresAt) <= new Date())
           fail("This code is finished. Ask your flat manager for a new code.");
         // One time only: the code dies now, a new password must be set.
-        m.resetCodeHash = null; m.resetCodeExpiresAt = null;
-        m.mustChangePassword = true;
-        root.sessions = root.sessions.filter((x) => x.memberId !== m.id);
+        acct.resetCodeHash = null; acct.resetCodeExpiresAt = null;
+        acct.mustChangePassword = true;
+        syncIdentity(root, acct);
+        endAccountSessions(root, acct.id);
         addHistory(flat, m.id, `${m.name} logged in with a one-time code and must set a new password.`);
         return {
           sessionToken: startSession(root, m.id, flat.id),
@@ -485,10 +653,11 @@ export function applyAction(
       fail("Email or password is not correct.");
     }
     // ADMIN_EMAIL rule: original flat only, never a new flat.
-    if (flat.original && adminEmail && email === adminEmail && !isMainAdmin(m)) {
-      for (const x of flat.members) x.isMainAdmin = false;
-      m.isMainAdmin = true; m.isAdmin = true;
-      addHistory(flat, m.id, `${m.name} is the main manager.`);
+    const original = mine.find((x) => x.flat.original);
+    if (original && adminEmail && email === adminEmail && !isMainAdmin(original.member)) {
+      for (const x of original.flat.members) x.isMainAdmin = false;
+      original.member.isMainAdmin = true; original.member.isAdmin = true;
+      addHistory(original.flat, original.member.id, `${original.member.name} is the main manager.`);
     }
     return { sessionToken: startSession(root, m.id, flat.id), message: `Welcome back, ${m.name}.` };
   }
@@ -500,8 +669,25 @@ export function applyAction(
   const actor = requireMember(state, actorId);
 
   if (action === "logout") {
-    root.sessions = root.sessions.filter((s) => s.memberId !== actor.id);
+    const account = accountOfMember(root, actor);
+    if (account) endAccountSessions(root, account.id);
+    else root.sessions = root.sessions.filter((x) => x.memberId !== actor.id);
     return { message: "You are logged out." };
+  }
+
+  if (action === "switchFlat") {
+    // The server checks membership: a flat id from the browser is only
+    // honoured when this account really belongs to that flat.
+    const account = accountOfMember(root, actor);
+    if (!account) fail("Please log in first.");
+    const target = membershipsOf(root, (account as Account).id)
+      .find((x) => x.flat.id === clean(args.flatId));
+    if (!target) fail("You are not in that flat.");
+    const t = target as { flat: Flat; member: Member };
+    return {
+      sessionToken: startSession(root, t.member.id, t.flat.id, opts.sessionToken),
+      message: `You are now in ${t.flat.name}.`,
+    };
   }
 
   // After a one-time code login, nothing else works until a new
@@ -516,10 +702,19 @@ export function applyAction(
     if (password.length < 6) fail("Password must be at least 6 letters or numbers.");
     if (args.confirm !== undefined && String(args.confirm) !== password)
       fail("The two passwords are not the same. Please write again.");
-    actor.passwordHash = hashPassword(password);
-    actor.mustChangePassword = false;
-    actor.resetCodeHash = null; actor.resetCodeExpiresAt = null;
-    root.sessions = root.sessions.filter((x) => x.memberId !== actor.id);
+    const account = accountOfMember(root, actor);
+    if (account) {
+      account.passwordHash = hashPassword(password);
+      account.mustChangePassword = false;
+      account.resetCodeHash = null; account.resetCodeExpiresAt = null;
+      syncIdentity(root, account);
+      endAccountSessions(root, account.id);
+    } else {
+      actor.passwordHash = hashPassword(password);
+      actor.mustChangePassword = false;
+      actor.resetCodeHash = null; actor.resetCodeExpiresAt = null;
+      root.sessions = root.sessions.filter((x) => x.memberId !== actor.id);
+    }
     addHistory(state, actor.id, `${actor.name} set a new password.`);
     return {
       sessionToken: startSession(root, actor.id, state.id),
@@ -534,9 +729,17 @@ export function applyAction(
     if (password.length < 6) fail("New password must be at least 6 letters or numbers.");
     if (args.confirm !== undefined && String(args.confirm) !== password)
       fail("The two new passwords are not the same. Please write again.");
-    actor.passwordHash = hashPassword(password);
-    actor.resetCodeHash = null; actor.resetCodeExpiresAt = null;
-    root.sessions = root.sessions.filter((x) => x.memberId !== actor.id);
+    const account = accountOfMember(root, actor);
+    if (account) {
+      account.passwordHash = hashPassword(password);
+      account.resetCodeHash = null; account.resetCodeExpiresAt = null;
+      syncIdentity(root, account);
+      endAccountSessions(root, account.id);
+    } else {
+      actor.passwordHash = hashPassword(password);
+      actor.resetCodeHash = null; actor.resetCodeExpiresAt = null;
+      root.sessions = root.sessions.filter((x) => x.memberId !== actor.id);
+    }
     addHistory(state, actor.id, `${actor.name} changed his password.`);
     return {
       sessionToken: startSession(root, actor.id, state.id),
@@ -549,15 +752,28 @@ export function applyAction(
     const target = state.members.find((m) => m.id === clean(args.id) && m.active);
     if (!target) fail("This flatmate was not found.");
     const t = target as Member;
-    if (isMainAdmin(t))
-      fail(`${t.name} is the main manager. His password cannot be reset by a manager.`);
-    if (t.id === actor.id)
+    if (t.id === actor.id || (t.accountId && t.accountId === actor.accountId))
       fail("For your own password, use Change password in Your account.");
     if (!t.passwordHash) fail(`${t.name} has no account yet.`);
+    // One password for every flat, so a main manager of any flat is
+    // protected: no manager in another flat can reset his password.
+    const tAccount = accountOfMember(root, t);
+    const mainSomewhere = tAccount
+      ? membershipsOf(root, tAccount.id).some((x) => isMainAdmin(x.member))
+      : isMainAdmin(t);
+    if (mainSomewhere)
+      fail(`${t.name} is the main manager. His password cannot be reset by a manager.`);
     const { code, raw } = makeResetCode();
-    t.resetCodeHash = tokenHash(raw);
-    t.resetCodeExpiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-    root.sessions = root.sessions.filter((x) => x.memberId !== t.id);
+    if (tAccount) {
+      tAccount.resetCodeHash = tokenHash(raw);
+      tAccount.resetCodeExpiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+      syncIdentity(root, tAccount);
+      endAccountSessions(root, tAccount.id);
+    } else {
+      t.resetCodeHash = tokenHash(raw);
+      t.resetCodeExpiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+      root.sessions = root.sessions.filter((x) => x.memberId !== t.id);
+    }
     addHistory(state, actor.id,
       `${actor.name} (manager) made a one-time code for ${t.name} to set a new password.`);
     return {
@@ -791,9 +1007,32 @@ export function applyAction(
       }));
     state.history = state.history.filter(
       (h) => h.actorId !== t.id && !h.text.includes(t.name));
-    root.sessions = root.sessions.filter((x) => x.memberId !== t.id);
     state.members = state.members.filter((m) => m.id !== t.id);
-    return { message: `${t.name} removed. All his information is deleted.` };
+    // Only this flat goes. If he is in other flats, his account and
+    // login stay, and his open sessions move to another of his flats.
+    // With no flat left, his account is deleted and he is logged out.
+    const tAccount = t.accountId
+      ? (root.accounts ?? []).find((a) => a.id === t.accountId) ?? null : null;
+    const remaining = tAccount ? membershipsOf(root, tAccount.id) : [];
+    if (tAccount && remaining.length > 0) {
+      const next = remaining.find((x) => x.flat.id === tAccount.lastFlatId) ?? remaining[0];
+      for (const sess of root.sessions) {
+        if (sess.memberId === t.id ||
+            (sess.accountId === tAccount.id && sess.activeFlatId === state.id)) {
+          sess.memberId = next.member.id;
+          sess.groupId = next.flat.id;
+          sess.activeFlatId = next.flat.id;
+          sess.accountId = tAccount.id;
+        }
+      }
+      if (tAccount.lastFlatId === state.id) tAccount.lastFlatId = next.flat.id;
+    } else {
+      root.sessions = root.sessions.filter(
+        (x) => x.memberId !== t.id && (!tAccount || x.accountId !== tAccount.id));
+      if (tAccount)
+        root.accounts = (root.accounts ?? []).filter((a) => a.id !== tAccount.id);
+    }
+    return { message: `${t.name} removed from this flat. All his information in this flat is deleted.` };
   }
 
   if (action === "newInviteCode") {
@@ -806,10 +1045,21 @@ export function applyAction(
   return fail("This action was not found.");
 }
 
-function startSession(root: State, memberId: string, groupId: string): string {
+function startSession(
+  root: State, memberId: string, groupId: string,
+  replaceToken?: string | null,
+): string {
+  migrateAccounts(root);
+  const flat = root.groups.find((g) => g.id === groupId);
+  const member = flat?.members.find((m) => m.id === memberId);
+  const account = member ? accountOfMember(root, member) : null;
+  if (account) account.lastFlatId = groupId;
+  if (replaceToken)
+    root.sessions = root.sessions.filter((x) => x.tokenHash !== tokenHash(replaceToken));
   const token = randomBytes(32).toString("hex");
   root.sessions.push({
     tokenHash: tokenHash(token), memberId, groupId,
+    accountId: account?.id, activeFlatId: groupId,
     expiresAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
   });
   return token;
@@ -818,10 +1068,24 @@ function startSession(root: State, memberId: string, groupId: string): string {
 export function memberForToken(root: State, token: string | null): Member | null {
   if (!token) return null;
   migrateToGroups(root);
-  const s = root.sessions.find((x) => x.tokenHash === tokenHash(token) && new Date(x.expiresAt) > new Date());
-  if (!s) return null;
-  const flat = flatOfMember(root, s.memberId);
-  return flat?.members.find((m) => m.id === s.memberId && m.active) ?? null;
+  migrateAccounts(root);
+  const sess = root.sessions.find((x) => x.tokenHash === tokenHash(token) && new Date(x.expiresAt) > new Date());
+  if (!sess) return null;
+  const flat = flatOfMember(root, sess.memberId);
+  const member = flat?.members.find((m) => m.id === sess.memberId && m.active);
+  if (member) return member;
+  // Membership was removed: fall back to another flat of the account.
+  if (sess.accountId) {
+    const mine = membershipsOf(root, sess.accountId);
+    const next = mine.find((x) => x.flat.id === sess.activeFlatId) ?? mine[0];
+    if (next) {
+      sess.memberId = next.member.id;
+      sess.groupId = next.flat.id;
+      sess.activeFlatId = next.flat.id;
+      return next.member;
+    }
+  }
+  return null;
 }
 
 
@@ -860,6 +1124,7 @@ type BackupFile = {
 
 function managerFlat(root: State, actorId: string | null): Flat {
   migrateToGroups(root);
+  migrateAccounts(root);
   const flat = flatOfMember(root, actorId);
   if (!flat) fail("Please log in first.");
   const state = flat as Flat;
@@ -1100,6 +1365,7 @@ function restoreBackupInto(state: Flat, actor: Member, backup: BackupFile): void
  */
 export function buildBackupCsv(root: State, actorId: string | null): string {
   migrateToGroups(root);
+  migrateAccounts(root);
   const flat = flatOfMember(root, actorId);
   if (!flat) fail("Please log in first.");
   const state = flat as Flat;
@@ -1178,6 +1444,7 @@ export function buildBackupCsv(root: State, actorId: string | null): string {
  *  hashes or other people's emails. Logged out: no flat data at all. */
 export function publicView(root: State, me: Member | null) {
   migrateToGroups(root);
+  migrateAccounts(root);
   pruneHistory(root);
   for (const g of root.groups) ensureMainAdmin(g);
   const adminNeedsSetup =
@@ -1189,11 +1456,20 @@ export function publicView(root: State, me: Member | null) {
   return {
     members: flat.members.map((m) => ({
       id: m.id, name: m.name, isAdmin: m.isAdmin, isMainAdmin: isMainAdmin(m), active: m.active,
-      hasAccount: !!m.passwordHash,
+      hasAccount: !!m.passwordHash || !!m.accountId,
       balanceCents: bal.get(m.id) ?? 0,
     })),
     adminNeedsSetup,
     flatName: flat.name,
+    flatId: flat.id,
+    // Flats this one account belongs to, for the Switch flat menu.
+    // Only his own flats, with his role in each. Nothing else leaks.
+    myFlats: membershipsOf(root, me.accountId).map((x) => ({
+      id: x.flat.id, name: x.flat.name,
+      role: isMainAdmin(x.member) ? "Main manager" : x.member.isAdmin ? "Manager" : "Member",
+      isAdmin: x.member.isAdmin, isMainAdmin: isMainAdmin(x.member),
+      current: x.flat.id === flat.id,
+    })),
     me: { id: me.id, name: me.name, isAdmin: me.isAdmin, isMainAdmin: isMainAdmin(me), email: me.email,
       mustChangePassword: me.mustChangePassword === true },
     inviteCode: me.isAdmin ? flat.inviteCode : null,

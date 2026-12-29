@@ -15,6 +15,7 @@ export async function POST(req: Request) {
         adminEmail: process.env.ADMIN_EMAIL,
         setupCode: process.env.ADMIN_SETUP_CODE,
         localDev: !process.env.DATABASE_URL,
+        sessionToken: token,
       });
       const meAfter = out.sessionToken ? memberForToken(state, out.sessionToken) : me;
       return { ...out, view: publicView(state, body.action === "logout" ? null : meAfter) };

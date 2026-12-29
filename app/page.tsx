@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { smartItemSuggestions, suggestionFor } from "../lib/suggestions";
+import { smartItemSuggestions } from "../lib/suggestions";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type View = any;
@@ -50,6 +50,8 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
   chevL: <path d="m14.5 5.5-6.5 6.5 6.5 6.5" />,
   chevR: <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />,
+  chevD: <path d="m5.5 9.5 6.5 6.5 6.5-6.5" />,
+  building: <><path d="M5 21V5.5A1.5 1.5 0 0 1 6.5 4h8A1.5 1.5 0 0 1 16 5.5V21" /><path d="M16 10h2.5A1.5 1.5 0 0 1 20 11.5V21M3 21h18" /><path d="M8.5 8h.01M12 8h.01M8.5 11.5h.01M12 11.5h.01M8.5 15h.01M12 15h.01" /></>,
   logout: <><path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3" /><path d="m16 17 5-5-5-5M21 12H9" /></>,
   shield: <><path d="M12 3 5 5.8v5.4c0 4.6 3 7.7 7 9.3 4-1.6 7-4.7 7-9.3V5.8z" /><path d="m9 11.8 2.2 2.2L15.5 9.7" /></>,
   split: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><path d="M8.5 8.5 15.5 15.5M18 5v4h-4M6 19v-4h4" /></>,
@@ -109,6 +111,7 @@ export default function Page() {
   const [splashDone, setSplashDone] = useState(false);
   const [confirmBox, setConfirmBox] = useState<any>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [flatDialog, setFlatDialog] = useState<null | "switch" | "join" | "create">(null);
   const [resetCodeFor, setResetCodeFor] = useState<any>(null);
   const confirmResolve = useRef<((v: boolean) => void) | null>(null);
   const askConfirm = useCallback((opts: any) => new Promise<boolean>((resolve) => {
@@ -155,7 +158,7 @@ export default function Page() {
       if (!data.ok) { show(data.message, true); return false; }
       // After login / account creation always land on Home, whatever
       // section was open before logout.
-      if (action === "login" || action === "createAccount" || action === "createFlat" || action === "restoreAsNewFlat" || action === "logout") setSection("home");
+      if (["login", "createAccount", "createFlat", "restoreAsNewFlat", "logout", "switchFlat", "joinAnotherFlat"].includes(action)) setSection("home");
       setView(data.view);
       show(data.message);
       return data;
@@ -216,7 +219,12 @@ export default function Page() {
           <BrandMark />
           <div className="brand-text">
             <div className="brand-name">Flat Manager</div>
-            <div className="brand-sub">{view.flatName ?? "Flat money, made easy"}</div>
+            <button type="button" className="brand-sub flat-switch-btn" disabled={busy}
+              aria-haspopup="dialog" title="Switch flat"
+              onClick={() => setFlatDialog("switch")}>
+              <span>{view.flatName ?? "Flat money, made easy"}</span>
+              <Icon name="chevD" size={14} />
+            </button>
           </div>
         </div>
         <nav className="nav-list" aria-label="Main"
@@ -284,7 +292,20 @@ export default function Page() {
           </button>
         </div>
       </aside>
-      <main className="main"><div className="fade-in" key={section}>
+      <main className="main">
+        {section === "home" && (
+          <button type="button" className="phone-flat-bar" disabled={busy}
+            aria-haspopup="dialog" onClick={() => setFlatDialog("switch")}>
+            <span className="phone-flat-ico"><Icon name="building" size={19} /></span>
+            <span className="phone-flat-text">
+              <b>{view.flatName ?? "Your flat"}</b>
+              <span>{view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member"}
+                {(view.myFlats?.length ?? 1) > 1 ? ` · ${view.myFlats.length} flats` : ""}</span>
+            </span>
+            <span className="phone-flat-switch">Switch<Icon name="chevD" size={15} /></span>
+          </button>
+        )}
+      <div className="fade-in" key={section}>
         {section === "home" && <Home view={view} name={name} go={setSection} goPay={goPay} act={act} busy={busy} askConfirm={askConfirm} />}
         {section === "add" && <AddPurchase view={view} act={act} busy={busy} done={() => setSection("purchases")} />}
         {section === "purchases" && <Purchases view={view} name={name} act={act} busy={busy} askConfirm={askConfirm} />}
@@ -299,34 +320,75 @@ export default function Page() {
           <div className="more-sheet" role="dialog" aria-modal="true" aria-label="More sections"
             onClick={(e) => e.stopPropagation()}>
             <div className="more-grab" aria-hidden="true" />
-            <div className="more-head">
-              <div>
-                <h2>More</h2>
-                <p>Monthly, history and your flatmates.</p>
+            <div className="more-profile">
+              <Avatar name={view.me.name} />
+              <div className="more-profile-text">
+                <b>{view.me.name}</b>
+                <span>{view.flatName} · {view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member"}</span>
               </div>
               <button type="button" className="more-close" aria-label="Close"
                 onClick={() => setMoreOpen(false)}><Icon name="x" size={18} /></button>
             </div>
-            {MORE_TABS.map((n) => (
-              <button key={n.id} type="button"
-                aria-current={section === n.id ? "page" : undefined}
-                className={"more-item" + (section === n.id ? " on" : "")}
-                onClick={() => { setSection(n.id); setMoreOpen(false); }}>
-                <span className="more-item-ico"><Icon name={n.icon} size={22} /></span>
-                <span className="more-item-text"><b>{n.label}</b><span>{n.text}</span></span>
-                {section === n.id
-                  ? <span className="more-item-check"><Icon name="check" size={16} /></span>
-                  : <span className="more-item-chev"><Icon name="chevR" size={17} /></span>}
+
+            <div className="more-group-label">Sections</div>
+            <div className="more-grid">
+              {MORE_TABS.map((n) => (
+                <button key={n.id} type="button"
+                  aria-current={section === n.id ? "page" : undefined}
+                  className={"more-tile" + (section === n.id ? " on" : "")}
+                  onClick={() => { setSection(n.id); setMoreOpen(false); }}>
+                  <span className={`more-tile-ico tone-${n.id}`}><Icon name={n.icon} size={22} /></span>
+                  <b>{n.label}</b>
+                  {section === n.id && <span className="more-tile-check"><Icon name="check" size={13} /></span>}
+                </button>
+              ))}
+            </div>
+
+            <div className="more-group-label">Your flats</div>
+            <div className="more-group">
+              {(view.myFlats ?? []).map((f: any) => (
+                <button key={f.id} type="button" disabled={busy}
+                  aria-current={f.current ? "true" : undefined}
+                  className={"more-row" + (f.current ? " on" : "")}
+                  onClick={async () => {
+                    setMoreOpen(false);
+                    if (!f.current) await act("switchFlat", { flatId: f.id });
+                  }}>
+                  <span className="more-row-ico tone-flat"><Icon name="building" size={20} /></span>
+                  <span className="more-item-text"><b>{f.name}</b><span>{f.role}</span></span>
+                  {f.current
+                    ? <span className="more-item-check"><Icon name="check" size={16} /></span>
+                    : <span className="more-item-chev"><Icon name="chevR" size={17} /></span>}
+                </button>
+              ))}
+              <button type="button" className="more-row" disabled={busy}
+                onClick={() => { setMoreOpen(false); setFlatDialog("join"); }}>
+                <span className="more-row-ico tone-join"><Icon name="users" size={20} /></span>
+                <span className="more-item-text"><b>Join another flat</b><span>With a flat invite code</span></span>
+                <span className="more-item-chev"><Icon name="chevR" size={17} /></span>
               </button>
-            ))}
-            <div className="more-sep" aria-hidden="true" />
-            <button type="button" className="more-item more-logout"
-              onClick={() => { setMoreOpen(false); confirmLogout(); }}>
-              <span className="more-item-ico"><Icon name="logout" size={22} /></span>
-              <span className="more-item-text"><b>Log out</b><span>Leave this account on this phone</span></span>
-            </button>
+              <button type="button" className="more-row" disabled={busy}
+                onClick={() => { setMoreOpen(false); setFlatDialog("create"); }}>
+                <span className="more-row-ico tone-create"><Icon name="plus" size={20} /></span>
+                <span className="more-item-text"><b>Create a new flat</b><span>You will be the main manager</span></span>
+                <span className="more-item-chev"><Icon name="chevR" size={17} /></span>
+              </button>
+            </div>
+
+            <div className="more-group-label">Account</div>
+            <div className="more-group">
+              <button type="button" className="more-row more-logout"
+                onClick={() => { setMoreOpen(false); confirmLogout(); }}>
+                <span className="more-row-ico"><Icon name="logout" size={20} /></span>
+                <span className="more-item-text"><b>Log out</b><span>{view.me.email ?? "Leave this account on this phone"}</span></span>
+              </button>
+            </div>
           </div>
         </div>
+      )}
+      {flatDialog && (
+        <FlatDialog key={flatDialog} view={view} act={act} busy={busy}
+          mode={flatDialog} setMode={setFlatDialog} close={() => setFlatDialog(null)} />
       )}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
@@ -477,6 +539,137 @@ function BalanceText({ cents }: { cents: number }) {
   if (cents < 0) return <span style={{ color: "var(--danger)", fontWeight: 700 }}>Due {money(-cents)}</span>;
   if (cents > 0) return <span style={{ color: "var(--brand-dark)", fontWeight: 700 }}>Will get back {money(cents)}</span>;
   return <span className="muted">No due</span>;
+}
+
+/* Switch flat / join another flat / create a new flat — one account,
+   no second password. The server checks membership on every switch. */
+function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
+  const [code, setCode] = useState("");
+  const [options, setOptions] = useState<any[] | null>(null);
+  const [joinFlatName, setJoinFlatName] = useState("");
+  const [picked, setPicked] = useState("");
+  const [newName, setNewName] = useState(view.me.name ?? "");
+  const [flatName, setFlatName] = useState("");
+  const checkCode = async () => {
+    const data = await act("checkInviteCode", { code });
+    if (data) { setOptions(data.joinOptions ?? []); setJoinFlatName(data.flatName ?? ""); }
+  };
+  const done = async (action: string, args: any) => {
+    if (await act(action, args)) close();
+  };
+  return (
+    <div className="modal-backdrop" onClick={close}>
+      <div className="modal-card flat-dialog" role="dialog" aria-modal="true"
+        aria-label={mode === "switch" ? "Switch flat" : mode === "join" ? "Join another flat" : "Create a new flat"}
+        onClick={(e) => e.stopPropagation()}>
+        <div className="flat-dialog-head">
+          <div>
+            <h2 className="modal-title">
+              {mode === "switch" ? "Switch flat"
+                : mode === "join" ? (options ? `Join ${joinFlatName}` : "Join another flat")
+                : "Create a new flat"}
+            </h2>
+            <p className="modal-msg">
+              {mode === "switch" ? "One account, all your flats. Tap a flat to open it."
+                : mode === "join" ? (options ? "Choose your name in this flat." : "Write the flat invite code. Ask manager for the code.")
+                : "You will be the main manager. Then invite flatmates with a code."}
+            </p>
+          </div>
+          <button type="button" className="more-close" aria-label="Close" onClick={close}>
+            <Icon name="x" size={18} />
+          </button>
+        </div>
+
+        {mode === "switch" && (
+          <>
+            <div className="flat-list">
+              {(view.myFlats ?? []).map((f: any) => (
+                <button key={f.id} type="button" disabled={busy}
+                  aria-current={f.current ? "true" : undefined}
+                  className={"flat-row" + (f.current ? " on" : "")}
+                  onClick={() => f.current ? close() : done("switchFlat", { flatId: f.id })}>
+                  <span className="more-row-ico tone-flat"><Icon name="building" size={20} /></span>
+                  <span className="more-item-text"><b>{f.name}</b><span>{f.role}</span></span>
+                  {f.current
+                    ? <span className="more-item-check"><Icon name="check" size={16} /></span>
+                    : <span className="more-item-chev"><Icon name="chevR" size={17} /></span>}
+                </button>
+              ))}
+            </div>
+            <div className="flat-dialog-actions">
+              <button type="button" className="btn ghost" disabled={busy}
+                onClick={() => setMode("join")}>Join another flat</button>
+              <button type="button" className="btn ghost" disabled={busy}
+                onClick={() => setMode("create")}>Create a new flat</button>
+            </div>
+          </>
+        )}
+
+        {mode === "join" && !options && (
+          <>
+            <label className="modal-label">Flat invite code</label>
+            <input value={code} onChange={(e) => setCode(e.target.value)}
+              placeholder="Write the code here" autoCapitalize="characters" autoFocus
+              onKeyDown={(e) => { if (e.key === "Enter" && code.trim()) checkCode(); }} />
+            <div className="modal-actions">
+              <button className="btn ghost" disabled={busy} onClick={() => setMode("switch")}>Back</button>
+              <button className="btn" disabled={busy || !code.trim()} onClick={checkCode}>Continue</button>
+            </div>
+          </>
+        )}
+
+        {mode === "join" && options && (
+          <>
+            <div className="choice-grid flat-join-names">
+              {options.map((m: any) => (
+                <button key={m.id} type="button"
+                  className={"choice" + (picked === m.id ? " picked" : "")}
+                  onClick={() => setPicked(m.id)}>
+                  <Avatar name={m.name} /><span>{m.name}</span><span className="spacer" />
+                  <span className="check">{picked === m.id && <Icon name="check" size={14} />}</span>
+                </button>
+              ))}
+              <button type="button" className={"choice" + (picked === "new" ? " picked" : "")}
+                onClick={() => setPicked("new")}>
+                <div className="avatar plus">+</div><span>New flatmate</span><span className="spacer" />
+                <span className="check">{picked === "new" && <Icon name="check" size={14} />}</span>
+              </button>
+            </div>
+            {picked === "new" && (<>
+              <label className="modal-label">Your name in this flat</label>
+              <input value={newName} onChange={(e) => setNewName(e.target.value)}
+                placeholder="Write your name" />
+            </>)}
+            <div className="modal-actions">
+              <button className="btn ghost" disabled={busy}
+                onClick={() => { setOptions(null); setPicked(""); }}>Back</button>
+              <button className="btn" disabled={busy || !picked || (picked === "new" && !newName.trim())}
+                onClick={() => done("joinAnotherFlat", {
+                  code, memberId: picked === "new" ? "" : picked,
+                  name: picked === "new" ? newName : "",
+                })}>Join this flat</button>
+            </div>
+          </>
+        )}
+
+        {mode === "create" && (
+          <>
+            <label className="modal-label">Flat name</label>
+            <input value={flatName} onChange={(e) => setFlatName(e.target.value)}
+              placeholder="Example: Dhaka Flat, Sunrise Mess" autoFocus />
+            <label className="modal-label">Your name in this flat</label>
+            <input value={newName} onChange={(e) => setNewName(e.target.value)}
+              placeholder="Write your name" />
+            <div className="modal-actions">
+              <button className="btn ghost" disabled={busy} onClick={() => setMode("switch")}>Back</button>
+              <button className="btn" disabled={busy || !flatName.trim() || !newName.trim()}
+                onClick={() => done("createFlat", { flatName, name: newName })}>Create my flat</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function Auth({ view, act, busy }: any) {
@@ -685,6 +878,11 @@ function Auth({ view, act, busy }: any) {
               placeholder={tab === "login" ? "Write your password or one-time code" : "Make a password only you know"}
               autoComplete={tab === "login" ? "current-password" : "new-password"}
               onKeyDown={(e) => { if (e.key === "Enter" && tab === "login") act("login", { email, password }); }} />
+            {tab === "create" && (
+              <p className="muted auth-hint">
+                Already have an account? Use the same email and password — you will join with the same account.
+              </p>
+            )}
             <div style={{ height: 8 }} />
             {tab === "login" ? (
               <>
@@ -815,36 +1013,34 @@ function DueRow({ view, name, line, goPay }: any) {
   const mine = line.fromId === view.me.id;
   const from = name(line.fromId); const to = name(line.toId);
   return (
-    <div className={"due-row" + (waiting > 0 ? " has-status" : "")}>
+    <div className={"due-row compact" + (waiting > 0 ? " has-status" : "")}>
       <div className="due-people">
-        <span className="due-person"><Avatar name={from} /><span>{from}</span></span>
-        <span className="due-arrow"><Icon name="arrow" size={16} /></span>
-        <span className="due-person"><Avatar name={to} /><span>{to}</span></span>
+        <span className="due-avatars" aria-hidden="true">
+          <Avatar name={from} small />
+          <span className="due-arrow"><Icon name="arrow" size={13} /></span>
+          <Avatar name={to} small />
+        </span>
+        <span className="due-names">
+          <b>{from} will pay {to}</b>
+          <span>{mine ? "Your due" : line.toId === view.me.id ? "You get this" : "Flat due"}</span>
+        </span>
       </div>
-      <div className="due-meta">
-        <div className="due-amount">{money(line.amountCents)}</div>
-        <div className="muted">{from} will pay {to}</div>
-      </div>
-      {canPay && (payable > 0
-        ? <button className="btn small due-pay" onClick={() => goPay(line)}>Pay</button>
-        : <button className="btn small due-pay" disabled>Waiting</button>)}
+      <div className="due-amount">{money(line.amountCents)}</div>
+      {canPay
+        ? (payable > 0
+          ? <button className="btn small due-pay" onClick={() => goPay(line)}>Pay</button>
+          : <button className="btn small due-pay" disabled>Waiting</button>)
+        : <span className="due-pay-spacer" aria-hidden="true" />}
       {waiting > 0 && (
-        <div className="due-status">
-          <span className="due-status-ico"><Icon name="clock" size={17} /></span>
-          <div className="due-status-main">
-            <div className="due-status-title">
-              Waiting for {to} to confirm
-              {waitingList.length > 1 ? ` · ${waitingList.length} payments` : ""}
-            </div>
-            <div className="due-status-sub">
-              {mine ? `Your due to ${to}` : `${from}'s due to ${to}`} {money(line.amountCents)}
-              {" · "}Waiting {money(waiting)}
-              {payable > 0
-                ? <>{" · "}<b>{mine ? "You" : from} can pay now {money(payable)}</b></>
-                : <>{" · "}{mine ? "All your due is waiting." : `All of ${from}'s due is waiting.`}</>}
-            </div>
-          </div>
-          <div className="due-status-amount">{money(waiting)}</div>
+        <div className="due-status compact">
+          <span className="due-status-ico"><Icon name="clock" size={15} /></span>
+          <span className="due-status-text">
+            <b>Waiting for {to} to confirm {money(waiting)}</b>
+            {waitingList.length > 1 ? ` · ${waitingList.length} payments` : ""}
+            {payable > 0
+              ? <> · {mine ? "You" : from} can pay now <b>{money(payable)}</b></>
+              : <> · {mine ? "All your due is waiting." : `All of ${from}'s due is waiting.`}</>}
+          </span>
         </div>
       )}
     </div>
@@ -852,7 +1048,7 @@ function DueRow({ view, name, line, goPay }: any) {
 }
 
 /* Split between: All flatmates (normal, no extra taps) or Choose people. */
-function SplitChooser({ members, mode, setMode, selected, setSelected, payerId }: any) {
+function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, compact }: any) {
   const toggle = (id: string) => {
     if (selected.includes(id)) {
       if (selected.length === 1) return; // at least one person
@@ -861,6 +1057,7 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId }
   };
   return (
     <>
+      <div className={compact ? "split-compact-row" : undefined}>
       <label>Split between</label>
       <div className="date-quick split-mode" role="group" aria-label="Split between">
         <button type="button" className={mode === "all" ? "on" : ""} onClick={() => setMode("all")}>
@@ -873,6 +1070,7 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId }
           }}>
           Choose people
         </button>
+      </div>
       </div>
       {mode === "choose" && (
         <>
@@ -914,17 +1112,11 @@ function AddPurchase({ view, act, busy, done }: any) {
   const yesterday = new Date(Date.now() - 24 * 3600 * 1000).toLocaleDateString("en-CA");
   // Smart suggestions from this flat's own purchases: most bought first,
   // common items fill the empty places in a new flat.
-  const allSuggestions = useMemo(
-    () => smartItemSuggestions(view.expenses ?? [], 10000), [view.expenses]);
-  const suggestions = allSuggestions.slice(0, 8);
+  const suggestions = useMemo(
+    () => smartItemSuggestions(view.expenses ?? [], 8), [view.expenses]);
   const hasHistory = suggestions.some((s) => s.count > 0);
-  const known = suggestionFor(allSuggestions, product);
-  const lastPrice = known?.lastPriceCents ?? null;
-  const pick = (s: any) => {
-    setProduct(s.name);
-    // Last price is filled in ready to change, never forced.
-    if (s.lastPriceCents !== null) setPrice(String(s.lastPriceCents / 100));
-  };
+  // Name only: tapping a chip fills the name; the user writes the price.
+  const pick = (s: any) => setProduct(s.name);
   const ready = product.trim().length > 0 && priceNum > 0;
   const save = async () => {
     if (saved) return;
@@ -937,70 +1129,53 @@ function AddPurchase({ view, act, busy, done }: any) {
   };
   return (
     <>
-      <PageHead eyebrow="Add purchase" title="Add what you bought"
-        sub={<>Tap a suggestion or write your own. The price is split equally, or choose some people.</>} />
+      <div className="add-head">
+        <div>
+          <span className="eyebrow">Add purchase</span>
+          <h1>Add what you bought</h1>
+        </div>
+        <p>Tap a suggestion or write your own.</p>
+      </div>
       <div className="add-layout">
-        <div className="card add-card">
-          <section className="add-section">
-            <div className="add-section-head">
-              <span className="add-step" aria-hidden="true">1</span>
-              <div>
-                <label htmlFor="add-product">What did you buy?</label>
-                <p>{hasHistory ? "Most bought in your flat — tap one, or write your own." : "Tap a common item, or write your own."}</p>
+        <div className="card add-card compact">
+          <div className="add-item-price">
+            <div className="add-field add-field-item">
+              <label htmlFor="add-product">What did you buy?</label>
+              <input id="add-product" value={product} autoComplete="off"
+                onChange={(e) => setProduct(e.target.value)} placeholder="Rice, Chicken, Oil" />
+            </div>
+            <div className="add-field add-field-price">
+              <label htmlFor="add-price">Price</label>
+              <div className="price-wrap">
+                <span className="price-prefix" aria-hidden="true">৳</span>
+                <input id="add-price" type="number" inputMode="decimal" min="0" value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  placeholder="600" />
               </div>
             </div>
-            <input id="add-product" value={product} autoComplete="off"
-              onChange={(e) => setProduct(e.target.value)} placeholder="Example: Rice, Chicken, Oil" />
-            <div className="chip-row" aria-label={hasHistory ? "Most bought in your flat" : "Common items"}>
-              {suggestions.map((s) => (
-                <button type="button" key={s.name}
-                  className={"item-chip" + (product.trim().toLowerCase() === s.name.toLowerCase() ? " on" : "")}
-                  aria-pressed={product.trim().toLowerCase() === s.name.toLowerCase()}
-                  title={s.count > 0 ? `Bought ${s.count} ${s.count === 1 ? "time" : "times"} · last time ${money(s.lastPriceCents ?? 0)}` : s.name}
-                  onClick={() => pick(s)}>
-                  <span>{s.name}</span>
-                  {s.lastPriceCents !== null && <span className="item-chip-price">{money(s.lastPriceCents)}</span>}
-                </button>
-              ))}
-            </div>
-          </section>
+          </div>
+          <div className="chip-row compact" aria-label={hasHistory ? "Most bought in your flat" : "Common items"}>
+            {suggestions.map((s) => (
+              <button type="button" key={s.name}
+                className={"item-chip" + (product.trim().toLowerCase() === s.name.toLowerCase() ? " on" : "")}
+                aria-pressed={product.trim().toLowerCase() === s.name.toLowerCase()}
+                title={s.count > 0 ? `Bought ${s.count} ${s.count === 1 ? "time" : "times"}` : s.name}
+                onClick={() => pick(s)}>
+                <span>{s.name}</span>
+              </button>
+            ))}
+          </div>
+          <p className="add-preview-line" role="status">
+            {each
+              ? <>Each person pays <b>{each}</b> · split between {splitCount} {splitCount === 1 ? "person" : "people"}</>
+              : hasHistory ? "Most bought first. Write the price yourself."
+                : "Common items — tap one or write your own, then write the price."}
+          </p>
 
-          <section className="add-section">
-            <div className="add-section-head">
-              <span className="add-step" aria-hidden="true">2</span>
-              <div>
-                <label htmlFor="add-price">Price</label>
-                <p>{lastPrice !== null
-                  ? <>Last time <b>{money(lastPrice)}</b> — change it if today is different.</>
-                  : "How much did it cost in total?"}</p>
-              </div>
-            </div>
-            <div className="price-wrap">
-              <span className="price-prefix" aria-hidden="true">৳</span>
-              <input id="add-price" type="number" inputMode="decimal" min="0" value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder={lastPrice !== null ? `Last time ${money(lastPrice)}` : "Example: 600"} />
-            </div>
-            {each ? (
-              <div className="split-preview" role="status">
-                <span className="split-preview-ico"><Icon name="split" size={17} /></span>
-                <span>Each person pays <b>{each}</b> · split between {splitCount} {splitCount === 1 ? "person" : "people"}</span>
-              </div>
-            ) : (
-              <p className="add-hint">Write the price and you will see each person&apos;s share here.</p>
-            )}
-          </section>
-
-          <section className="add-section">
-            <div className="add-section-head">
-              <span className="add-step" aria-hidden="true">3</span>
-              <div>
-                <label htmlFor={view.me.isAdmin ? "add-payer" : undefined}>Who paid?</label>
-                <p>{view.me.isAdmin ? "Choose who gave the money." : "This purchase is saved in your name."}</p>
-              </div>
-            </div>
+          <div className="add-row">
+            <label htmlFor={view.me.isAdmin ? "add-payer" : undefined}>Who paid?</label>
             {view.me.isAdmin ? (
-              <select id="add-payer" value={payerId} onChange={(e) => {
+              <select id="add-payer" className="add-payer-select" value={payerId} onChange={(e) => {
                 setPayerId(e.target.value);
                 if (splitMode === "choose" && !selected.includes(e.target.value))
                   setSelected([e.target.value, ...selected]);
@@ -1008,32 +1183,25 @@ function AddPurchase({ view, act, busy, done }: any) {
                 {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.id === view.me.id ? " (you)" : ""}</option>)}
               </select>
             ) : (
-              <div className="paid-by-box">
+              <div className="paid-by-box compact">
                 <Avatar name={view.me.name} small />
                 <span>Paid by you <b>({view.me.name})</b></span>
               </div>
             )}
-            <SplitChooser members={active} mode={splitMode} setMode={setSplitMode}
-              selected={selected} setSelected={setSelected} payerId={payerId} />
-          </section>
-
-          <section className="add-section add-section-last">
-            <div className="add-section-head">
-              <span className="add-step" aria-hidden="true">4</span>
-              <div>
-                <label htmlFor="add-date">Date</label>
-                <p>Today is already chosen. Change it only if you bought it earlier.</p>
-              </div>
-            </div>
-            <div className="date-quick" role="group" aria-label="Quick date">
+          </div>
+          <SplitChooser members={active} mode={splitMode} setMode={setSplitMode}
+            selected={selected} setSelected={setSelected} payerId={payerId} compact />
+          <div className="add-row add-date-row">
+            <label htmlFor="add-date">Date</label>
+            <div className="date-quick compact" role="group" aria-label="Quick date">
               <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>Today</button>
               <button type="button" className={date === yesterday ? "on" : ""} onClick={() => setDate(yesterday)}>Yesterday</button>
             </div>
             <input id="add-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </section>
+          </div>
         </div>
 
-        <div className={"add-save-bar" + (saved ? " saved" : "")} role="status">
+        <div className={"add-save-bar compact" + (saved ? " saved" : "")} role="status">
           <div className="add-save-text">
             {saved ? (
               <><b>Saved.</b><span>{product.trim()} {priceNum > 0 ? money(Math.round(priceNum * 100)) : ""} added for everyone.</span></>
@@ -1041,7 +1209,7 @@ function AddPurchase({ view, act, busy, done }: any) {
               <><b>{product.trim()} · {money(Math.round(priceNum * 100))}</b>
               <span>Each pays {each} · {splitCount} {splitCount === 1 ? "person" : "people"}</span></>
             ) : (
-              <><b>Almost ready</b><span>Write what you bought and the price.</span></>
+              <><b>Almost ready</b><span>Write item and price.</span></>
             )}
           </div>
           <button className="btn add-save-btn" disabled={busy || saved} onClick={save}>
@@ -1163,12 +1331,32 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
   const amountCents = Math.round(Number(amount) * 100);
   const amountTooMuch = !!chosenDue && Number(amount) > 0 && amountCents > chosenPayable;
   const mine = fromId === view.me.id;
+  const youPay = view.dues.filter((d: any) => d.fromId === view.me.id)
+    .reduce((sum: number, d: any) => sum + d.amountCents, 0);
+  const youGet = view.dues.filter((d: any) => d.toId === view.me.id)
+    .reduce((sum: number, d: any) => sum + d.amountCents, 0);
+  const waitingMine = view.payments.filter((p: any) =>
+    p.status === "waiting" && (p.fromId === view.me.id || p.toId === view.me.id));
+  const waitingTotal = waitingMine.reduce((sum: number, p: any) => sum + p.amountCents, 0);
+  const waitingForMe = waitingMine.filter((p: any) => p.toId === view.me.id).length;
   return (
     <>
-      <PageHead eyebrow="Due money" title="Due money"
-        sub={<>A due clears only when the other person says: “I got the money.”</>} />
-      <div className="card">
-        <div className="card-head"><div>
+      <div className="add-head due-head">
+        <div>
+          <span className="eyebrow">Due money</span>
+          <h1>Due money</h1>
+        </div>
+        <p>A due clears only when the other person says: “I got the money.”</p>
+      </div>
+      <div className="due-summary" role="status">
+        <div className="due-stat pay"><span>You pay</span><b>{money(youPay)}</b></div>
+        <div className="due-stat get"><span>You get</span><b>{money(youGet)}</b></div>
+        <div className="due-stat wait"><span>Waiting</span><b>{money(waitingTotal)}</b>
+          <small>{waitingForMe > 0 ? `${waitingForMe} to confirm`
+            : waitingMine.length > 0 ? "To confirm" : "Nothing waiting"}</small></div>
+      </div>
+      <div className="card due-card">
+        <div className="card-head compact"><div>
           <h2>Who will pay whom</h2>
           <p className="sub">Tap Pay on your due. The receiver is filled in for you.</p>
         </div></div>
@@ -1178,8 +1366,8 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
             goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(payableOf(view, l) / 100)); window.scrollTo({ top: 99999, behavior: "smooth" }); }} />
         ))}
       </div>
-      <div className="card" style={{ maxWidth: 560 }}>
-        <div className="card-head"><div>
+      <div className="card due-card" style={{ maxWidth: 560 }}>
+        <div className="card-head compact"><div>
           <h2>Record a payment</h2>
           <p className="sub">Paid part of your due? Change only the amount. The rest stays as due.</p>
         </div></div>
@@ -1249,31 +1437,43 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
           </>
         )}
       </div>
-      <div className="card">
-        <div className="card-head"><div>
+      <div className="card due-card">
+        <div className="card-head compact"><div>
           <h2>Due money paid</h2>
           <p className="sub">A finished payment cannot be deleted by flatmates. Only a manager can delete it if needed.</p>
         </div></div>
         {view.payments.length === 0 && <Empty icon="swap" title="No payment yet" text="When someone pays a due, it will show here." />}
         {view.payments.map((p: any) => (
-          <div className="list-item" key={p.id}>
-            <div className="item-main">
-              <b>{name(p.fromId)}</b> paid <b>{name(p.toId)}</b> <b>{money(p.amountCents)}</b>{" "}
-              {p.status === "confirmed" && <span className="pill">✓ He got the money</span>}
-              {p.status === "waiting" && <span className="wait-tag"><Icon name="clock" size={14} />Waiting for {name(p.toId)} to confirm he got the money</span>}
-              {p.status === "rejected" && <span className="pill bad">He did not get the money</span>}
-              <div className="muted">{fmtTime(p.createdAt)}{p.decidedBy ? ` · Confirmed by ${name(p.decidedBy)}` : ""}{p.note ? ` · ${p.note}` : ""}</div>
+          <div className={"payment-row" + (p.status === "waiting" ? " waiting" : "")} key={p.id}>
+            <span className="due-avatars" aria-hidden="true">
+              <Avatar name={name(p.fromId)} small />
+              <span className="due-arrow"><Icon name="arrow" size={13} /></span>
+              <Avatar name={name(p.toId)} small />
+            </span>
+            <div className="payment-main">
+              <b>{name(p.fromId)} paid {name(p.toId)}</b>
+              <span className="payment-sub">
+                {p.status === "confirmed" && <span className="pill">✓ He got the money</span>}
+                {p.status === "waiting" && <span className="wait-tag"><Icon name="clock" size={13} />Waiting for {name(p.toId)} to confirm</span>}
+                {p.status === "rejected" && <span className="pill bad">He did not get the money</span>}
+                <span className="muted">{fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
+              </span>
             </div>
-            <span className="spacer" />
+            <div className="payment-amount">{money(p.amountCents)}</div>
             {p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id && (
-              <>
+              <div className="payment-actions">
                 <button className="btn small" disabled={busy} onClick={() => act("decidePayment", { id: p.id, confirm: true })}>I got the money</button>
                 <button className="btn danger-ghost" disabled={busy} onClick={async () => { if (await askConfirm({ title: "You did not get the money?", message: "The due will stay. The other person can pay again.", actionLabel: "Yes, I did not get it", danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>I did not get the money</button>
-              </>
+                {view.me.isAdmin && (
+                  <button className="btn danger-ghost payment-delete-inline" disabled={busy}
+                    onClick={async () => { if (await askConfirm({ title: "Delete this payment?", message: "This payment record will be removed.", actionLabel: "Delete", danger: true })) act("deletePayment", { id: p.id }); }}>Delete</button>
+                )}
+              </div>
             )}
             {((p.status === "confirmed" && view.me.isAdmin) ||
-              (p.status !== "confirmed" && (view.me.isAdmin || p.addedBy === view.me.id))) && (
-              <button className="btn danger-ghost" disabled={busy}
+              (p.status !== "confirmed" && (view.me.isAdmin || p.addedBy === view.me.id))) &&
+              !(p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id) && (
+              <button className="btn danger-ghost payment-delete" disabled={busy}
                 onClick={async () => { if (await askConfirm(p.status === "confirmed"
                   ? { title: "Delete this finished payment?", message: "If you delete this, the due will come back.", actionLabel: "Delete", danger: true }
                   : { title: "Delete this payment?", message: "This payment record will be removed.", actionLabel: "Delete", danger: true })) act("deletePayment", { id: p.id }); }}>Delete</button>
