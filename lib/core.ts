@@ -1,7 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
 
 export type Member = {
-  id: string; name: string; isAdmin: boolean; active: boolean;
+  id: string; name: string; isAdmin: boolean; isMainAdmin?: boolean; active: boolean;
   email: string | null; passwordHash: string | null; createdAt: string;
 };
 export type Share = { memberId: string; shareCents: number };
@@ -30,7 +30,7 @@ export function seedState(): State {
   const names = ["Shouvik", "Shihan", "Siam", "Kamal"];
   return {
     members: names.map((name, i) => ({
-      id: uid(), name, isAdmin: i === 0, active: true,
+      id: uid(), name, isAdmin: i === 0, isMainAdmin: i === 0, active: true,
       email: null, passwordHash: null, createdAt: nowISO(),
     })),
     expenses: [], payments: [], history: [], sessions: [],
@@ -57,6 +57,14 @@ export function pruneHistory(state: State, now: Date = new Date()): void {
   state.history = state.history.filter((h) => new Date(h.createdAt) >= cut);
   state.sessions = state.sessions.filter((s) => new Date(s.expiresAt) > now);
 }
+
+/** Shouvik is the main admin. Older saved data has no flag: mark the first admin. */
+export function ensureMainAdmin(state: State): void {
+  if (state.members.some((m) => m.isMainAdmin)) return;
+  const first = state.members.find((m) => m.isAdmin) ?? state.members[0];
+  if (first) { first.isMainAdmin = true; first.isAdmin = true; }
+}
+export const isMainAdmin = (m: Member): boolean => m.isMainAdmin === true;
 
 export function memberName(state: State, id: string): string {
   return state.members.find((m) => m.id === id)?.name ?? "Removed flatmate";
@@ -140,12 +148,23 @@ function toCents(v: unknown): number {
   return n;
 }
 
+export type AuthOptions = {
+  /** Main admin email (ADMIN_EMAIL env). Creating/logging in with it = main admin. */
+  adminEmail?: string;
+  /** Fallback one-time code, used only when ADMIN_EMAIL is not set. */
+  setupCode?: string;
+  /** Local dev without a database: allow claiming main admin with no email/code set. */
+  localDev?: boolean;
+};
+
 /** All write actions. Returns { sessionToken? } for login/create. Throws AppError with easy words. */
 export function applyAction(
   state: State, actorId: string | null, action: string,
-  args: Record<string, unknown>, setupCode: string | undefined,
+  args: Record<string, unknown>, opts: AuthOptions = {},
 ): { sessionToken?: string; message: string } {
+  const adminEmail = (opts.adminEmail ?? "").trim().toLowerCase();
   pruneHistory(state);
+  ensureMainAdmin(state);
 
   if (action === "createAccount") {
     const email = clean(args.email).toLowerCase();
@@ -162,9 +181,16 @@ export function applyAction(
       member = state.members.find((m) => m.id === claimId);
       if (!member) fail("This name was not found.");
       if (member.passwordHash) fail("This person already has an account. Please log in.");
-      if (member.isAdmin) {
-        if (!setupCode || code !== setupCode.toUpperCase())
-          fail("Admin setup code is not correct. Shouvik: use the ADMIN_SETUP_CODE you set on Vercel.");
+      if (isMainAdmin(member)) {
+        if (adminEmail) {
+          if (email !== adminEmail)
+            fail("This name is for the main admin. Use the main admin email.");
+        } else if (opts.setupCode) {
+          if (code !== opts.setupCode.toUpperCase())
+            fail("Admin secret code is not correct.");
+        } else if (!opts.localDev) {
+          fail("Main admin is not ready yet. Please set the main admin email (ADMIN_EMAIL) on Vercel.");
+        }
       } else if (code !== state.inviteCode.toUpperCase()) {
         fail("Flat invite code is not correct. Ask Shouvik for the code.");
       }
@@ -192,7 +218,13 @@ export function applyAction(
     const member = state.members.find((m) => m.email === email && m.active);
     if (!member || !checkPassword(String(args.password ?? ""), member.passwordHash))
       fail("Email or password is not correct.");
-    return { sessionToken: startSession(state, (member as Member).id), message: `Welcome back, ${(member as Member).name}.` };
+    const m = member as Member;
+    if (adminEmail && email === adminEmail && !isMainAdmin(m)) {
+      for (const x of state.members) x.isMainAdmin = false;
+      m.isMainAdmin = true; m.isAdmin = true;
+      addHistory(state, m.id, `${m.name} is the main admin.`);
+    }
+    return { sessionToken: startSession(state, m.id), message: `Welcome back, ${m.name}.` };
   }
 
   const actor = requireMember(state, actorId);
@@ -297,7 +329,7 @@ export function applyAction(
     if (idx < 0) fail("This payment was not found.");
     const p = state.payments[idx];
     if (p.status === "confirmed" && !actor.isAdmin)
-      fail("A finished payment cannot be deleted by flatmates. Only Shouvik (Admin) can delete it if needed.");
+      fail("A finished payment cannot be deleted by flatmates. Only an admin can delete it if needed.");
     if (p.status !== "confirmed" && !actor.isAdmin && p.addedBy !== actor.id)
       fail("You can delete only your own entry.");
     state.payments.splice(idx, 1);
@@ -305,12 +337,33 @@ export function applyAction(
     return { message: "Payment deleted." };
   }
 
+  if (action === "setAdminRole") {
+    if (!actor.isAdmin) fail("Only an admin can make another flatmate an admin.");
+    const target = state.members.find((m) => m.id === clean(args.id) && m.active);
+    if (!target) fail("This flatmate was not found.");
+    const t = target as Member;
+    if (args.makeAdmin === true) {
+      if (t.isAdmin) fail(`${t.name} is already an admin.`);
+      t.isAdmin = true;
+      addHistory(state, actor.id, `${actor.name} made ${t.name} an admin. ${t.name} can now do everything an admin can do.`);
+      return { message: `${t.name} is now an admin.` };
+    }
+    if (isMainAdmin(t)) fail(`${t.name} is the main admin. His admin role cannot be removed.`);
+    if (t.id === actor.id) fail("You cannot remove your own admin role. Ask another admin.");
+    if (!t.isAdmin) fail(`${t.name} is not an admin.`);
+    t.isAdmin = false;
+    addHistory(state, actor.id, `${actor.name} removed ${t.name}'s admin role. ${t.name} is a normal member now.`);
+    return { message: `${t.name} is a normal member now.` };
+  }
+
   if (action === "removeMember") {
-    if (!actor.isAdmin) fail("Only Shouvik (Admin) can remove a flatmate.");
+    if (!actor.isAdmin) fail("Only an admin can remove a flatmate.");
     const target = state.members.find((m) => m.id === clean(args.id));
     if (!target) fail("This flatmate was not found.");
     const t = target as Member;
-    if (t.id === actor.id || t.isAdmin) fail("Admin cannot be removed.");
+    if (isMainAdmin(t)) fail(`${t.name} is the main admin. He cannot be removed.`);
+    if (t.id === actor.id) fail("You cannot remove yourself.");
+    if (t.isAdmin) fail(`${t.name} is an admin. First remove his admin role, then remove him.`);
     const hasMoney =
       state.expenses.some((e) => e.payerId === t.id || e.shares.some((s) => s.memberId === t.id)) ||
       state.payments.some((p) => p.fromId === t.id || p.toId === t.id);
@@ -318,19 +371,19 @@ export function applyAction(
     const balText = bal < 0 ? ` He still has ${money(-bal)} due.` : bal > 0 ? ` He will still get back ${money(bal)}.` : "";
     if (!hasMoney) {
       state.members = state.members.filter((m) => m.id !== t.id);
-      addHistory(state, actor.id, `${actor.name} (Admin) removed ${t.name} from the flat.`);
+      addHistory(state, actor.id, `${actor.name} (admin) removed ${t.name} from the flat.`);
       return { message: `${t.name} removed.` };
     }
     t.active = false; t.email = null; t.passwordHash = null;
     state.sessions = state.sessions.filter((s) => s.memberId !== t.id);
-    addHistory(state, actor.id, `${actor.name} (Admin) removed ${t.name} from the flat.${balText} Old purchases and payments stay with his name.`);
+    addHistory(state, actor.id, `${actor.name} (admin) removed ${t.name} from the flat.${balText} Old purchases and payments stay with his name.`);
     return { message: `${t.name} removed. Old purchases stay with his name.` };
   }
 
   if (action === "newInviteCode") {
-    if (!actor.isAdmin) fail("Only Shouvik (Admin) can do this.");
+    if (!actor.isAdmin) fail("Only an admin can do this.");
     state.inviteCode = randomBytes(4).toString("hex").toUpperCase();
-    addHistory(state, actor.id, `${actor.name} (Admin) made a new flat invite code.`);
+    addHistory(state, actor.id, `${actor.name} (admin) made a new flat invite code.`);
     return { message: "New invite code made." };
   }
 
@@ -356,19 +409,20 @@ export function memberForToken(state: State, token: string | null): Member | nul
 /** Safe view for the browser: never sends password hashes or other people's emails. */
 export function publicView(state: State, me: Member | null) {
   pruneHistory(state);
+  ensureMainAdmin(state);
   const bal = balances(state);
   const base = {
     members: state.members.map((m) => ({
-      id: m.id, name: m.name, isAdmin: m.isAdmin, active: m.active,
+      id: m.id, name: m.name, isAdmin: m.isAdmin, isMainAdmin: isMainAdmin(m), active: m.active,
       hasAccount: !!m.passwordHash,
       balanceCents: bal.get(m.id) ?? 0,
     })),
-    adminNeedsSetup: !state.members.find((m) => m.isAdmin)?.passwordHash,
+    adminNeedsSetup: !state.members.find((m) => isMainAdmin(m))?.passwordHash,
   };
   if (!me) return { ...base, me: null };
   return {
     ...base,
-    me: { id: me.id, name: me.name, isAdmin: me.isAdmin, email: me.email },
+    me: { id: me.id, name: me.name, isAdmin: me.isAdmin, isMainAdmin: isMainAdmin(me), email: me.email },
     inviteCode: me.isAdmin ? state.inviteCode : null,
     expenses: state.expenses,
     payments: state.payments,

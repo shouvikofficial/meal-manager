@@ -12,14 +12,69 @@ const fmtTime = (iso: string) =>
 const todayStr = () => new Date().toLocaleDateString("en-CA");
 
 const NAV = [
-  { id: "home", label: "Home", icon: "⌂" },
-  { id: "add", label: "Add purchase", icon: "+" },
-  { id: "purchases", label: "Purchases", icon: "🧾" },
-  { id: "due", label: "Due money", icon: "⇄" },
-  { id: "monthly", label: "Monthly", icon: "▦" },
-  { id: "history", label: "History", icon: "↺" },
-  { id: "members", label: "Members", icon: "👥" },
-];
+  { id: "home", label: "Home", icon: "home" },
+  { id: "add", label: "Add purchase", icon: "plus" },
+  { id: "purchases", label: "Purchases", icon: "receipt" },
+  { id: "due", label: "Due money", icon: "swap" },
+  { id: "monthly", label: "Monthly", icon: "calendar" },
+  { id: "history", label: "History", icon: "history" },
+  { id: "members", label: "Members", icon: "users" },
+] as const;
+
+const ICON_PATHS: Record<string, React.ReactNode> = {
+  home: <><path d="m3 10.5 9-7.5 9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M9.5 21v-6h5v6" /></>,
+  plus: <><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></>,
+  receipt: <><path d="M5 3h14v18l-2.3-1.6L14.4 21l-2.4-1.6L9.6 21l-2.3-1.6L5 21z" /><path d="M8.5 8h7M8.5 12h7" /></>,
+  swap: <><path d="M4 7h13l-3.5-3.5M20 17H7l3.5 3.5" /></>,
+  calendar: <><rect x="3.5" y="5" width="17" height="16" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
+  history: <><path d="M3.5 12a8.5 8.5 0 1 1 2.5 6" /><path d="M3.5 12H8M3.5 12l2-4.5" /><path d="M12 8v4.5l3 2" /></>,
+  users: <><circle cx="9" cy="8.5" r="3.5" /><path d="M3 20c.6-3.2 3-5 6-5s5.4 1.8 6 5" /><path d="M15.5 5.6a3.5 3.5 0 0 1 0 5.9M17.8 15.4c1.7.7 2.8 2.2 3.2 4.6" /></>,
+  wallet: <><path d="M3.5 7A2.5 2.5 0 0 1 6 4.5h12A2.5 2.5 0 0 1 20.5 7v10a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 17z" /><path d="M16 12.5h.01" /><path d="M3.5 7h17" /></>,
+  scale: <><path d="M12 4v16M6 20h12" /><path d="M12 6 5 7m7-1 7 1" /><path d="m5 7-2.5 5a3.4 3.4 0 0 0 5 0L5 7ZM19 7l-2.5 5a3.4 3.4 0 0 0 5 0L19 7Z" /></>,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
+  chevL: <path d="m14.5 5.5-6.5 6.5 6.5 6.5" />,
+  chevR: <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />,
+  logout: <><path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3" /><path d="m16 17 5-5-5-5M21 12H9" /></>,
+  shield: <><path d="M12 3 5 5.8v5.4c0 4.6 3 7.7 7 9.3 4-1.6 7-4.7 7-9.3V5.8z" /><path d="m9 11.8 2.2 2.2L15.5 9.7" /></>,
+  split: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><path d="M8.5 8.5 15.5 15.5M18 5v4h-4M6 19v-4h4" /></>,
+  bell: <><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15z" /><path d="M10 21a2.2 2.2 0 0 0 4 0" /></>,
+};
+function Icon({ name, size = 21 }: { name: string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICON_PATHS[name]}</svg>
+  );
+}
+function BrandMark({ size = 48 }: { size?: number }) {
+  return (
+    <div className="brand-mark" style={{ width: size, height: size }}>
+      <svg width={size * 0.58} height={size * 0.58} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 17.5h16" /><path d="M5.5 17.5a6.5 6.5 0 0 1 13 0" />
+        <path d="M12 8V6.2" /><circle cx="12" cy="5" r="1.1" fill="currentColor" stroke="none" />
+        <path d="M3 20.5h18" />
+      </svg>
+    </div>
+  );
+}
+function PageHead({ eyebrow, title, sub }: { eyebrow: string; title: React.ReactNode; sub: React.ReactNode }) {
+  return (
+    <div className="page-head">
+      <span className="eyebrow">{eyebrow}</span>
+      <h1>{title}</h1>
+      <p className="sub">{sub}</p>
+    </div>
+  );
+}
+function Empty({ icon, title, text }: { icon: string; title: string; text: string }) {
+  return (
+    <div className="empty">
+      <div className="empty-ico"><Icon name={icon} size={27} /></div>
+      <h3>{title}</h3><p>{text}</p>
+    </div>
+  );
+}
 
 export default function Page() {
   const [view, setView] = useState<View>(null);
@@ -56,7 +111,7 @@ export default function Page() {
     } finally { setBusy(false); }
   }, []);
 
-  if (!view) return <div className="auth-wrap"><p className="muted">Loading Meal Manager…</p></div>;
+  if (!view) return <div className="loading"><BrandMark size={56} /><div className="spinner" /><p>Loading Meal Manager…</p></div>;
   if (!view.me) return (
     <>
       <Auth view={view} act={act} busy={busy} />
@@ -70,20 +125,33 @@ export default function Page() {
   return (
     <div className="shell">
       <aside className="side">
-        <div className="logo">Meal Manager</div>
-        <div className="logo-sub">Flat meal &amp; money</div>
+        <div className="brand">
+          <BrandMark />
+          <div className="brand-text">
+            <div className="brand-name">Meal Manager</div>
+            <div className="brand-sub">Flat meal &amp; money</div>
+          </div>
+        </div>
         {NAV.map((n) => (
           <button key={n.id} className={"nav-btn" + (section === n.id ? " on" : "")} onClick={() => setSection(n.id)}>
-            <span className="nav-ico">{n.icon}</span><span className="nav-label">{n.label}</span>
+            <span className="nav-ico"><Icon name={n.icon} /></span><span className="nav-label">{n.label}</span>
           </button>
         ))}
         <div className="spacer" />
-        <div className="who" style={{ padding: "0 12px" }}>
-          <div style={{ color: "#fff", fontWeight: 700 }}>{view.me.name}{view.me.isAdmin ? " (Admin)" : ""}</div>
-          <button className="nav-btn" onClick={() => act("logout")}><span className="nav-ico">⏻</span><span className="nav-label">Log out</span></button>
+        <div className="side-foot">
+          <div className="who-card">
+            <Avatar name={view.me.name} />
+            <div className="who-text">
+              <div className="who-name">{view.me.name}</div>
+              <div className="who-role">{view.me.isMainAdmin ? "Main admin" : view.me.isAdmin ? "Admin" : "Member"}</div>
+            </div>
+          </div>
+          <button className="nav-btn" onClick={() => act("logout")}>
+            <span className="nav-ico"><Icon name="logout" /></span><span className="nav-label">Log out</span>
+          </button>
         </div>
       </aside>
-      <main className="main">
+      <main className="main"><div className="fade-in" key={section}>
         {section === "home" && <Home view={view} name={name} go={setSection} goPay={goPay} act={act} busy={busy} />}
         {section === "add" && <AddPurchase view={view} act={act} busy={busy} done={() => setSection("purchases")} />}
         {section === "purchases" && <Purchases view={view} name={name} act={act} busy={busy} />}
@@ -91,14 +159,24 @@ export default function Page() {
         {section === "monthly" && <Monthly view={view} name={name} />}
         {section === "history" && <History view={view} />}
         {section === "members" && <Members view={view} act={act} busy={busy} show={show} />}
-      </main>
+      </div></main>
       {toast && <div className={"toast" + (toast.error ? " error" : "")}>{toast.text}</div>}
     </div>
   );
 }
 
-function Avatar({ name }: { name: string }) {
-  return <div className="avatar">{name.slice(0, 1).toUpperCase()}</div>;
+const AVATAR_COLORS = [
+  "linear-gradient(140deg,#0a9d74,#075c45)", "linear-gradient(140deg,#3b6fd4,#274b96)",
+  "linear-gradient(140deg,#8a5cf6,#5b3bb8)", "linear-gradient(140deg,#d97742,#a34d1f)",
+  "linear-gradient(140deg,#c94f7c,#93304f)", "linear-gradient(140deg,#0e8fa8,#0a5f73)",
+];
+function Avatar({ name, small }: { name: string; small?: boolean }) {
+  const sum = [...name].reduce((a, c) => a + c.charCodeAt(0), 0);
+  return (
+    <div className={"avatar" + (small ? " sm" : "")} style={{ background: AVATAR_COLORS[sum % AVATAR_COLORS.length] }}>
+      {name.slice(0, 1).toUpperCase()}
+    </div>
+  );
 }
 function BalanceText({ cents }: { cents: number }) {
   if (cents < 0) return <span style={{ color: "var(--danger)", fontWeight: 700 }}>Due {money(-cents)}</span>;
@@ -113,41 +191,79 @@ function Auth({ view, act, busy }: any) {
   const [code, setCode] = useState("");
   const pickedMember = view.members.find((m: any) => m.id === picked);
   return (
-    <div className="auth-wrap"><div className="auth-box">
-      <h1>Meal Manager</h1>
-      <p className="sub">Add what you bought. The price is split equally. See who will pay whom.</p>
+    <div className="auth-wrap"><div className="auth-split">
+      <section className="auth-hero">
+        <div className="brand">
+          <BrandMark />
+          <div>
+            <div className="brand-name">Meal Manager</div>
+            <div className="brand-sub">Flat meal &amp; money</div>
+          </div>
+        </div>
+        <h1>Flat money, <em>clear and fair</em> for everyone.</h1>
+        <p className="lede">Add what you bought. The price is split equally. See who will pay whom — no confusion, no notebook.</p>
+        <div className="hero-points">
+          <div className="hero-point">
+            <div className="hero-point-ico"><Icon name="split" size={20} /></div>
+            <div><b>Equal split, automatic</b><span>Every purchase is shared equally between all flatmates.</span></div>
+          </div>
+          <div className="hero-point">
+            <div className="hero-point-ico"><Icon name="shield" size={20} /></div>
+            <div><b>Due clears with confirmation</b><span>A payment counts only when the other person says he got the money.</span></div>
+          </div>
+          <div className="hero-point">
+            <div className="hero-point-ico"><Icon name="calendar" size={20} /></div>
+            <div><b>Monthly calendar &amp; history</b><span>See every day&apos;s spending and every change, openly.</span></div>
+          </div>
+        </div>
+        <div className="auth-hero-foot">Made for Shouvik&apos;s flat — Shouvik, Shihan, Siam, Kamal and new flatmates.</div>
+      </section>
+      <section className="auth-panel">
+      <h2>{tab === "login" ? "Welcome back" : "Create your account"}</h2>
+      <p className="sub">{tab === "login" ? "Log in with your email and password." : "Choose your name, then write your email and password."}</p>
       <div className="tabs">
         <button className={tab === "login" ? "on" : ""} onClick={() => setTab("login")}>Log in</button>
         <button className={tab === "create" ? "on" : ""} onClick={() => setTab("create")}>Create account</button>
       </div>
-      <div className="card">
+      <div>
         {tab === "create" && (
           <>
-            <h3>Who are you?</h3>
-            <p className="sub">Choose your name. New flatmate? Choose “+ New flatmate”.</p>
-            {view.members.filter((m: any) => m.active).map((m: any) => (
-              <button key={m.id} disabled={m.hasAccount}
+            <h3>Choose your name</h3>
+            <p className="sub">Tap your name below. New flatmate? Tap “New flatmate”.</p>
+            {view.members.filter((m: any) => m.active && !m.hasAccount).map((m: any) => (
+              <button key={m.id}
                 className={"choice" + (picked === m.id ? " picked" : "")}
                 onClick={() => setPicked(m.id)}>
                 <Avatar name={m.name} />
-                <span>{m.name}{m.isAdmin ? " [Admin]" : ""}</span>
+                <span>{m.name}{m.isMainAdmin ? " [Main admin]" : m.isAdmin ? " [Admin]" : ""}</span>
                 <span className="spacer" />
-                {m.hasAccount && <span className="pill">✓ Account created</span>}
+                <span className="check">{picked === m.id && <Icon name="check" size={14} />}</span>
               </button>
             ))}
+            {view.members.filter((m: any) => m.active && !m.hasAccount).length === 0 && (
+              <p className="sub">Everyone in the flat already has an account. New flatmate? Tap “New flatmate” below.</p>
+            )}
             <button className={"choice" + (picked === "new" ? " picked" : "")} onClick={() => setPicked("new")}>
-              <div className="avatar" style={{ background: "var(--muted)" }}>+</div><span>New flatmate</span>
+              <div className="avatar plus">+</div><span>New flatmate</span><span className="spacer" /><span className="check">{picked === "new" && <Icon name="check" size={14} />}</span>
             </button>
             {picked === "new" && (<><label>Your name</label>
               <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Write your name" /></>)}
-            <label>{pickedMember?.isAdmin ? "Admin setup code (only Shouvik knows this)" : "Flat invite code (ask Shouvik)"}</label>
-            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Write the code" autoCapitalize="characters" />
+            {pickedMember?.isMainAdmin ? (
+              <p style={{ marginTop: 14 }}><span className="pill admin">Main admin account — no code needed. Use your main admin email below.</span></p>
+            ) : (
+              <>
+                <label>Flat invite code (ask Shouvik for this code)</label>
+                <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Write the code here" autoCapitalize="characters" />
+                <p className="muted" style={{ marginTop: 7 }}>You need this code one time to join the flat.</p>
+              </>
+            )}
           </>
         )}
-        <label>Email</label>
-        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" />
-        <label>Password</label>
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password"
+        <label>{tab === "create" && pickedMember?.isMainAdmin ? "Your email (main admin email)" : "Your email"}</label>
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Example: you@example.com" autoComplete="email" />
+        <label>{tab === "login" ? "Your password" : "Create a password"}</label>
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+          placeholder={tab === "login" ? "Write your password" : "Make a password only you know"}
           autoComplete={tab === "login" ? "current-password" : "new-password"} />
         <div style={{ height: 18 }} />
         {tab === "login" ? (
@@ -161,7 +277,9 @@ function Auth({ view, act, busy }: any) {
               name: picked === "new" ? newName : "",
             })}>Create my account</button>
         )}
+        <p className="auth-note">Only flatmates can join. New flatmate? Ask Shouvik for the flat invite code.</p>
       </div>
+      </section>
     </div></div>
   );
 }
@@ -172,17 +290,30 @@ function Home({ view, name, go, goPay, act, busy }: any) {
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   return (
     <>
-      <h1>Hello, {view.me.name}</h1>
-      <p className="sub">Here is your flat money today.</p>
+      <PageHead eyebrow="Home" title={<>Hello, {view.me.name}</>} sub="Here is your flat money today." />
       <div className="grid">
-        <div className="card"><div className="muted">Total spent (all time)</div><div className="big">{money(view.totalSpentCents)}</div></div>
-        <div className="card"><div className="muted">Your money</div><div className="big"><BalanceText cents={me?.balanceCents ?? 0} /></div></div>
-        <div className="card"><div className="muted">Flatmates</div><div className="big">{view.members.filter((m: any) => m.active).length}</div></div>
+        <div className="card stat hero">
+          <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">Total spent (all time)</span></div>
+          <div className="big">{money(view.totalSpentCents)}</div>
+          <div className="stat-note">No monthly reset. The total keeps going.</div>
+        </div>
+        <div className="card stat">
+          <div className="stat-top"><span className="stat-ico"><Icon name="scale" size={19} /></span><span className="muted">Your money</span></div>
+          <div className="big"><BalanceText cents={me?.balanceCents ?? 0} /></div>
+          <div className="stat-note">{(me?.balanceCents ?? 0) < 0 ? "Pay from the Due money section." : (me?.balanceCents ?? 0) > 0 ? "Your flatmates will pay you back." : "You are fully settled."}</div>
+        </div>
+        <div className="card stat">
+          <div className="stat-top"><span className="stat-ico"><Icon name="users" size={19} /></span><span className="muted">Flatmates</span></div>
+          <div className="big">{view.members.filter((m: any) => m.active).length}</div>
+          <div className="stat-note">Every purchase is split equally.</div>
+        </div>
       </div>
       {waitingForMe.length > 0 && (
-        <div className="card">
-          <h2>Please confirm</h2>
-          <p className="sub">Did you get this money?</p>
+        <div className="card attn">
+          <div className="card-head"><div>
+            <h2><span className="attn-dot" />Please confirm</h2>
+            <p className="sub">Did you get this money?</p>
+          </div></div>
           {waitingForMe.map((p: any) => (
             <div className="list-item" key={p.id}>
               <Avatar name={name(p.fromId)} />
@@ -196,23 +327,27 @@ function Home({ view, name, go, goPay, act, busy }: any) {
         </div>
       )}
       <div className="card">
-        <h2>Who will pay whom</h2>
-        {view.dues.length === 0 && <p className="sub" style={{ margin: 0 }}>All settled. Nobody has any due. 🎉</p>}
+        <div className="card-head"><div>
+          <h2>Who will pay whom</h2>
+          <p className="sub">Your dues come first. Tap Pay when you have paid.</p>
+        </div></div>
+        {view.dues.length === 0 && <Empty icon="check" title="All settled" text="Nobody has any due. Great — the flat money is fully clear." />}
         {[...myDues, ...view.dues.filter((d: any) => d.fromId !== view.me.id)].map((d: any, i: number) => (
           <DueRow key={i} view={view} name={name} line={d} goPay={goPay} />
         ))}
       </div>
       <div className="card">
-        <h2>Everyone</h2>
+        <div className="card-head"><div><h2>Everyone</h2>
+        <p className="sub">Each flatmate&apos;s money right now.</p></div></div>
         {view.members.filter((m: any) => m.active).map((m: any) => (
           <div className="list-item" key={m.id}>
             <Avatar name={m.name} /><b>{m.name}</b>
-            {m.isAdmin && <span className="pill admin">Admin</span>}
+            {m.isMainAdmin ? <span className="pill admin">Main admin</span> : m.isAdmin && <span className="pill admin">Admin</span>}
             <span className="spacer" /><BalanceText cents={m.balanceCents} />
           </div>
         ))}
       </div>
-      <button className="btn" onClick={() => go("add")}>+ Add what you bought</button>
+      <button className="btn" onClick={() => go("add")}><Icon name="plus" size={19} />Add what you bought</button>
     </>
   );
 }
@@ -221,17 +356,17 @@ function DueRow({ view, name, line, goPay }: any) {
   const waiting = view.payments.filter((p: any) => p.status === "waiting" && p.fromId === line.fromId && p.toId === line.toId);
   const canPay = line.fromId === view.me.id || view.me.isAdmin;
   return (
-    <div className="list-item">
-      <div className="due-card">
-        <Avatar name={name(line.fromId)} /><b>{name(line.fromId)}</b>
-        <span className="arrow">→</span>
-        <Avatar name={name(line.toId)} /><b>{name(line.toId)}</b>
+    <div className="due-row">
+      <div className="due-people">
+        <span className="due-person"><Avatar name={name(line.fromId)} /><span>{name(line.fromId)}</span></span>
+        <span className="due-arrow"><Icon name="arrow" size={16} /></span>
+        <span className="due-person"><Avatar name={name(line.toId)} /><span>{name(line.toId)}</span></span>
       </div>
-      <div>
+      <div className="due-meta">
         <div className="due-amount">{money(line.amountCents)}</div>
         <div className="muted">{name(line.fromId)} will pay {name(line.toId)}</div>
         {waiting.map((p: any) => (
-          <div key={p.id} style={{ marginTop: 6 }}>
+          <div key={p.id} className="due-wait">
             <span className="pill wait">Waiting for {name(p.toId)} to confirm he got {money(p.amountCents)}</span>
           </div>
         ))}
@@ -249,14 +384,14 @@ function AddPurchase({ view, act, busy, done }: any) {
   const each = price && Number(price) > 0 ? money(Math.round((Number(price) * 100) / active.length)) : null;
   return (
     <>
-      <h1>Add what you bought</h1>
-      <p className="sub">Write the product and price. It is split equally between {active.length} flatmates.</p>
+      <PageHead eyebrow="Add purchase" title="Add what you bought"
+        sub={<>Write the product and price. It is split equally between {active.length} flatmates.</>} />
       <div className="card" style={{ maxWidth: 560 }}>
         <label>What did you buy?</label>
         <input value={product} onChange={(e) => setProduct(e.target.value)} placeholder="Example: Rice, Chicken, Oil" />
         <label>Price (৳)</label>
         <input type="number" inputMode="decimal" min="0" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Example: 600" />
-        {each && <p className="muted" style={{ marginTop: 8 }}>Each person pays {each}</p>}
+        {each && <p style={{ marginTop: 10 }}><span className="pill">Each person pays {each}</span></p>}
         <label>Date</label>
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         <label>Who paid?</label>
@@ -265,7 +400,7 @@ function AddPurchase({ view, act, busy, done }: any) {
             {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.id === view.me.id ? " (you)" : ""}</option>)}
           </select>
         ) : (
-          <div className="row" style={{ padding: "6px 0" }}><Avatar name={view.me.name} /><b>Paid by you ({view.me.name})</b></div>
+          <div className="due-row" style={{ marginTop: 0 }}><Avatar name={view.me.name} /><b>Paid by you ({view.me.name})</b></div>
         )}
         <div style={{ height: 18 }} />
         <button className="btn" style={{ width: "100%" }} disabled={busy}
@@ -283,15 +418,15 @@ function Purchases({ view, name, act, busy }: any) {
   const canTouch = (e: any) => view.me.isAdmin || e.addedBy === view.me.id;
   return (
     <>
-      <h1>Purchases</h1>
-      <p className="sub">Everything the flat bought. Total: <b>{money(view.totalSpentCents)}</b></p>
+      <PageHead eyebrow="Purchases" title="Purchases"
+        sub={<>Everything the flat bought. Total: <b>{money(view.totalSpentCents)}</b></>} />
       <div className="card">
-        {view.expenses.length === 0 && <p className="sub" style={{ margin: 0 }}>Nothing bought yet. Add your first purchase.</p>}
+        {view.expenses.length === 0 && <Empty icon="receipt" title="Nothing bought yet" text="Add your first purchase from the Add purchase section." />}
         {view.expenses.map((e: any) => (
           <div className="list-item" key={e.id}>
             <Avatar name={name(e.payerId)} />
-            <div style={{ minWidth: 180 }}>
-              <b>{e.product}</b> · {money(e.priceCents)}
+            <div className="item-main">
+              <span className="item-title">{e.product}</span> · <span className="item-price">{money(e.priceCents)}</span>
               <div className="muted">Paid by {name(e.payerId)} · {fmtDate(e.date)} · Each person pays {money(e.shares[0]?.shareCents ?? 0)}</div>
             </div>
             <span className="spacer" />
@@ -346,25 +481,30 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill }: any) {
   const chosenDue = payerDues.find((d: any) => d.toId === toId);
   return (
     <>
-      <h1>Due money</h1>
-      <p className="sub">A due clears only when the other person says: “I got the money.”</p>
+      <PageHead eyebrow="Due money" title="Due money"
+        sub={<>A due clears only when the other person says: “I got the money.”</>} />
       <div className="card">
-        <h2>Who will pay whom</h2>
-        {view.dues.length === 0 && <p className="sub" style={{ margin: 0 }}>All settled. Nobody has any due. 🎉</p>}
+        <div className="card-head"><div>
+          <h2>Who will pay whom</h2>
+          <p className="sub">Tap Pay on your due. The receiver is filled in for you.</p>
+        </div></div>
+        {view.dues.length === 0 && <Empty icon="check" title="All settled" text="Nobody has any due. Great — the flat money is fully clear." />}
         {view.dues.map((d: any, i: number) => (
           <DueRow key={i} view={view} name={name} line={d}
             goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(l.amountCents / 100)); window.scrollTo({ top: 99999, behavior: "smooth" }); }} />
         ))}
       </div>
       <div className="card" style={{ maxWidth: 560 }}>
-        <h2>Record a payment</h2>
-        <p className="sub">Paid part of your due? Change only the amount. The rest stays as due.</p>
+        <div className="card-head"><div>
+          <h2>Record a payment</h2>
+          <p className="sub">Paid part of your due? Change only the amount. The rest stays as due.</p>
+        </div></div>
         {view.me.isAdmin && (<><label>Who paid?</label>
           <select value={fromId} onChange={(e) => { setFromId(e.target.value); setToId(""); setAmount(""); }}>
             {view.members.filter((m: any) => m.active).map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.id === view.me.id ? " (you)" : ""}</option>)}
           </select></>)}
         {payerDues.length === 0 ? (
-          <p className="sub" style={{ margin: 0 }}>{fromId === view.me.id ? "You have no due. Nothing to pay." : `${name(fromId)} has no due.`}</p>
+          <Empty icon="check" title="No due" text={fromId === view.me.id ? "You have no due. Nothing to pay." : `${name(fromId)} has no due.`} />
         ) : (
           <>
             <label>Paid to</label>
@@ -379,7 +519,7 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill }: any) {
             <label>Amount (৳)</label>
             <input type="number" inputMode="decimal" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} />
             {chosenDue && Number(amount) > 0 && Number(amount) * 100 < chosenDue.amountCents &&
-              <p className="muted" style={{ marginTop: 8 }}>After this, {money(chosenDue.amountCents - Math.round(Number(amount) * 100))} due will stay.</p>}
+              <p style={{ marginTop: 10 }}><span className="pill wait">After this, {money(chosenDue.amountCents - Math.round(Number(amount) * 100))} due will stay.</span></p>}
             <label>Note / bKash TrxID (if you want)</label>
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Example: bKash TrxID 9HX7…" />
             <div style={{ height: 16 }} />
@@ -391,16 +531,18 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill }: any) {
         )}
       </div>
       <div className="card">
-        <h2>Due money paid</h2>
-        <p className="sub">A finished payment cannot be deleted by flatmates. Only Shouvik (Admin) can delete it if needed.</p>
-        {view.payments.length === 0 && <p className="sub" style={{ margin: 0 }}>No payment yet.</p>}
+        <div className="card-head"><div>
+          <h2>Due money paid</h2>
+          <p className="sub">A finished payment cannot be deleted by flatmates. Only an admin can delete it if needed.</p>
+        </div></div>
+        {view.payments.length === 0 && <Empty icon="swap" title="No payment yet" text="When someone pays a due, it will show here." />}
         {view.payments.map((p: any) => (
           <div className="list-item" key={p.id}>
-            <div style={{ minWidth: 200 }}>
+            <div className="item-main">
               <b>{name(p.fromId)}</b> paid <b>{name(p.toId)}</b> <b>{money(p.amountCents)}</b>{" "}
               {p.status === "confirmed" && <span className="pill">✓ He got the money</span>}
               {p.status === "waiting" && <span className="pill wait">Waiting for {name(p.toId)} to confirm he got the money</span>}
-              {p.status === "rejected" && <span className="pill" style={{ background: "var(--danger-soft)", color: "var(--danger)" }}>He did not get the money</span>}
+              {p.status === "rejected" && <span className="pill bad">He did not get the money</span>}
               <div className="muted">{fmtDate(p.createdAt)}{p.decidedBy ? ` · Confirmed by ${name(p.decidedBy)}` : ""}{p.note ? ` · ${p.note}` : ""}</div>
             </div>
             <span className="spacer" />
@@ -452,20 +594,27 @@ function Monthly({ view, name }: any) {
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth();
   return (
     <>
-      <h1>Monthly</h1>
-      <p className="sub">No monthly reset. Totals keep going. Tap a day to see that day&apos;s purchases.</p>
+      <PageHead eyebrow="Monthly" title="Monthly"
+        sub="No monthly reset. Totals keep going. Tap a day to see that day's purchases." />
       <div className="grid">
-        <div className="card"><div className="muted">Spent this month</div><div className="big">{money(monthTotal)}</div></div>
-        <div className="card"><div className="muted">Total spent (all time)</div><div className="big">{money(view.totalSpentCents)}</div></div>
+        <div className="card stat hero">
+          <div className="stat-top"><span className="stat-ico"><Icon name="calendar" size={19} /></span><span className="muted">Spent this month</span></div>
+          <div className="big">{money(monthTotal)}</div>
+          <div className="stat-note">{first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</div>
+        </div>
+        <div className="card stat">
+          <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">Total spent (all time)</span></div>
+          <div className="big">{money(view.totalSpentCents)}</div>
+          <div className="stat-note">From the first purchase until today.</div>
+        </div>
       </div>
       <div className="card">
-        <div className="row">
-          <button className="btn ghost small" onClick={() => move(-1)}>← Before</button>
-          <h2 style={{ margin: 0 }}>{first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2>
+        <div className="month-nav">
+          <h2>{first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2>
           <span className="spacer" />
-          <button className="btn ghost small" onClick={() => move(1)}>Next →</button>
+          <button className="btn ghost small" onClick={() => move(-1)}>Before</button>
+          <button className="btn ghost small" onClick={() => move(1)}>Next</button>
         </div>
-        <div style={{ height: 14 }} />
         <div className="cal">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div className="cal-head" key={d}>{d}</div>)}
           {Array.from({ length: startBlank }).map((_, i) => <div className="cal-day empty" key={"b" + i} />)}
@@ -476,7 +625,7 @@ function Monthly({ view, name }: any) {
               <button key={day} onClick={() => setPickedDay(day)}
                 className={"cal-day" + (isThisMonth && day === now.getDate() ? " today" : "") + (pickedDay === day ? " picked" : "")}>
                 <span className="cal-num">{day}</span>
-                {info && <span className="cal-total">{money(info.total)}</span>}
+                {info && <><span className="cal-total">{money(info.total)}</span><span className="cal-dot" /></>}
               </button>
             );
           })}
@@ -484,8 +633,8 @@ function Monthly({ view, name }: any) {
       </div>
       {pickedDay && (
         <div className="card">
-          <h2>{pickedDay} {first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2>
-          {!picked && <p className="sub" style={{ margin: 0 }}>Nothing bought this day.</p>}
+          <div className="card-head"><div><h2>{pickedDay} {first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2></div></div>
+          {!picked && <Empty icon="receipt" title="Nothing bought this day" text="No purchase on this day." />}
           {picked && (
             <>
               <p className="sub">Day total: <b>{money(picked.total)}</b></p>
@@ -501,7 +650,8 @@ function Monthly({ view, name }: any) {
         </div>
       )}
       <div className="card">
-        <h2>This month, person by person</h2>
+        <div className="card-head"><div><h2>This month, person by person</h2>
+        <p className="sub">How much each flatmate paid this month.</p></div></div>
         {view.members.filter((m: any) => m.active).map((m: any) => {
           const paid = view.expenses
             .filter((e: any) => { const d = new Date(e.date + "T12:00:00"); return e.payerId === m.id && d.getFullYear() === ym.y && d.getMonth() === ym.m; })
@@ -521,15 +671,19 @@ function Monthly({ view, name }: any) {
 function History({ view }: any) {
   return (
     <>
-      <h1>History</h1>
-      <p className="sub">Everything that changed, who did it, and when. History older than 2 months is removed automatically.</p>
+      <PageHead eyebrow="History" title="History"
+        sub="Everything that changed, who did it, and when. History older than 2 months is removed automatically." />
       <div className="card">
-        {view.history.length === 0 && <p className="sub" style={{ margin: 0 }}>Nothing yet.</p>}
-        {view.history.map((h: any) => (
-          <div className="list-item" key={h.id}>
-            <div>{h.text}<div className="muted">{fmtTime(h.createdAt)}</div></div>
-          </div>
-        ))}
+        {view.history.length === 0 && <Empty icon="history" title="Nothing yet" text="Every change will show here, openly for all flatmates." />}
+        <div className="timeline">
+          {view.history.map((h: any) => (
+            <div className="tl-item" key={h.id}>
+              <span className="tl-dot" />
+              <div className="tl-text">{h.text}</div>
+              <div className="tl-time">{fmtTime(h.createdAt)}</div>
+            </div>
+          ))}
+        </div>
       </div>
     </>
   );
@@ -542,14 +696,17 @@ function Members({ view, act, busy, show }: any) {
   };
   return (
     <>
-      <h1>Members</h1>
-      <p className="sub">Shouvik is the Admin. Everyone else is a normal member.</p>
+      <PageHead eyebrow="Members" title="Members"
+        sub="Shouvik is the main admin. An admin can manage members, see the invite code, and fix any entry." />
       {view.me.isAdmin && view.inviteCode && (
         <div className="card">
-          <h2>Flat invite code</h2>
-          <p className="sub">Give this code to a new flatmate. He needs it to create his account.</p>
-          <div className="row">
-            <span className="big" style={{ letterSpacing: 2 }}>{view.inviteCode}</span>
+          <div className="card-head"><div>
+            <h2>Flat invite code</h2>
+            <p className="sub">Give this code to a new flatmate. He needs it to create his account.</p>
+          </div></div>
+          <div className="code-box">
+            <span className="code-value">{view.inviteCode}</span>
+            <span className="spacer" />
             <button className="btn ghost small" onClick={copyCode}>Copy code</button>
             <button className="btn ghost small" disabled={busy}
               onClick={() => confirm("Make a new invite code? The old code will not work.") && act("newInviteCode")}>
@@ -559,17 +716,41 @@ function Members({ view, act, busy, show }: any) {
         </div>
       )}
       <div className="card">
+        <div className="card-head"><div>
+          <h2>Flatmates</h2>
+          <p className="sub">{view.me.isAdmin
+            ? "You are an admin. You can make a flatmate an admin, or remove his admin role."
+            : "Admins can manage the flat. Normal members manage only their own entries."}</p>
+        </div></div>
         {view.members.map((m: any) => (
           <div className="list-item" key={m.id}>
             <Avatar name={m.name} />
-            <div>
+            <div className="item-main">
               <b>{m.name}</b>{m.id === view.me.id ? " (you)" : ""}{" "}
-              {m.isAdmin && <span className="pill admin">Admin</span>}{" "}
+              {m.isMainAdmin ? <span className="pill admin">Main admin</span>
+                : m.isAdmin ? <span className="pill admin">Admin</span>
+                : m.active && <span className="pill">Member</span>}{" "}
               {!m.active && <span className="pill wait">Removed</span>}{" "}
               {m.active && !m.hasAccount && <span className="pill wait">No account yet</span>}
               <div className="muted"><BalanceText cents={m.balanceCents} /></div>
             </div>
             <span className="spacer" />
+            {view.me.isAdmin && m.active && !m.isAdmin && (
+              <button className="btn ghost small" disabled={busy}
+                onClick={() => confirm(
+                  `Make ${m.name} an admin?\n${m.name} will become an admin. He can do everything an admin can do: manage members, see the invite code, fix any entry, and make or remove other admins.`)
+                  && act("setAdminRole", { id: m.id, makeAdmin: true })}>
+                <Icon name="shield" size={17} />Make admin
+              </button>
+            )}
+            {view.me.isAdmin && m.active && m.isAdmin && !m.isMainAdmin && m.id !== view.me.id && (
+              <button className="btn ghost small" disabled={busy}
+                onClick={() => confirm(
+                  `Remove ${m.name}'s admin role?\n${m.name} will become a normal member. He can still use the app and manage his own entries.`)
+                  && act("setAdminRole", { id: m.id, makeAdmin: false })}>
+                Remove admin
+              </button>
+            )}
             {view.me.isAdmin && m.active && !m.isAdmin && (
               <button className="btn danger-ghost" disabled={busy}
                 onClick={() => confirm(
@@ -584,10 +765,12 @@ function Members({ view, act, busy, show }: any) {
         ))}
       </div>
       <div className="card">
-        <h2>Your account</h2>
-        <p className="sub" style={{ margin: 0 }}>{view.me.name} · {view.me.email}</p>
-        <div style={{ height: 14 }} />
-        <button className="btn ghost" onClick={() => act("logout")}>Log out</button>
+        <div className="card-head"><div><h2>Your account</h2></div></div>
+        <div className="row">
+          <Avatar name={view.me.name} />
+          <div className="item-main"><b>{view.me.name}</b><div className="muted">{view.me.email}</div></div>
+          <button className="btn ghost" onClick={() => act("logout")}><Icon name="logout" size={18} />Log out</button>
+        </div>
       </div>
     </>
   );

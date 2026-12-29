@@ -9,12 +9,12 @@ Meal Manager is a professional, easy-to-use web app for flatmates. When anyone b
 ## Features
 
 - **Real accounts** — every flatmate creates an account with their own email and password. New flatmates join with the flat invite code (the flat is not fixed to a set number of people).
-- **Add what you bought** — product + price, split equally between current flatmates. A purchase is automatically "Paid by you"; only the Admin can choose a different payer.
+- **Add what you bought** — product + price, split equally between current flatmates. A purchase is automatically "Paid by you"; only an admin can choose a different payer.
 - **Who will pay whom** — clear cards like "Kamal will pay Shihan ৳100", with a Pay button that fills in the person and amount automatically. Partial payments are supported; the remaining due stays.
 - **Payment proof** — tapping "I paid" does not clear a due. It waits until the receiver confirms **"I got the money"** from their own account (optional bKash TrxID/note). Once confirmed, the payment is finished and cannot be claimed again or deleted by flatmates.
 - **Monthly calendar** — see each day's total spent, tap a day to see that day's purchases. No monthly reset; running totals keep going.
 - **Full history** — every add, change (old → new), delete, payment and member change, with who did it and when. History older than 2 months is removed automatically; purchases and dues always stay.
-- **Admin control** — Shouvik is the sole Admin: invite code, remove flatmate, correct anyone's entry. A flatmate can change or delete only their own entry, never another flatmate's.
+- **Admin control** — Shouvik is the main admin. An admin can make another flatmate an admin (full admin access) or remove his admin role; the main admin role can never be removed. Admins manage the invite code, remove flatmates, and correct anyone's entry. A normal flatmate can change or delete only their own entry, never another flatmate's.
 - **Works everywhere** — phone (bottom tabs), tablet (side rail), laptop/PC (sidebar). Fast, solid, simple interface.
 
 ## Tech stack
@@ -37,12 +37,12 @@ Environment variables (see `.env.example`):
 | Variable | What it is |
 |---|---|
 | `DATABASE_URL` | Postgres connection string. Leave empty only for local testing — then data is kept in `data/local-db.json` on your computer. **Never leave it empty on Vercel.** |
-| `ADMIN_SETUP_CODE` | A long secret code only Shouvik knows. It is needed once, to create the Admin (Shouvik) account, so nobody else can claim the Admin name. |
+| `ADMIN_EMAIL` | The main admin email. The main admin (Shouvik) creates his account and logs in with this exact email — no admin code needed. Nobody else can claim the main admin name. |
 
 ### First-time setup
 
-1. Open the app → **Create account** → choose **Shouvik [Admin]**.
-2. Write the `ADMIN_SETUP_CODE` you set, your email, and a password.
+1. Open the app → **Create account** → choose **Shouvik [Main admin]**.
+2. Write your main admin email (the `ADMIN_EMAIL` you set) and create a password. No code is needed.
 3. Log in → **Members** → copy the **flat invite code** and give it to Shihan, Siam, and Kamal.
 4. Each flatmate: **Create account** → choose their name → write the invite code, email, and password.
 5. A new flatmate later chooses **+ New flatmate** and uses the same invite code.
@@ -52,7 +52,7 @@ Environment variables (see `.env.example`):
 1. Push this project to GitHub (see below).
 2. Create a free Postgres database (for example [Neon](https://neon.tech) or Supabase) and copy its connection string.
 3. On [vercel.com](https://vercel.com): **Add New → Project → Import** the GitHub repository.
-4. In **Environment Variables**, add `DATABASE_URL` (the connection string) and `ADMIN_SETUP_CODE` (your secret code).
+4. In **Environment Variables**, add `DATABASE_URL` (the connection string) and `ADMIN_EMAIL` (the main admin email).
 5. Click **Deploy**. Your app link will be like `meal-manager-xxxx.vercel.app`.
 6. Open the link and do the first-time setup above.
 

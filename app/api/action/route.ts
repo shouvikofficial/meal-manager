@@ -11,7 +11,11 @@ export async function POST(req: Request) {
   try {
     const result = await mutate((state) => {
       const me = memberForToken(state, token);
-      const out = applyAction(state, me?.id ?? null, String(body.action ?? ""), body.args ?? {}, process.env.ADMIN_SETUP_CODE);
+      const out = applyAction(state, me?.id ?? null, String(body.action ?? ""), body.args ?? {}, {
+        adminEmail: process.env.ADMIN_EMAIL,
+        setupCode: process.env.ADMIN_SETUP_CODE,
+        localDev: !process.env.DATABASE_URL,
+      });
       const meAfter = out.sessionToken ? memberForToken(state, out.sessionToken) : me;
       return { ...out, view: publicView(state, body.action === "logout" ? null : meAfter) };
     });

@@ -4,7 +4,7 @@ import {
   pruneHistory, memberForToken, AppError,
 } from "../lib/core.ts";
 
-const SETUP = "TEST-SETUP-CODE";
+const SETUP = { adminEmail: "main-admin@example.com" };
 let passed = 0;
 const ok = (name) => { passed++; console.log("✓", name); };
 const throws = (fn, part) => {
@@ -19,11 +19,11 @@ const s = seedState();
 const [shouvik, shihan, siam, kamal] = s.members;
 assert.equal(shouvik.isAdmin, true);
 
-// Admin account needs setup code; others need invite code
+// Main admin account needs the main admin email (no code); others need invite code
 throws(() => applyAction(s, null, "createAccount",
-  { memberId: shouvik.id, email: "a@b.com", password: "secret1", code: "WRONG" }, SETUP), "setup code");
+  { memberId: shouvik.id, email: "someone-else@example.com", password: "secret1" }, SETUP), "main admin email");
 const admin = applyAction(s, null, "createAccount",
-  { memberId: shouvik.id, email: "shouvik@example.com", password: "secret1", code: SETUP }, SETUP);
+  { memberId: shouvik.id, email: "Main-Admin@example.com", password: "secret1" }, SETUP);
 assert(memberForToken(s, admin.sessionToken)?.id === shouvik.id);
 throws(() => applyAction(s, null, "createAccount",
   { memberId: shihan.id, email: "s@example.com", password: "secret1", code: "NOPE" }, SETUP), "invite code");
@@ -31,7 +31,7 @@ applyAction(s, null, "createAccount",
   { memberId: shihan.id, email: "shihan@example.com", password: "secret1", code: s.inviteCode }, SETUP);
 applyAction(s, null, "createAccount",
   { memberId: siam.id, email: "siam@example.com", password: "secret1", code: s.inviteCode }, SETUP);
-ok("accounts: admin setup code + invite code, hashed password login session");
+ok("accounts: main admin email (no code) + invite code, hashed password login session");
 
 // Equal split: Shihan buys Rice ৳900 for 4 -> each ৳225
 applyAction(s, shihan.id, "addExpense", { product: "Rice", price: 900, date: "2026-12-29" }, SETUP);
@@ -103,7 +103,7 @@ assert.equal(rice.shares.length, 4);
 ok("new flatmate joins; split adapts; old split kept");
 
 // Remove flatmate: history/balance stay, cannot log in, no new share
-throws(() => applyAction(s, shihan.id, "removeMember", { id: kamal.id }, SETUP), "Only Shouvik");
+throws(() => applyAction(s, shihan.id, "removeMember", { id: kamal.id }, SETUP), "Only an admin");
 applyAction(s, null, "createAccount", { memberId: kamal.id, email: "k@example.com", password: "secret1", code: s.inviteCode }, SETUP);
 applyAction(s, shouvik.id, "removeMember", { id: kamal.id }, SETUP);
 const kamalAfter = s.members.find((m) => m.id === kamal.id);
@@ -120,6 +120,33 @@ const temp = s.members.find((m) => m.name === "Temp");
 applyAction(s, shouvik.id, "removeMember", { id: temp.id }, SETUP);
 assert(!s.members.some((m) => m.id === temp.id));
 ok("no-history flatmate fully deleted");
+
+// Admin roles: main admin Shouvik can make another admin; full access; demote; main admin protected
+assert.equal(shouvik.isMainAdmin, true);
+throws(() => applyAction(s, siam.id, "setAdminRole", { id: rahim.id, makeAdmin: true }, SETUP), "Only an admin");
+applyAction(s, shouvik.id, "setAdminRole", { id: shihan.id, makeAdmin: true }, SETUP);
+assert.equal(shihan.isAdmin, true);
+assert(s.history.some((h) => h.text.includes("Shouvik made Shihan an admin.")));
+// Promoted admin can do admin actions: edit someone else's entry + see/make invite code
+const oil = s.expenses.find((e) => e.product === "Oil");
+applyAction(s, shihan.id, "editExpense", { id: oil.id, product: "Oil", price: 420, date: "2026-12-29", payerId: siam.id }, SETUP);
+applyAction(s, shihan.id, "newInviteCode", {}, SETUP);
+ok("admin makes another admin; new admin has full admin access");
+// Main admin cannot be demoted or removed, even by another admin
+throws(() => applyAction(s, shihan.id, "setAdminRole", { id: shouvik.id, makeAdmin: false }, SETUP), "main admin");
+throws(() => applyAction(s, shihan.id, "removeMember", { id: shouvik.id }, SETUP), "main admin");
+throws(() => applyAction(s, shouvik.id, "setAdminRole", { id: shouvik.id, makeAdmin: false }, SETUP), "main admin");
+// Admin demotes another admin back to normal member
+applyAction(s, shouvik.id, "setAdminRole", { id: shihan.id, makeAdmin: false }, SETUP);
+assert.equal(shihan.isAdmin, false);
+assert(s.history.some((h) => h.text.includes("Shouvik removed Shihan's admin role.")));
+throws(() => applyAction(s, shihan.id, "newInviteCode", {}, SETUP), "Only an admin");
+ok("admin removes another admin role; main admin Shouvik is protected");
+
+// Logging in with the main admin email is the main admin
+const relogin = applyAction(s, null, "login", { email: "main-admin@example.com", password: "secret1" }, SETUP);
+assert.equal(memberForToken(s, relogin.sessionToken)?.isMainAdmin, true);
+ok("login with main admin email = main admin");
 
 // History pruning: older than 2 months removed, purchases/dues stay
 s.history.push({ id: "old", text: "Very old thing", actorId: null, createdAt: "2026-09-01T00:00:00Z" });
