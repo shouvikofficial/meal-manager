@@ -1,0 +1,594 @@
+/* English / Bangla for the whole app.
+   Keys are the easy-English UI sentences; {name}-style parts are filled in.
+   Default is English. The choice is saved on this device.
+   Amounts keep readable digits (৳1,230) in both languages. */
+
+export type Lang = "en" | "bn";
+
+export const BN: Record<string, string> = {
+  // brand / nav
+  "Flat money, made easy": "ফ্ল্যাটের হিসাব, সহজে",
+  "Flat money, clear and fair for everyone": "সবার জন্য ফ্ল্যাটের হিসাব পরিষ্কার ও ন্যায্য",
+  "Flat money, clear and fair for everyone.": "সবার জন্য ফ্ল্যাটের হিসাব পরিষ্কার ও ন্যায্য।",
+  "Home": "হোম",
+  "Add purchase": "কেনাকাটা যোগ",
+  "Purchases": "কেনাকাটা",
+  "Due money": "বাকি টাকা",
+  "Monthly": "মাসিক",
+  "History": "ইতিহাস",
+  "Members": "সদস্য",
+  "Add": "যোগ",
+  "Due": "বাকি",
+  "More": "আরও",
+  "Main": "প্রধান",
+  "Switch flat": "ফ্ল্যাট বদলান",
+  "Log out": "লগ আউট",
+  "Main manager": "প্রধান ম্যানেজার",
+  "Manager": "ম্যানেজার",
+  "Member": "সদস্য",
+  "{count} flats": "{count}টি ফ্ল্যাট",
+  "Switch": "বদলান",
+  "Your flat": "আপনার ফ্ল্যাট",
+  "Loading Flat Manager": "Flat Manager লোড হচ্ছে",
+  "{count} payment waiting for you": "আপনার জন্য {count}টি পেমেন্ট অপেক্ষায়",
+  "{count} payments waiting for you": "আপনার জন্য {count}টি পেমেন্ট অপেক্ষায়",
+  "You have due money": "আপনার বাকি টাকা আছে",
+  "No internet connection. Please try again.": "ইন্টারনেট সংযোগ নেই। আবার চেষ্টা করুন।",
+  "Close message": "বার্তা বন্ধ করুন",
+  "Close": "বন্ধ করুন",
+  "Cancel": "বাতিল",
+  "Yes": "হ্যাঁ",
+  "Delete": "মুছুন",
+  "Save": "সংরক্ষণ",
+  "Back": "পেছনে",
+  "Continue": "চালিয়ে যান",
+  "Language": "ভাষা",
+
+  // confirm dialog
+  "Log out?": "লগ আউট করবেন?",
+  "You will need your email and password to log in again.":
+    "আবার লগ ইন করতে আপনার ইমেইল ও পাসওয়ার্ড লাগবে।",
+  "For safety, write your own login password. Only then this will be done.":
+    "নিরাপত্তার জন্য আপনার নিজের লগইন পাসওয়ার্ড লিখুন। তারপরই কাজটি হবে।",
+  "Your password": "আপনার পাসওয়ার্ড",
+  "Write your password": "আপনার পাসওয়ার্ড লিখুন",
+  "You did not get the money?": "আপনি টাকা পাননি?",
+  "The due will stay. The other person can pay again.":
+    "বাকি থেকে যাবে। অন্যজন আবার টাকা দিতে পারবে।",
+  "Yes, I did not get it": "হ্যাঁ, পাইনি",
+
+  // set new password / auth hero
+  "Set a new password": "নতুন পাসওয়ার্ড দিন",
+  "Hello, {name}. Your one-time code worked. Now make a new password only you know.":
+    "হ্যালো, {name}। আপনার একবারের কোড কাজ করেছে। এখন এমন নতুন পাসওয়ার্ড দিন যা শুধু আপনি জানেন।",
+  "New password": "নতুন পাসওয়ার্ড",
+  "Make a password only you know": "শুধু আপনি জানেন এমন পাসওয়ার্ড দিন",
+  "Write the new password again": "নতুন পাসওয়ার্ড আবার লিখুন",
+  "Same password again": "একই পাসওয়ার্ড আবার",
+  "Save new password": "নতুন পাসওয়ার্ড সংরক্ষণ",
+  "Add what you bought. The price is split equally. See who will pay whom — no confusion, no notebook.":
+    "যা কিনেছেন যোগ করুন। দাম সমান ভাগ হবে। কে কাকে টাকা দেবে দেখুন — কোনো ঝামেলা নেই, খাতা লাগবে না।",
+  "Private for your flat. Only flatmates with the invite code can join.":
+    "শুধু আপনার ফ্ল্যাটের জন্য। ইনভাইট কোড থাকলেই ফ্ল্যাটমেট যোগ দিতে পারবে।",
+
+  // flat dialog
+  "Join another flat": "আরেকটি ফ্ল্যাটে যোগ দিন",
+  "Create a new flat": "নতুন ফ্ল্যাট তৈরি করুন",
+  "Join {name}": "{name}-এ যোগ দিন",
+  "One account, all your flats. Tap a flat to open it.":
+    "একটি অ্যাকাউন্টেই আপনার সব ফ্ল্যাট। খুলতে ফ্ল্যাটে ট্যাপ করুন।",
+  "Choose your name in this flat.": "এই ফ্ল্যাটে আপনার নাম বেছে নিন।",
+  "Write the flat invite code. Ask manager for the code.":
+    "ফ্ল্যাটের ইনভাইট কোড লিখুন। কোডের জন্য ম্যানেজারকে জিজ্ঞেস করুন।",
+  "You will be the main manager. Then invite flatmates with a code.":
+    "আপনি প্রধান ম্যানেজার হবেন। তারপর কোড দিয়ে ফ্ল্যাটমেটদের ডাকুন।",
+  "Flat invite code": "ফ্ল্যাটের ইনভাইট কোড",
+  "Write the code here": "কোডটি এখানে লিখুন",
+  "New flatmate": "নতুন ফ্ল্যাটমেট",
+  "Your name in this flat": "এই ফ্ল্যাটে আপনার নাম",
+  "Write your name": "আপনার নাম লিখুন",
+  "Join this flat": "এই ফ্ল্যাটে যোগ দিন",
+  "Flat name": "ফ্ল্যাটের নাম",
+  "Example: Dhaka Flat, Sunrise Mess": "উদাহরণ: Dhaka Flat, Sunrise Mess",
+  "Create my flat": "আমার ফ্ল্যাট তৈরি করুন",
+
+  // auth
+  "Forgot password?": "পাসওয়ার্ড ভুলে গেছেন?",
+  "Welcome back": "আবার স্বাগতম",
+  "Restore from backup": "ব্যাকআপ থেকে ফিরিয়ে আনুন",
+  "Create your account": "আপনার অ্যাকাউন্ট তৈরি করুন",
+  "No problem. Your flat manager can help you.":
+    "সমস্যা নেই। আপনার ফ্ল্যাট ম্যানেজার সাহায্য করতে পারবেন।",
+  "Log in with your email and password.": "আপনার ইমেইল ও পাসওয়ার্ড দিয়ে লগ ইন করুন।",
+  "Start your own flat, join with an invite code, or restore a backup.":
+    "নিজের ফ্ল্যাট শুরু করুন, ইনভাইট কোড দিয়ে যোগ দিন, অথবা ব্যাকআপ ফিরিয়ে আনুন।",
+  "You will be the main manager. Then invite your flatmates with a code.":
+    "আপনি প্রধান ম্যানেজার হবেন। তারপর কোড দিয়ে ফ্ল্যাটমেটদের ডাকুন।",
+  "Your backup becomes a new flat. You will be the main manager.":
+    "আপনার ব্যাকআপ নতুন ফ্ল্যাট হবে। আপনি প্রধান ম্যানেজার হবেন।",
+  "Main manager account — no code needed. Use the main manager email.":
+    "প্রধান ম্যানেজারের অ্যাকাউন্ট — কোড লাগবে না। প্রধান ম্যানেজারের ইমেইল ব্যবহার করুন।",
+  "Choose your name, then write your email and password.":
+    "আপনার নাম বেছে নিন, তারপর ইমেইল ও পাসওয়ার্ড লিখুন।",
+  "First write the flat invite code. Ask manager for the code.":
+    "প্রথমে ফ্ল্যাটের ইনভাইট কোড লিখুন। কোডের জন্য ম্যানেজারকে জিজ্ঞেস করুন।",
+  "Log in or create account": "লগ ইন অথবা অ্যাকাউন্ট তৈরি",
+  "Log in": "লগ ইন",
+  "Create account": "অ্যাকাউন্ট তৈরি",
+  "For you and your flatmates. You are the main manager.":
+    "আপনি ও আপনার ফ্ল্যাটমেটদের জন্য। আপনি প্রধান ম্যানেজার।",
+  "Join a flat with invite code": "ইনভাইট কোড দিয়ে ফ্ল্যাটে যোগ দিন",
+  "Most used": "সবচেয়ে বেশি ব্যবহৃত",
+  "Your flat is already here. Ask manager for the code.":
+    "আপনার ফ্ল্যাট এখানেই আছে। কোডের জন্য ম্যানেজারকে জিজ্ঞেস করুন।",
+  "Start a new flat from your backup file.": "ব্যাকআপ ফাইল থেকে নতুন ফ্ল্যাট শুরু করুন।",
+  "I am the main manager": "আমি প্রধান ম্যানেজার",
+  "Your name": "আপনার নাম",
+  "Choose backup file": "ব্যাকআপ ফাইল বেছে নিন",
+  "Choose the backup file you downloaded from Flat Manager.":
+    "Flat Manager থেকে ডাউনলোড করা ব্যাকআপ ফাইলটি বেছে নিন।",
+  "It becomes a new flat. No other flat will change.":
+    "এটি নতুন ফ্ল্যাট হবে। অন্য কোনো ফ্ল্যাট বদলাবে না।",
+  "Backup from {date} · {purchases} purchases · {payments} payments":
+    "{date}-এর ব্যাকআপ · {purchases}টি কেনাকাটা · {payments}টি পেমেন্ট",
+  "Members: {names}": "সদস্য: {names}",
+  "none": "কেউ নেই",
+  "Ask manager for the flat invite code. You need it one time to join the flat.":
+    "ফ্ল্যাটের ইনভাইট কোডের জন্য ম্যানেজারকে জিজ্ঞেস করুন। ফ্ল্যাটে যোগ দিতে একবারই লাগবে।",
+  "Choose your name": "আপনার নাম বেছে নিন",
+  "Tap your name below. New flatmate? Tap “New flatmate”.":
+    "নিচে আপনার নামে ট্যাপ করুন। নতুন ফ্ল্যাটমেট? “নতুন ফ্ল্যাটমেট”-এ ট্যাপ করুন।",
+  "Everyone in the flat already has an account. New flatmate? Tap “New flatmate” below.":
+    "ফ্ল্যাটের সবার অ্যাকাউন্ট আছে। নতুন ফ্ল্যাটমেট? নিচে “নতুন ফ্ল্যাটমেট”-এ ট্যাপ করুন।",
+  "Ask your flat manager. The manager can give you a one-time code from Members.":
+    "আপনার ফ্ল্যাট ম্যানেজারকে জিজ্ঞেস করুন। ম্যানেজার সদস্য পেজ থেকে একবারের কোড দিতে পারবেন।",
+  "Then log in with your email and that code, and set a new password.":
+    "তারপর ইমেইল ও সেই কোড দিয়ে লগ ইন করে নতুন পাসওয়ার্ড দিন।",
+  "Back to log in": "লগ ইনে ফিরুন",
+  "Your email (main manager email)": "আপনার ইমেইল (প্রধান ম্যানেজারের ইমেইল)",
+  "Your email": "আপনার ইমেইল",
+  "Example: you@example.com": "উদাহরণ: you@example.com",
+  "Create a password": "পাসওয়ার্ড তৈরি করুন",
+  "Write your password or one-time code": "পাসওয়ার্ড অথবা একবারের কোড লিখুন",
+  "Already have an account? Use the same email and password — you will join with the same account.":
+    "আগে থেকে অ্যাকাউন্ট আছে? একই ইমেইল ও পাসওয়ার্ড ব্যবহার করুন — একই অ্যাকাউন্টেই যোগ দেবেন।",
+  "Create my flat from backup": "ব্যাকআপ থেকে আমার ফ্ল্যাট তৈরি করুন",
+  "Create my account": "আমার অ্যাকাউন্ট তৈরি করুন",
+
+  // reset code modal
+  "One-time code for {name}": "{name}-এর একবারের কোড",
+  "Give this code to {name}. It works one time only, for 24 hours. He logs in with his email and this code instead of his password.":
+    "এই কোডটি {name}-কে দিন। এটি একবারই কাজ করবে, ২৪ ঘণ্টার জন্য। সে পাসওয়ার্ডের বদলে ইমেইল ও এই কোড দিয়ে লগ ইন করবে।",
+  "Copy code": "কোড কপি করুন",
+  "Done": "হয়ে গেছে",
+  "Code copied.": "কোড কপি হয়েছে।",
+  "Long-press the code to copy it.": "কপি করতে কোডে লং-প্রেস করুন।",
+
+  // balance
+  "Due {amount}": "বাকি {amount}",
+  "Will get back {amount}": "ফেরত পাবেন {amount}",
+  "No due": "বাকি নেই",
+
+  // More page
+  "Sections": "বিভাগ",
+  "Your flats": "আপনার ফ্ল্যাট",
+  "Monthly, History and Members live on the \"More\" page.":
+    "মাসিক, ইতিহাস ও সদস্য “আরও” পেজে আছে।",
+
+  // Home
+  "Hello, {name}": "হ্যালো, {name}",
+  "Here is your flat money today.": "আজ আপনার ফ্ল্যাটের হিসাব এখানে।",
+  "Total spent (all time)": "মোট খরচ (সব সময়)",
+  "No monthly reset. The total keeps going.": "মাসে হিসাব শূন্য হয় না। মোট চলতেই থাকে।",
+  "Your money": "আপনার টাকা",
+  "Pay from the Due money section.": "বাকি টাকা বিভাগ থেকে দিন।",
+  "Your flatmates will pay you back.": "ফ্ল্যাটমেটরা আপনাকে ফেরত দেবে।",
+  "You are fully settled.": "আপনার সব হিসাব মিটে গেছে।",
+  "Flatmates": "ফ্ল্যাটমেট",
+  "Every purchase is split equally.": "প্রতিটি কেনাকাটা সমান ভাগ হয়।",
+  "Please confirm": "নিশ্চিত করুন",
+  "Did you get this money?": "আপনি কি এই টাকা পেয়েছেন?",
+  "{from} paid you {amount}": "{from} আপনাকে {amount} দিয়েছেন",
+  "{from} paid {to} {amount}": "{from} {to}-কে {amount} দিয়েছেন",
+  "I got the money": "আমি টাকা পেয়েছি",
+  "I did not get it": "আমি পাইনি",
+  "I did not get the money": "আমি টাকা পাইনি",
+  "I got the money from {name}": "{name}-এর কাছ থেকে টাকা পেয়েছি",
+  "I did not get the money from {name}": "{name}-এর কাছ থেকে টাকা পাইনি",
+  "Who will pay whom": "কে কাকে টাকা দেবে",
+  "Your dues come first. Tap Pay when you have paid.":
+    "আপনার বাকি আগে দেখাবে। টাকা দিলে “দিন”-এ ট্যাপ করুন।",
+  "All settled": "সব মিটে গেছে",
+  "Nobody has any due. Great — the flat money is fully clear.":
+    "কারো বাকি নেই। দারুণ — ফ্ল্যাটের হিসাব পুরোপুরি পরিষ্কার।",
+  "Everyone": "সবাই",
+  "Each flatmate's money right now.": "এখন প্রতিটি ফ্ল্যাটমেটের টাকা।",
+  "Add what you bought": "যা কিনেছেন যোগ করুন",
+
+  // Due row
+  "{from} will pay {to}": "{from} {to}-কে দেবে",
+  "Your due": "আপনার বাকি",
+  "You get this": "আপনি এটি পাবেন",
+  "Flat due": "ফ্ল্যাটের বাকি",
+  "Pay": "দিন",
+  "Waiting": "অপেক্ষায়",
+  "Waiting {amount}": "অপেক্ষায় {amount}",
+  "Mon": "সোম", "Tue": "মঙ্গল", "Wed": "বুধ", "Thu": "বৃহঃ",
+  "Fri": "শুক্র", "Sat": "শনি", "Sun": "রবি",
+  "Waiting for {name} to confirm {amount}": "{name}-এর নিশ্চিত করার অপেক্ষায় {amount}",
+  " · {count} payments": " · {count}টি পেমেন্ট",
+  " · You can pay now {amount}": " · এখন দিতে পারবেন {amount}",
+  " · {name} can pay now {amount}": " · {name} এখন দিতে পারবে {amount}",
+  " · All your due is waiting.": " · আপনার সব বাকি অপেক্ষায় আছে।",
+  " · All of {name}'s due is waiting.": " · {name}-এর সব বাকি অপেক্ষায় আছে।",
+
+  // split chooser
+  "Split between": "ভাগ হবে যাদের মধ্যে",
+  "All flatmates": "সব ফ্ল্যাটমেট",
+  "Choose people": "মানুষ বেছে নিন",
+  "Choose people for the split": "ভাগের জন্য মানুষ বেছে নিন",
+  "Only one person pays for this. Tap a name to add more people.":
+    "শুধু একজন এর টাকা দেবে। আরও মানুষ যোগ করতে নামে ট্যাপ করুন।",
+  "Tap a name to add or remove that person.":
+    "মানুষ যোগ বা বাদ দিতে নামে ট্যাপ করুন।",
+
+  // Add purchase
+  "Tap a suggestion or write your own.": "সাজেশনে ট্যাপ করুন অথবা নিজে লিখুন।",
+  "What did you buy?": "কী কিনেছেন?",
+  "Rice, Chicken, Oil": "চাল, মুরগি, তেল",
+  "Price": "দাম",
+  "Most bought in your flat": "আপনার ফ্ল্যাটে সবচেয়ে বেশি কেনা",
+  "Common items": "সাধারণ জিনিস",
+  "Bought {count} time": "{count} বার কেনা",
+  "Bought {count} times": "{count} বার কেনা",
+  "Each person pays {amount} · split between {count} person":
+    "প্রত্যেকে দেবে {amount} · {count} জনের মধ্যে ভাগ",
+  "Each person pays {amount} · split between {count} people":
+    "প্রত্যেকে দেবে {amount} · {count} জনের মধ্যে ভাগ",
+  "Most bought first. Write the price yourself.":
+    "সবচেয়ে বেশি কেনা আগে। দাম নিজে লিখুন।",
+  "Common items — tap one or write your own, then write the price.":
+    "সাধারণ জিনিস — একটিতে ট্যাপ করুন অথবা নিজে লিখুন, তারপর দাম লিখুন।",
+  "Who paid?": "কে টাকা দিয়েছে?",
+  "{name} (you)": "{name} (আপনি)",
+  "Paid by you": "আপনি টাকা দিয়েছেন",
+  "Date": "তারিখ",
+  "Quick date": "দ্রুত তারিখ",
+  "Today": "আজ",
+  "Yesterday": "গতকাল",
+  "Saved.": "সংরক্ষিত।",
+  "{product} {amount} added for everyone.": "{product} {amount} সবার জন্য যোগ হয়েছে।",
+  "Each pays {amount} · {count} person": "প্রত্যেকে দেবে {amount} · {count} জন",
+  "Each pays {amount} · {count} people": "প্রত্যেকে দেবে {amount} · {count} জন",
+  "Almost ready": "প্রায় তৈরি",
+  "Write item and price.": "জিনিস ও দাম লিখুন।",
+  "Saved": "সংরক্ষিত",
+  "Saving…": "সংরক্ষণ হচ্ছে…",
+  "Save purchase": "কেনাকাটা সংরক্ষণ",
+
+  // Purchases
+  "Everything the flat bought. Total:": "ফ্ল্যাট যা যা কিনেছে। মোট:",
+  "Nothing bought yet": "এখনো কিছু কেনা হয়নি",
+  "Add your first purchase from the Add purchase section.":
+    "কেনাকাটা যোগ বিভাগ থেকে প্রথম কেনাকাটা যোগ করুন।",
+  "Paid by {name} · {date} · Each person pays {amount}":
+    "{name} টাকা দিয়েছেন · {date} · প্রত্যেকে দেবে {amount}",
+  " · Split between {names}": " · ভাগ: {names}",
+  "Change": "বদলান",
+  "Delete {product}?": "{product} মুছবেন?",
+  "Price {amount}. This purchase will be removed for everyone.":
+    "দাম {amount}। এই কেনাকাটা সবার জন্য মুছে যাবে।",
+  "What was bought?": "কী কেনা হয়েছিল?",
+  "Price (৳)": "দাম (৳)",
+  "Each person pays": "প্রত্যেকে দেবে",
+  "· split between {count} people": "· {count} জনের মধ্যে ভাগ",
+
+  // Due money
+  "A due clears only when the other person says: “I got the money.”":
+    "অন্যজন “আমি টাকা পেয়েছি” বললেই বাকি মিটবে।",
+  "You pay": "আপনি দেবেন",
+  "You get": "আপনি পাবেন",
+  "{count} to confirm": "{count}টি নিশ্চিত করতে হবে",
+  "To confirm": "নিশ্চিত করতে হবে",
+  "Nothing waiting": "কিছু অপেক্ষায় নেই",
+  "Tap Pay on your due. The receiver is filled in for you.":
+    "আপনার বাকিতে “দিন” ট্যাপ করুন। যিনি পাবেন তার নাম নিজে থেকে বসবে।",
+  "Record a payment": "পেমেন্ট লিখুন",
+  "Paid part of your due? Change only the amount. The rest stays as due.":
+    "বাকির কিছু অংশ দিয়েছেন? শুধু পরিমাণ বদলান। বাকিটা বাকি থাকবে।",
+  "You have no due. Nothing to pay.": "আপনার বাকি নেই। কিছু দিতে হবে না।",
+  "{name} has no due.": "{name}-এর বাকি নেই।",
+  "Paid to": "যাকে দিলেন",
+  "Choose a person": "একজনকে বেছে নিন",
+  "{name} — due {amount}": "{name} — বাকি {amount}",
+  ", can pay now {amount}": ", এখন দিতে পারবেন {amount}",
+  "Your due to {name}": "{name}-এর কাছে আপনার বাকি",
+  "{from}'s due to {to}": "{to}-এর কাছে {from}-এর বাকি",
+  "Waiting for {name} to confirm": "{name}-এর নিশ্চিত করার অপেক্ষায়",
+  "You can pay now": "এখন দিতে পারবেন",
+  "{name} can pay now": "{name} এখন দিতে পারবে",
+  "All your due is waiting for {name} to confirm.":
+    "আপনার সব বাকি {name}-এর নিশ্চিত করার অপেক্ষায় আছে।",
+  "All of {from}'s due is waiting for {to} to confirm.":
+    "{from}-এর সব বাকি {to}-এর নিশ্চিত করার অপেক্ষায় আছে।",
+  "Amount (৳)": "পরিমাণ (৳)",
+  "You can pay now {amount} only.": "এখন শুধু {amount} দিতে পারবেন।",
+  "{name} can pay now {amount} only.": "{name} এখন শুধু {amount} দিতে পারবে।",
+  " {amount} is already waiting for {name} to confirm.":
+    " {amount} ইতিমধ্যে {name}-এর নিশ্চিত করার অপেক্ষায় আছে।",
+  "After this, you can still pay {amount}.": "এরপরও আপনি {amount} দিতে পারবেন।",
+  "After this, {name} can still pay {amount}.": "এরপরও {name} {amount} দিতে পারবে।",
+  "Note / bKash TrxID (if you want)": "নোট / bKash TrxID (চাইলে)",
+  "Example: bKash TrxID 9HX7…": "উদাহরণ: bKash TrxID 9HX7…",
+  "I paid": "আমি দিয়েছি",
+  "I paid {name}": "আমি {name}-কে দিয়েছি",
+  "Payments": "পেমেন্ট",
+  "Waiting payments come first. A finished payment can be deleted only by a manager.":
+    "অপেক্ষায় থাকা পেমেন্ট আগে। শেষ হওয়া পেমেন্ট শুধু ম্যানেজার মুছতে পারবেন।",
+  "No payment yet": "এখনো পেমেন্ট নেই",
+  "When someone pays a due, it will show here.":
+    "কেউ বাকি টাকা দিলে এখানে দেখাবে।",
+  "Waiting for confirmation": "নিশ্চিত করার অপেক্ষায়",
+  "{count} for you": "আপনার জন্য {count}টি",
+  "Finished payments": "শেষ হওয়া পেমেন্ট",
+  "{from} paid {to}": "{from} {to}-কে দিয়েছেন",
+  "✓ Got the money": "✓ টাকা পেয়েছেন",
+  "Waiting for {name}": "{name}-এর অপেক্ষায়",
+  "Did not get the money": "টাকা পাননি",
+  "Delete this payment?": "এই পেমেন্ট মুছবেন?",
+  "This payment record will be removed.": "এই পেমেন্টের রেকর্ড মুছে যাবে।",
+  "Delete this finished payment?": "শেষ হওয়া এই পেমেন্ট মুছবেন?",
+  "If you delete this, the due will come back.":
+    "এটি মুছলে বাকি আবার ফিরে আসবে।",
+  "Show less": "কম দেখান",
+  "Show all payments ({count})": "সব পেমেন্ট দেখান ({count})",
+
+  // Monthly
+  "No monthly reset. Totals keep going. Tap a day to see that day's purchases.":
+    "মাসে হিসাব শূন্য হয় না। মোট চলতেই থাকে। সেই দিনের কেনাকাটা দেখতে দিনে ট্যাপ করুন।",
+  "Month before": "আগের মাস",
+  "Next month": "পরের মাস",
+  "This month": "এই মাস",
+  "Spent this month": "এই মাসে খরচ",
+  "Each person share": "প্রত্যেকের ভাগ",
+  "Total spent all time:": "সব সময়ের মোট খরচ:",
+  "{day} {month}, spent {amount}": "{day} {month}, খরচ {amount}",
+  "Nothing bought this day.": "এই দিনে কিছু কেনা হয়নি।",
+  "Paid by {name}": "{name} টাকা দিয়েছেন",
+  "This month, person by person": "এই মাস, প্রত্যেকে",
+  "How much each flatmate paid this month.":
+    "এই মাসে প্রতিটি ফ্ল্যাটমেট কত টাকা দিয়েছেন।",
+  "Paid this month": "এই মাসে দিয়েছেন",
+  "{name} paid {percent}% of this month": "{name} এই মাসের {percent}% দিয়েছেন",
+  "Top items this month": "এই মাসের প্রধান জিনিস",
+  "Where the money went most.": "টাকা সবচেয়ে বেশি কোথায় গেছে।",
+  "No purchase this month yet.": "এই মাসে এখনো কেনাকাটা নেই।",
+  "{count} time": "{count} বার",
+  "{count} times": "{count} বার",
+
+  // History
+  "Everything that changed, who did it, and when. History older than 2 months is removed automatically.":
+    "যা যা বদলেছে, কে করেছে, কখন করেছে। ২ মাসের পুরনো ইতিহাস নিজে থেকে মুছে যায়।",
+  "Nothing yet": "এখনো কিছু নেই",
+  "Every change will show here, openly for all flatmates.":
+    "প্রতিটি বদল এখানে দেখাবে, সব ফ্ল্যাটমেটের জন্য খোলাখুলি।",
+
+  // Members
+  "Managers manage the flat. The main manager can never be removed.":
+    "ম্যানেজাররা ফ্ল্যাট পরিচালনা করেন। প্রধান ম্যানেজারকে কখনো সরানো যাবে না।",
+  "One code works for one flatmate only. After they join, a new code comes automatically.":
+    "একটি কোড শুধু একজন ফ্ল্যাটমেটের জন্য কাজ করে। তিনি যোগ দিলে নতুন কোড নিজে থেকে আসবে।",
+  "Make a new invite code?": "নতুন ইনভাইট কোড তৈরি করবেন?",
+  "The old code will not work. Give the new code to new flatmates.":
+    "পুরনো কোড কাজ করবে না। নতুন ফ্ল্যাটমেটদের নতুন কোড দিন।",
+  "Make new code": "নতুন কোড তৈরি করুন",
+  "Write the flat name": "ফ্ল্যাটের নাম লিখুন",
+  "Save name": "নাম সংরক্ষণ",
+  "Tap the dots button to manage a flatmate.":
+    "ফ্ল্যাটমেট পরিচালনা করতে ডট বাটনে ট্যাপ করুন।",
+  "Normal members manage only their own entries.":
+    "সাধারণ সদস্যরা শুধু নিজের এন্ট্রি পরিচালনা করেন।",
+  "No account yet": "এখনো অ্যাকাউন্ট নেই",
+  ", spent {amount}": ", খরচ {amount}",
+  "Has due": "বাকি আছে",
+  "Will get back": "ফেরত পাবেন",
+  "All clear": "সব পরিষ্কার",
+  "Manage {name}": "{name}-কে পরিচালনা করুন",
+  "Close menu": "মেনু বন্ধ করুন",
+  "Make {name} a manager?": "{name}-কে ম্যানেজার করবেন?",
+  "{name} will become a manager. He can do everything a manager can do: manage members, see the invite code, fix any entry, and make or remove other managers.":
+    "{name} ম্যানেজার হবেন। ম্যানেজার যা করতে পারেন তিনি সব পারবেন: সদস্য পরিচালনা, ইনভাইট কোড দেখা, যেকোনো এন্ট্রি ঠিক করা, অন্য ম্যানেজার করা বা সরানো।",
+  "Make manager": "ম্যানেজার করুন",
+  "Write your password to make {name} a manager":
+    "{name}-কে ম্যানেজার করতে আপনার পাসওয়ার্ড লিখুন",
+  "Remove {name}'s manager role?": "{name}-এর ম্যানেজার ভূমিকা সরাবেন?",
+  "{name} will become a normal member. He can still use the app and manage his own entries.":
+    "{name} সাধারণ সদস্য হবেন। তিনি অ্যাপ ব্যবহার ও নিজের এন্ট্রি পরিচালনা করতে পারবেন।",
+  "Remove manager": "ম্যানেজার সরান",
+  "Reset {name}'s password?": "{name}-এর পাসওয়ার্ড রিসেট করবেন?",
+  "{name} will get a one-time code from you. He logs in with his email and the code, then sets a new password. The code works one time only, for 24 hours.":
+    "{name} আপনার কাছ থেকে একবারের কোড পাবেন। তিনি ইমেইল ও কোড দিয়ে লগ ইন করে নতুন পাসওয়ার্ড দেবেন। কোডটি একবারই কাজ করবে, ২৪ ঘণ্টার জন্য।",
+  "Make one-time code": "একবারের কোড তৈরি করুন",
+  "Reset password": "পাসওয়ার্ড রিসেট",
+  "Remove {name}?": "{name}-কে সরাবেন?",
+  "All of {name}'s information and calculations will be deleted. His purchases and payments will be removed and everyone's due will be calculated again. This cannot be undone.":
+    "{name}-এর সব তথ্য ও হিসাব মুছে যাবে। তার কেনাকাটা ও পেমেন্ট সরানো হবে এবং সবার বাকি আবার হিসাব হবে। এটি ফেরানো যাবে না।",
+  "Remove": "সরান",
+  "Remove flatmate": "ফ্ল্যাটমেট সরান",
+  "Backup": "ব্যাকআপ",
+  "All flat records in one file. Keep it safe, restore it here later.":
+    "ফ্ল্যাটের সব রেকর্ড একটি ফাইলে। নিরাপদে রাখুন, পরে এখানে ফিরিয়ে আনুন।",
+  "Downloading…": "ডাউনলোড হচ্ছে…",
+  "Download backup": "ব্যাকআপ ডাউনলোড",
+  "Excel file": "Excel ফাইল",
+  "Restore": "ফিরিয়ে আনুন",
+  "Invite code copied.": "ইনভাইট কোড কপি হয়েছে।",
+  "Backup could not be downloaded. Please try again.":
+    "ব্যাকআপ ডাউনলোড হয়নি। আবার চেষ্টা করুন।",
+  "Excel file downloaded.": "Excel ফাইল ডাউনলোড হয়েছে।",
+  "Backup downloaded. Keep it safe.": "ব্যাকআপ ডাউনলোড হয়েছে। নিরাপদে রাখুন।",
+  "This backup file is too big. Please choose a correct Flat Manager backup file.":
+    "এই ব্যাকআপ ফাইলটি অনেক বড়। সঠিক Flat Manager ব্যাকআপ ফাইল বেছে নিন।",
+  "This file could not be read. Please choose the backup file again.":
+    "এই ফাইলটি পড়া যায়নি। ব্যাকআপ ফাইলটি আবার বেছে নিন।",
+  "Restore this backup?": "এই ব্যাকআপ ফিরিয়ে আনবেন?",
+  "Backup of {flat}, downloaded on {date}. It has {purchases} purchases and {payments} payments. This will replace the purchases, payments and history in this flat. Members and accounts will stay.":
+    "{flat}-এর ব্যাকআপ, {date}-এ ডাউনলোড করা। এতে {purchases}টি কেনাকাটা ও {payments}টি পেমেন্ট আছে। এটি এই ফ্ল্যাটের কেনাকাটা, পেমেন্ট ও ইতিহাস বদলে দেবে। সদস্য ও অ্যাকাউন্ট থাকবে।",
+  "Restore backup": "ব্যাকআপ ফিরিয়ে আনুন",
+  "Write your password to restore the backup":
+    "ব্যাকআপ ফিরিয়ে আনতে আপনার পাসওয়ার্ড লিখুন",
+  "Your account": "আপনার অ্যাকাউন্ট",
+  "Change password": "পাসওয়ার্ড বদলান",
+  "Current password": "বর্তমান পাসওয়ার্ড",
+  "Write your current password": "আপনার বর্তমান পাসওয়ার্ড লিখুন",
+};
+
+/* Server messages (easy English from lib/core.ts) shown as toasts.
+   Exact matches first, then patterns with names. Unknown messages
+   stay as they are — never hidden. */
+const SERVER_EXACT: Record<string, string> = {
+  "Code is correct. Choose your name.": "কোড সঠিক। আপনার নাম বেছে নিন।",
+  "Backup file is correct.": "ব্যাকআপ ফাইল সঠিক।",
+  "Backup restored. Purchases, payments and history are back.":
+    "ব্যাকআপ ফিরে এসেছে। কেনাকাটা, পেমেন্ট ও ইতিহাস ফিরে এসেছে।",
+  "Flat name saved.": "ফ্ল্যাটের নাম সংরক্ষিত।",
+  "New invite code made.": "নতুন ইনভাইট কোড তৈরি হয়েছে।",
+  "New password saved. Welcome back.": "নতুন পাসওয়ার্ড সংরক্ষিত। আবার স্বাগতম।",
+  "Password changed.": "পাসওয়ার্ড বদলেছে।",
+  "Payment deleted.": "পেমেন্ট মুছে গেছে।",
+  "Purchase deleted.": "কেনাকাটা মুছে গেছে।",
+  "Purchase saved.": "কেনাকাটা সংরক্ষিত।",
+  "You are logged out.": "আপনি লগ আউট হয়েছেন।",
+  "Thank you. This payment is finished.": "ধন্যবাদ। এই পেমেন্ট শেষ হয়েছে।",
+  "Okay. The due is still there.": "ঠিক আছে। বাকি এখনো আছে।",
+  "This code is not working. Ask manager for the new flat invite code.":
+    "এই কোড কাজ করছে না। নতুন ফ্ল্যাট ইনভাইট কোডের জন্য ম্যানেজারকে জিজ্ঞেস করুন।",
+  "A finished payment cannot be deleted by flatmates. Only a manager can delete it if needed.":
+    "শেষ হওয়া পেমেন্ট ফ্ল্যাটমেটরা মুছতে পারবে না। দরকার হলে শুধু ম্যানেজার মুছতে পারবেন।",
+  "Admin secret code is not correct.": "অ্যাডমিন গোপন কোড সঠিক নয়।",
+  "Choose at least one person for the split.": "ভাগের জন্য অন্তত একজনকে বেছে নিন।",
+  "Email or password is not correct.": "ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।",
+  "For your own password, use Change password in Your account.":
+    "নিজের পাসওয়ার্ডের জন্য আপনার অ্যাকাউন্টে পাসওয়ার্ড বদলান ব্যবহার করুন।",
+  "Main manager is not ready yet. Please set the main manager email (ADMIN_EMAIL) on Vercel.":
+    "প্রধান ম্যানেজার এখনো তৈরি নয়। Vercel-এ প্রধান ম্যানেজারের ইমেইল (ADMIN_EMAIL) দিন।",
+  "New password must be at least 6 letters or numbers.":
+    "নতুন পাসওয়ার্ড অন্তত ৬টি অক্ষর বা সংখ্যা হতে হবে।",
+  "One chosen person was not found. Please choose again.":
+    "বেছে নেওয়া একজনকে পাওয়া যায়নি। আবার বেছে নিন।",
+  "Only a manager can do this.": "শুধু ম্যানেজার এটি করতে পারবেন।",
+  "Only a manager can download the backup.": "শুধু ম্যানেজার ব্যাকআপ ডাউনলোড করতে পারবেন।",
+  "Only a manager can give a password reset code.":
+    "শুধু ম্যানেজার পাসওয়ার্ড রিসেট কোড দিতে পারবেন।",
+  "Only a manager can make another flatmate a manager.":
+    "শুধু ম্যানেজার অন্য ফ্ল্যাটমেটকে ম্যানেজার করতে পারবেন।",
+  "Only a manager can remove a flatmate.": "শুধু ম্যানেজার ফ্ল্যাটমেট সরাতে পারবেন।",
+  "Only a manager can restore a backup.": "শুধু ম্যানেজার ব্যাকআপ ফিরিয়ে আনতে পারবেন।",
+  "Only the main manager can change the flat name.":
+    "শুধু প্রধান ম্যানেজার ফ্ল্যাটের নাম বদলাতে পারবেন।",
+  "Only the person who got the money can confirm it.":
+    "যিনি টাকা পেয়েছেন শুধু তিনিই নিশ্চিত করতে পারবেন।",
+  "Password must be at least 6 letters or numbers.":
+    "পাসওয়ার্ড অন্তত ৬টি অক্ষর বা সংখ্যা হতে হবে।",
+  "Please choose who paid.": "কে টাকা দিয়েছে বেছে নিন।",
+  "Please choose who this purchase is split between.":
+    "এই কেনাকাটা কাদের মধ্যে ভাগ হবে বেছে নিন।",
+  "Please log in first.": "প্রথমে লগ ইন করুন।",
+  "Please set a new password first.": "প্রথমে নতুন পাসওয়ার্ড দিন।",
+  "Please write a correct email.": "সঠিক ইমেইল লিখুন।",
+  "Please write a correct price.": "সঠিক দাম লিখুন।",
+  "Please write the flat name.": "ফ্ল্যাটের নাম লিখুন।",
+  "Please write what you bought.": "কী কিনেছেন লিখুন।",
+  "Please write your flat name.": "আপনার ফ্ল্যাটের নাম লিখুন।",
+  "Please write your name.": "আপনার নাম লিখুন।",
+  "The two new passwords are not the same. Please write again.":
+    "দুটি নতুন পাসওয়ার্ড এক নয়। আবার লিখুন।",
+  "The two passwords are not the same. Please write again.":
+    "দুটি পাসওয়ার্ড এক নয়। আবার লিখুন।",
+  "This action was not found.": "এই কাজটি পাওয়া যায়নি।",
+  "This backup file is too big. Please choose a correct Flat Manager backup file.":
+    "এই ব্যাকআপ ফাইলটি অনেক বড়। সঠিক Flat Manager ব্যাকআপ ফাইল বেছে নিন।",
+  "This code is finished. Ask your flat manager for a new code.":
+    "এই কোড শেষ হয়ে গেছে। নতুন কোডের জন্য ফ্ল্যাট ম্যানেজারকে জিজ্ঞেস করুন।",
+  "This email already has an account, but the password is not correct. Please write your account password.":
+    "এই ইমেইলে আগে থেকে অ্যাকাউন্ট আছে, কিন্তু পাসওয়ার্ড সঠিক নয়। আপনার অ্যাকাউন্টের পাসওয়ার্ড লিখুন।",
+  "This flatmate was not found.": "এই ফ্ল্যাটমেটকে পাওয়া যায়নি।",
+  "This name is already in the flat. Choose your name from the list.":
+    "এই নাম ফ্ল্যাটে আগে থেকেই আছে। তালিকা থেকে আপনার নাম বেছে নিন।",
+  "This name is for the main manager of that flat.":
+    "এই নাম ওই ফ্ল্যাটের প্রধান ম্যানেজারের জন্য।",
+  "This name is for the main manager. Use the main manager email.":
+    "এই নাম প্রধান ম্যানেজারের জন্য। প্রধান ম্যানেজারের ইমেইল ব্যবহার করুন।",
+  "This name was not found.": "এই নাম পাওয়া যায়নি।",
+  "This payment is already finished. It cannot be changed.":
+    "এই পেমেন্ট ইতিমধ্যে শেষ। এটি বদলানো যাবে না।",
+  "This payment was not found.": "এই পেমেন্ট পাওয়া যায়নি।",
+  "This person already has an account. Please log in.":
+    "এই ব্যক্তির আগে থেকে অ্যাকাউন্ট আছে। লগ ইন করুন।",
+  "This purchase was not found.": "এই কেনাকাটা পাওয়া যায়নি।",
+  "Use Change password in Your account.":
+    "আপনার অ্যাকাউন্টে পাসওয়ার্ড বদলান ব্যবহার করুন।",
+  "Wrong password. Write your own login password to make a manager.":
+    "ভুল পাসওয়ার্ড। ম্যানেজার করতে আপনার নিজের লগইন পাসওয়ার্ড লিখুন।",
+  "Wrong password. Write your own login password to restore the backup.":
+    "ভুল পাসওয়ার্ড। ব্যাকআপ ফিরিয়ে আনতে আপনার নিজের লগইন পাসওয়ার্ড লিখুন।",
+  "You are already in this flat. Use Switch flat to open it.":
+    "আপনি ইতিমধ্যে এই ফ্ল্যাটে আছেন। খুলতে ফ্ল্যাট বদলান ব্যবহার করুন।",
+  "You are not in that flat.": "আপনি ওই ফ্ল্যাটে নেই।",
+  "You can change only your own entry.": "আপনি শুধু নিজের এন্ট্রি বদলাতে পারবেন।",
+  "You can delete only your own entry.": "আপনি শুধু নিজের এন্ট্রি মুছতে পারবেন।",
+  "You cannot confirm your own payment.": "আপনি নিজের পেমেন্ট নিশ্চিত করতে পারবেন না।",
+  "You cannot pay yourself.": "আপনি নিজেকে টাকা দিতে পারবেন না।",
+  "You cannot remove your own manager role. Ask another manager.":
+    "আপনি নিজের ম্যানেজার ভূমিকা সরাতে পারবেন না। অন্য ম্যানেজারকে জিজ্ঞেস করুন।",
+  "You cannot remove yourself.": "আপনি নিজেকে সরাতে পারবেন না।",
+  "Your current password is not correct.": "আপনার বর্তমান পাসওয়ার্ড সঠিক নয়।",
+};
+
+const SERVER_PATTERNS: [RegExp, string][] = [
+  [/^(.+) added\.$/, "$1 যোগ হয়েছে।"],
+  [/^(.+) is a normal member now\.$/, "$1 এখন সাধারণ সদস্য।"],
+  [/^(.+) is now a manager\.$/, "$1 এখন ম্যানেজার।"],
+  [/^(.+) removed from this flat\. All his information in this flat is deleted\.$/,
+    "$1-কে এই ফ্ল্যাট থেকে সরানো হয়েছে। এই ফ্ল্যাটে তার সব তথ্য মুছে গেছে।"],
+  [/^One-time code made for (.+)\.$/, "$1-এর একবারের কোড তৈরি হয়েছে।"],
+  [/^Waiting for (.+) to confirm he got the money\.$/,
+    "$1 টাকা পেয়েছেন নিশ্চিত করার অপেক্ষায়।"],
+  [/^Welcome back, (.+)\.$/, "আবার স্বাগতম, $1।"],
+  [/^Welcome, (.+)\. Your flat is restored\.$/, "স্বাগতম, $1। আপনার ফ্ল্যাট ফিরে এসেছে।"],
+  [/^Welcome, (.+)\. Please set a new password\.$/,
+    "স্বাগতম, $1। নতুন পাসওয়ার্ড দিন।"],
+  [/^Welcome, (.+)\. You are now in (.+)\.$/, "স্বাগতম, $1। আপনি এখন $2-এ আছেন।"],
+  [/^Welcome, (.+)\. Your flat is ready\.$/, "স্বাগতম, $1। আপনার ফ্ল্যাট তৈরি।"],
+  [/^You are now in (.+)\.$/, "আপনি এখন $1-এ আছেন।"],
+  [/^(.+) has no due to (.+)\.$/, "$2-এর কাছে $1-এর বাকি নেই।"],
+  [/^(.+) has no account yet\.$/, "$1-এর এখনো অ্যাকাউন্ট নেই।"],
+  [/^(.+) is already a manager\.$/, "$1 ইতিমধ্যে ম্যানেজার।"],
+  [/^(.+) is not a manager\.$/, "$1 ম্যানেজার নয়।"],
+  [/^(.+) is the main manager\. He cannot be removed\.$/,
+    "$1 প্রধান ম্যানেজার। তাকে সরানো যাবে না।"],
+  [/^(.+) is the main manager\. His main manager role cannot be removed\.$/,
+    "$1 প্রধান ম্যানেজার। তার প্রধান ম্যানেজার ভূমিকা সরানো যাবে না।"],
+  [/^(.+) is the main manager\. His password cannot be reset by a manager\.$/,
+    "$1 প্রধান ম্যানেজার। ম্যানেজার তার পাসওয়ার্ড রিসেট করতে পারবেন না।"],
+  [/^You can pay now (.+) only\.(.*)$/, "এখন শুধু $1 দিতে পারবেন।"],
+  [/^This backup file is not correct\..*$/,
+    "এই ব্যাকআপ ফাইল সঠিক নয়। সঠিক Flat Manager ব্যাকআপ ফাইল বেছে নিন।"],
+];
+
+export function translateServerMessage(message: string, lang: Lang): string {
+  if (lang !== "bn" || !message) return message;
+  if (SERVER_EXACT[message]) return SERVER_EXACT[message];
+  for (const [re, bn] of SERVER_PATTERNS) {
+    if (re.test(message)) return message.replace(re, bn);
+  }
+  return message;
+}
+
+export function translate(lang: Lang, en: string, vars?: Record<string, string | number>): string {
+  let out = lang === "bn" ? (BN[en] ?? en) : en;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) out = out.split(`{${k}}`).join(String(v));
+  }
+  return out;
+}

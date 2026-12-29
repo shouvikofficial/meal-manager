@@ -1,15 +1,21 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { smartItemSuggestions } from "../lib/suggestions";
+import { translate, translateServerMessage, type Lang } from "../lib/i18n";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type View = any;
 const money = (c: number) =>
   "৳" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
+/* Current language (en default, bn = Bangla). Page owns the state and
+   keeps this in step; every component reads strings through t(). */
+let LANG: Lang = "en";
+const t = (en: string, vars?: Record<string, string | number>) => translate(LANG, en, vars);
+const dateLocale = () => (LANG === "bn" ? "bn-BD" : "en-GB");
 const fmtDate = (iso: string) =>
-  new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" });
 const fmtTime = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  new Date(iso).toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const todayStr = () => new Date().toLocaleDateString("en-CA");
 
 const NAV = [
@@ -22,7 +28,7 @@ const NAV = [
   { id: "members", label: "Members", icon: "users" },
 ] as const;
 // Phone bottom bar: five clean tabs only, Add raised in the centre.
-// Monthly, History and Members live in the "More" bottom sheet.
+// Monthly, History and Members live on the "More" page.
 const PHONE_TABS = [
   { id: "home", label: "Home", icon: "home" },
   { id: "purchases", label: "Purchases", icon: "receipt" },
@@ -102,15 +108,41 @@ function Empty({ icon, title, text }: { icon: string; title: string; text: strin
   );
 }
 
+function LangToggle({ lang, setLang, className }: any) {
+  return (
+    <div className={"lang-toggle" + (className ? " " + className : "")}
+      role="group" aria-label={t("Language")}>
+      <button type="button" aria-pressed={lang === "en"}
+        className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
+      <button type="button" aria-pressed={lang === "bn"}
+        className={lang === "bn" ? "on" : ""} onClick={() => setLang("bn")}>বাংলা</button>
+    </div>
+  );
+}
+
 export default function Page() {
   const [view, setView] = useState<View>(null);
   const [section, setSection] = useState("home");
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lang, setLangState] = useState<Lang>("en");
+  LANG = lang;
+  const setLang = useCallback((v: Lang) => {
+    LANG = v;
+    try { localStorage.setItem("flat-manager-lang", v); } catch { /* private mode */ }
+    document.documentElement.lang = v === "bn" ? "bn" : "en";
+    setLangState(v);
+  }, []);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("flat-manager-lang");
+      if (saved === "bn" || saved === "en") setLang(saved);
+    } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [payPrefill, setPayPrefill] = useState<any>(null);
   const [splashDone, setSplashDone] = useState(false);
   const [confirmBox, setConfirmBox] = useState<any>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [flatDialog, setFlatDialog] = useState<null | "switch" | "join" | "create">(null);
   const [resetCodeFor, setResetCodeFor] = useState<any>(null);
   const confirmResolve = useRef<((v: boolean) => void) | null>(null);
@@ -136,12 +168,6 @@ export default function Page() {
   }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    if (!moreOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMoreOpen(false); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [moreOpen]);
-  useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const t = setTimeout(() => setSplashDone(true), reduce ? 0 : 600);
     return () => clearTimeout(t);
@@ -155,46 +181,46 @@ export default function Page() {
         body: JSON.stringify({ action, args }),
       });
       const data = await r.json();
-      if (!data.ok) { show(data.message, true); return false; }
+      if (!data.ok) { show(translateServerMessage(data.message, LANG), true); return false; }
       // After login / account creation always land on Home, whatever
       // section was open before logout.
       if (["login", "createAccount", "createFlat", "restoreAsNewFlat", "logout", "switchFlat", "joinAnotherFlat"].includes(action)) setSection("home");
       setView(data.view);
-      show(data.message);
+      show(translateServerMessage(data.message, LANG));
       return data;
     } catch {
-      show("No internet connection. Please try again.", true);
+      show(t("No internet connection. Please try again."), true);
       return false;
     } finally { setBusy(false); }
   }, []);
 
   const confirmLogout = useCallback(async () => {
     if (await askConfirm({
-      title: "Log out?",
-      message: "You will need your email and password to log in again.",
-      actionLabel: "Log out", danger: true, icon: "logout",
+      title: t("Log out?"),
+      message: t("You will need your email and password to log in again."),
+      actionLabel: t("Log out"), danger: true, icon: "logout",
     })) act("logout");
   }, [askConfirm, act]);
 
   if (!view || !splashDone) return (
-    <div className="splash" role="status" aria-label="Loading Flat Manager">
+    <div className="splash" role="status" aria-label={t("Loading Flat Manager")}>
       <div className="splash-inner">
         <div className="splash-mark"><BrandMark size={84} /></div>
         <div className="splash-name">Flat Manager</div>
-        <p className="splash-tag">Flat money, clear and fair for everyone</p>
+        <p className="splash-tag">{t("Flat money, clear and fair for everyone")}</p>
         <div className="splash-bar"><span /></div>
       </div>
     </div>
   );
   if (!view.me) return (
     <>
-      <Auth view={view} act={act} busy={busy} />
+      <Auth view={view} act={act} busy={busy} lang={lang} setLang={setLang} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
     </>
   );
   if (view.me.mustChangePassword) return (
     <>
-      <SetNewPassword view={view} act={act} busy={busy} confirmLogout={confirmLogout} />
+      <SetNewPassword view={view} act={act} busy={busy} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
     </>
@@ -208,7 +234,7 @@ export default function Page() {
   const myDue = (view.dues ?? []).some(
     (d: any) => d.fromId === view.me.id && d.payableCents > 0);
   const navIndex = NAV.findIndex((n) => n.id === section);
-  const moreActive = MORE_TABS.some((n) => n.id === section);
+  const moreActive = section === "more" || MORE_TABS.some((n) => n.id === section);
   const phoneIndex = moreActive ? 4
     : PHONE_TABS.findIndex((n) => n.id === section);
 
@@ -220,59 +246,56 @@ export default function Page() {
           <div className="brand-text">
             <div className="brand-name">Flat Manager</div>
             <button type="button" className="brand-sub flat-switch-btn" disabled={busy}
-              aria-haspopup="dialog" title="Switch flat"
+              aria-haspopup="dialog" title={t("Switch flat")}
               onClick={() => setFlatDialog("switch")}>
-              <span>{view.flatName ?? "Flat money, made easy"}</span>
+              <span>{view.flatName ?? t("Flat money, made easy")}</span>
               <Icon name="chevD" size={14} />
             </button>
           </div>
         </div>
-        <nav className="nav-list" aria-label="Main"
+        <nav className="nav-list" aria-label={t("Main")}
           style={{ "--nav-i": navIndex } as React.CSSProperties}>
           <span className="nav-indicator" aria-hidden="true" />
           {NAV.map((n) => (
-            <button key={n.id} title={n.label} aria-label={n.label}
+            <button key={n.id} title={t(n.label)} aria-label={t(n.label)}
               aria-current={section === n.id ? "page" : undefined}
               className={`nav-btn nav-${n.id}` + (section === n.id ? " on" : "")}
               onClick={() => setSection(n.id)}>
               <span className="nav-ico"><Icon name={n.icon} /></span>
-              <span className="nav-label">{n.label}</span>
+              <span className="nav-label">{t(n.label)}</span>
               {n.id === "due" && waitingForMe > 0 && (
-                <span className="nav-badge" aria-label={`${waitingForMe} payment${waitingForMe > 1 ? "s" : ""} waiting for you`}>
+                <span className="nav-badge" aria-label={t(waitingForMe > 1 ? "{count} payments waiting for you" : "{count} payment waiting for you", { count: waitingForMe })}>
                   {waitingForMe > 9 ? "9+" : waitingForMe}
                 </span>
               )}
               {n.id === "due" && waitingForMe === 0 && myDue && (
-                <span className="nav-badge dot" aria-label="You have due money" />
+                <span className="nav-badge dot" aria-label={t("You have due money")} />
               )}
             </button>
           ))}
         </nav>
 
         {/* Phone only: five clean tabs. Tablet/desktop use the list above. */}
-        <nav className="phone-nav" aria-label="Main"
+        <nav className="phone-nav" aria-label={t("Main")}
           style={{ "--nav-pi": phoneIndex } as React.CSSProperties}>
           <span className="phone-nav-indicator" aria-hidden="true" />
           {PHONE_TABS.map((n) => {
             const isMore = n.id === "more";
-            const on = isMore ? moreActive || moreOpen : section === n.id;
+            const on = isMore ? moreActive : section === n.id;
             return (
-              <button key={n.id} aria-label={isMore ? "More sections" : n.label}
-                aria-current={!isMore && section === n.id ? "page" : undefined}
-                aria-haspopup={isMore ? "dialog" : undefined}
-                aria-expanded={isMore ? moreOpen : undefined}
+              <button key={n.id} aria-label={t(n.label)}
+                aria-current={on ? "page" : undefined}
                 className={`phone-tab phone-tab-${n.id}` + (on ? " on" : "")}
-                onClick={() => isMore ? setMoreOpen((v) => !v)
-                  : (setSection(n.id), setMoreOpen(false))}>
+                onClick={() => setSection(n.id)}>
                 <span className="phone-tab-ico"><Icon name={n.icon} size={22} /></span>
-                <span className="phone-tab-label">{n.label}</span>
+                <span className="phone-tab-label">{t(n.label)}</span>
                 {n.id === "due" && waitingForMe > 0 && (
-                  <span className="nav-badge phone-badge" aria-label={`${waitingForMe} payment${waitingForMe > 1 ? "s" : ""} waiting for you`}>
+                  <span className="nav-badge phone-badge" aria-label={t(waitingForMe > 1 ? "{count} payments waiting for you" : "{count} payment waiting for you", { count: waitingForMe })}>
                     {waitingForMe > 9 ? "9+" : waitingForMe}
                   </span>
                 )}
                 {n.id === "due" && waitingForMe === 0 && myDue && (
-                  <span className="nav-badge dot phone-badge" aria-label="You have due money" />
+                  <span className="nav-badge dot phone-badge" aria-label={t("You have due money")} />
                 )}
               </button>
             );
@@ -280,15 +303,16 @@ export default function Page() {
         </nav>
         <div className="spacer" />
         <div className="side-foot">
+          <LangToggle lang={lang} setLang={setLang} className="side" />
           <div className="who-card">
             <Avatar name={view.me.name} />
             <div className="who-text">
               <div className="who-name">{view.me.name}</div>
-              <div className="who-role">{view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member"}</div>
+              <div className="who-role">{t(view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member")}</div>
             </div>
           </div>
           <button className="nav-btn logout-nav" onClick={confirmLogout}>
-            <span className="nav-ico"><Icon name="logout" /></span><span className="nav-label">Log out</span>
+            <span className="nav-ico"><Icon name="logout" /></span><span className="nav-label">{t("Log out")}</span>
           </button>
         </div>
       </aside>
@@ -298,11 +322,11 @@ export default function Page() {
             aria-haspopup="dialog" onClick={() => setFlatDialog("switch")}>
             <span className="phone-flat-ico"><Icon name="building" size={19} /></span>
             <span className="phone-flat-text">
-              <b>{view.flatName ?? "Your flat"}</b>
-              <span>{view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member"}
-                {(view.myFlats?.length ?? 1) > 1 ? ` · ${view.myFlats.length} flats` : ""}</span>
+              <b>{view.flatName ?? t("Your flat")}</b>
+              <span>{t(view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member")}
+                {(view.myFlats?.length ?? 1) > 1 ? ` · ${t("{count} flats", { count: view.myFlats.length })}` : ""}</span>
             </span>
-            <span className="phone-flat-switch">Switch<Icon name="chevD" size={15} /></span>
+            <span className="phone-flat-switch">{t("Switch")}<Icon name="chevD" size={15} /></span>
           </button>
         )}
       <div className="fade-in" key={section}>
@@ -313,79 +337,9 @@ export default function Page() {
         {section === "monthly" && <Monthly view={view} name={name} />}
         {section === "history" && <History view={view} />}
         {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} confirmLogout={confirmLogout} />}
+        {section === "more" && <MorePage view={view} act={act} busy={busy} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />}
       </div></main>
 
-      {moreOpen && (
-        <div className="more-backdrop" onClick={() => setMoreOpen(false)}>
-          <div className="more-sheet" role="dialog" aria-modal="true" aria-label="More sections"
-            onClick={(e) => e.stopPropagation()}>
-            <div className="more-grab" aria-hidden="true" />
-            <div className="more-profile">
-              <Avatar name={view.me.name} />
-              <div className="more-profile-text">
-                <b>{view.me.name}</b>
-                <span>{view.flatName} · {view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member"}</span>
-              </div>
-              <button type="button" className="more-close" aria-label="Close"
-                onClick={() => setMoreOpen(false)}><Icon name="x" size={18} /></button>
-            </div>
-
-            <div className="more-group-label">Sections</div>
-            <div className="more-grid">
-              {MORE_TABS.map((n) => (
-                <button key={n.id} type="button"
-                  aria-current={section === n.id ? "page" : undefined}
-                  className={"more-tile" + (section === n.id ? " on" : "")}
-                  onClick={() => { setSection(n.id); setMoreOpen(false); }}>
-                  <span className={`more-tile-ico tone-${n.id}`}><Icon name={n.icon} size={22} /></span>
-                  <b>{n.label}</b>
-                  {section === n.id && <span className="more-tile-check"><Icon name="check" size={13} /></span>}
-                </button>
-              ))}
-            </div>
-
-            <div className="more-group-label">Your flats</div>
-            <div className="more-group">
-              {(view.myFlats ?? []).map((f: any) => (
-                <button key={f.id} type="button" disabled={busy}
-                  aria-current={f.current ? "true" : undefined}
-                  className={"more-row" + (f.current ? " on" : "")}
-                  onClick={async () => {
-                    setMoreOpen(false);
-                    if (!f.current) await act("switchFlat", { flatId: f.id });
-                  }}>
-                  <span className="more-row-ico tone-flat"><Icon name="building" size={20} /></span>
-                  <span className="more-item-text"><b>{f.name}</b><span>{f.role}</span></span>
-                  {f.current
-                    ? <span className="more-item-check"><Icon name="check" size={16} /></span>
-                    : <span className="more-item-chev"><Icon name="chevR" size={17} /></span>}
-                </button>
-              ))}
-              <button type="button" className="more-row" disabled={busy}
-                onClick={() => { setMoreOpen(false); setFlatDialog("join"); }}>
-                <span className="more-row-ico tone-join"><Icon name="users" size={20} /></span>
-                <span className="more-item-text"><b>Join another flat</b><span>With a flat invite code</span></span>
-                <span className="more-item-chev"><Icon name="chevR" size={17} /></span>
-              </button>
-              <button type="button" className="more-row" disabled={busy}
-                onClick={() => { setMoreOpen(false); setFlatDialog("create"); }}>
-                <span className="more-row-ico tone-create"><Icon name="plus" size={20} /></span>
-                <span className="more-item-text"><b>Create a new flat</b><span>You will be the main manager</span></span>
-                <span className="more-item-chev"><Icon name="chevR" size={17} /></span>
-              </button>
-            </div>
-
-            <div className="more-group-label">Account</div>
-            <div className="more-group">
-              <button type="button" className="more-row more-logout"
-                onClick={() => { setMoreOpen(false); confirmLogout(); }}>
-                <span className="more-row-ico"><Icon name="logout" size={20} /></span>
-                <span className="more-item-text"><b>Log out</b><span>{view.me.email ?? "Leave this account on this phone"}</span></span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {flatDialog && (
         <FlatDialog key={flatDialog} view={view} act={act} busy={busy}
           mode={flatDialog} setMode={setFlatDialog} close={() => setFlatDialog(null)} />
@@ -395,18 +349,18 @@ export default function Page() {
       {resetCodeFor && (
         <div className="modal-backdrop" onClick={() => setResetCodeFor(null)}>
           <div className="modal-card" role="alertdialog" aria-modal="true"
-            aria-label={`One-time code for ${resetCodeFor.name}`}
+            aria-label={t("One-time code for {name}", { name: resetCodeFor.name })}
             onClick={(e) => e.stopPropagation()}>
             <div className="modal-ico"><Icon name="shield" size={26} /></div>
-            <h2 className="modal-title">One-time code for {resetCodeFor.name}</h2>
-            <p className="modal-msg">Give this code to {resetCodeFor.name}. It works one time only, for 24 hours. He logs in with his email and this code instead of his password.</p>
+            <h2 className="modal-title">{t("One-time code for {name}", { name: resetCodeFor.name })}</h2>
+            <p className="modal-msg">{t("Give this code to {name}. It works one time only, for 24 hours. He logs in with his email and this code instead of his password.", { name: resetCodeFor.name })}</p>
             <div className="reset-code">{resetCodeFor.code}</div>
             <div className="modal-actions">
               <button className="btn ghost" onClick={async () => {
-                try { await navigator.clipboard.writeText(resetCodeFor.code); show("Code copied."); }
-                catch { show("Long-press the code to copy it.", true); }
-              }}>Copy code</button>
-              <button className="btn" onClick={() => setResetCodeFor(null)}>Done</button>
+                try { await navigator.clipboard.writeText(resetCodeFor.code); show(t("Code copied.")); }
+                catch { show(t("Long-press the code to copy it."), true); }
+              }}>{t("Copy code")}</button>
+              <button className="btn" onClick={() => setResetCodeFor(null)}>{t("Done")}</button>
             </div>
           </div>
         </div>
@@ -416,7 +370,7 @@ export default function Page() {
 }
 
 /* After logging in with a one-time code: set a new password, then Home. */
-function SetNewPassword({ view, act, busy, confirmLogout }: any) {
+function SetNewPassword({ view, act, busy, confirmLogout, lang, setLang }: any) {
   const [password, setPassword] = useState(""); const [confirm, setConfirm] = useState("");
   return (
     <div className="auth-wrap"><div className="auth-split">
@@ -425,30 +379,31 @@ function SetNewPassword({ view, act, busy, confirmLogout }: any) {
           <BrandMark />
           <div>
             <div className="brand-name">Flat Manager</div>
-            <div className="brand-sub">{view.flatName ?? "Flat money, made easy"}</div>
+            <div className="brand-sub">{view.flatName ?? t("Flat money, made easy")}</div>
           </div>
         </div>
-        <h1>Flat money, <em>clear and fair</em> for everyone.</h1>
-        <p className="lede">Add what you bought. The price is split equally. See who will pay whom — no confusion, no notebook.</p>
-        <div className="auth-hero-foot">Private for your flat. Only flatmates with the invite code can join.</div>
+        <h1>{LANG === "bn" ? <>সবার জন্য ফ্ল্যাটের হিসাব <em>পরিষ্কার ও ন্যায্য</em>।</> : <>Flat money, <em>clear and fair</em> for everyone.</>}</h1>
+        <p className="lede">{t("Add what you bought. The price is split equally. See who will pay whom — no confusion, no notebook.")}</p>
+        <div className="auth-hero-foot">{t("Private for your flat. Only flatmates with the invite code can join.")}</div>
       </section>
       <section className="auth-panel">
-        <h2>Set a new password</h2>
-        <p className="sub">Hello, {view.me.name}. Your one-time code worked. Now make a new password only you know.</p>
+        <LangToggle lang={lang} setLang={setLang} className="auth" />
+        <h2>{t("Set a new password")}</h2>
+        <p className="sub">{t("Hello, {name}. Your one-time code worked. Now make a new password only you know.", { name: view.me.name })}</p>
         <div>
-          <label>New password</label>
+          <label>{t("New password")}</label>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-            placeholder="Make a password only you know" autoComplete="new-password" />
-          <label>Write the new password again</label>
+            placeholder={t("Make a password only you know")} autoComplete="new-password" />
+          <label>{t("Write the new password again")}</label>
           <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)}
-            placeholder="Same password again" autoComplete="new-password" />
+            placeholder={t("Same password again")} autoComplete="new-password" />
           <div style={{ height: 8 }} />
           <button className="btn" style={{ width: "100%" }} disabled={busy}
-            onClick={() => act("setNewPassword", { password, confirm })}>Save new password</button>
+            onClick={() => act("setNewPassword", { password, confirm })}>{t("Save new password")}</button>
           <button className="btn logout-btn" style={{ width: "100%", marginTop: 10 }} disabled={busy}
-            onClick={confirmLogout}><Icon name="logout" size={17} />Log out</button>
+            onClick={confirmLogout}><Icon name="logout" size={17} />{t("Log out")}</button>
         </div>
-        <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> Flat money, clear and fair for everyone</div>
+        <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")}</div>
       </section>
     </div></div>
   );
@@ -459,7 +414,7 @@ function Toast({ toast, onClose }: any) {
     <div className={"toast" + (toast.error ? " error" : "")} role={toast.error ? "alert" : "status"}>
       <span className="toast-ico"><Icon name={toast.error ? "alert" : "check"} size={19} /></span>
       <span className="toast-text">{toast.text}</span>
-      <button type="button" className="toast-close" aria-label="Close message" onClick={onClose}>
+      <button type="button" className="toast-close" aria-label={t("Close message")} onClick={onClose}>
         <Icon name="x" size={16} />
       </button>
     </div>
@@ -493,26 +448,26 @@ function ConfirmDialog({ box, onClose }: any) {
             <h2 className="modal-title">{box.title}</h2>
             {box.message && <p className="modal-msg">{box.message}</p>}
             <div className="modal-actions">
-              <button ref={cancelRef} className="btn ghost" onClick={() => onClose(false)}>Cancel</button>
+              <button ref={cancelRef} className="btn ghost" onClick={() => onClose(false)}>{t("Cancel")}</button>
               <button className={"btn" + (box.danger ? " danger" : "")}
                 onClick={() => box.passwordPrompt ? setStep(2) : onClose(true)}>
-                {box.actionLabel || "Yes"}
+                {box.actionLabel || t("Yes")}
               </button>
             </div>
           </>
         ) : (
           <>
             <h2 className="modal-title">{box.passwordPrompt}</h2>
-            <p className="modal-msg">For safety, write your own login password. Only then this will be done.</p>
-            <label className="modal-label">Your password</label>
+            <p className="modal-msg">{t("For safety, write your own login password. Only then this will be done.")}</p>
+            <label className="modal-label">{t("Your password")}</label>
             <input ref={passRef} type="password" value={password} autoComplete="current-password"
-              placeholder="Write your password"
+              placeholder={t("Write your password")}
               onChange={(e) => setPassword(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && password) onClose(password); }} />
             <div className="modal-actions">
-              <button className="btn ghost" onClick={() => onClose(false)}>Cancel</button>
+              <button className="btn ghost" onClick={() => onClose(false)}>{t("Cancel")}</button>
               <button className="btn" disabled={!password} onClick={() => onClose(password)}>
-                {box.actionLabel || "Yes"}
+                {box.actionLabel || t("Yes")}
               </button>
             </div>
           </>
@@ -536,9 +491,9 @@ function Avatar({ name, small }: { name: string; small?: boolean }) {
   );
 }
 function BalanceText({ cents }: { cents: number }) {
-  if (cents < 0) return <span style={{ color: "var(--danger)", fontWeight: 700 }}>Due {money(-cents)}</span>;
-  if (cents > 0) return <span style={{ color: "var(--brand-dark)", fontWeight: 700 }}>Will get back {money(cents)}</span>;
-  return <span className="muted">No due</span>;
+  if (cents < 0) return <span style={{ color: "var(--danger)", fontWeight: 700 }}>{t("Due {amount}", { amount: money(-cents) })}</span>;
+  if (cents > 0) return <span style={{ color: "var(--brand-dark)", fontWeight: 700 }}>{t("Will get back {amount}", { amount: money(cents) })}</span>;
+  return <span className="muted">{t("No due")}</span>;
 }
 
 /* Switch flat / join another flat / create a new flat — one account,
@@ -560,22 +515,22 @@ function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
   return (
     <div className="modal-backdrop" onClick={close}>
       <div className="modal-card flat-dialog" role="dialog" aria-modal="true"
-        aria-label={mode === "switch" ? "Switch flat" : mode === "join" ? "Join another flat" : "Create a new flat"}
+        aria-label={t(mode === "switch" ? "Switch flat" : mode === "join" ? "Join another flat" : "Create a new flat")}
         onClick={(e) => e.stopPropagation()}>
         <div className="flat-dialog-head">
           <div>
             <h2 className="modal-title">
-              {mode === "switch" ? "Switch flat"
-                : mode === "join" ? (options ? `Join ${joinFlatName}` : "Join another flat")
-                : "Create a new flat"}
+              {mode === "switch" ? t("Switch flat")
+                : mode === "join" ? (options ? t("Join {name}", { name: joinFlatName }) : t("Join another flat"))
+                : t("Create a new flat")}
             </h2>
             <p className="modal-msg">
-              {mode === "switch" ? "One account, all your flats. Tap a flat to open it."
-                : mode === "join" ? (options ? "Choose your name in this flat." : "Write the flat invite code. Ask manager for the code.")
-                : "You will be the main manager. Then invite flatmates with a code."}
+              {mode === "switch" ? t("One account, all your flats. Tap a flat to open it.")
+                : mode === "join" ? (options ? t("Choose your name in this flat.") : t("Write the flat invite code. Ask manager for the code."))
+                : t("You will be the main manager. Then invite flatmates with a code.")}
             </p>
           </div>
-          <button type="button" className="more-close" aria-label="Close" onClick={close}>
+          <button type="button" className="more-close" aria-label={t("Close")} onClick={close}>
             <Icon name="x" size={18} />
           </button>
         </div>
@@ -589,7 +544,7 @@ function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
                   className={"flat-row" + (f.current ? " on" : "")}
                   onClick={() => f.current ? close() : done("switchFlat", { flatId: f.id })}>
                   <span className="more-row-ico tone-flat"><Icon name="building" size={20} /></span>
-                  <span className="more-item-text"><b>{f.name}</b><span>{f.role}</span></span>
+                  <span className="more-item-text"><b>{f.name}</b><span>{t(f.role)}</span></span>
                   {f.current
                     ? <span className="more-item-check"><Icon name="check" size={16} /></span>
                     : <span className="more-item-chev"><Icon name="chevR" size={17} /></span>}
@@ -598,22 +553,22 @@ function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
             </div>
             <div className="flat-dialog-actions">
               <button type="button" className="btn ghost" disabled={busy}
-                onClick={() => setMode("join")}>Join another flat</button>
+                onClick={() => setMode("join")}>{t("Join another flat")}</button>
               <button type="button" className="btn ghost" disabled={busy}
-                onClick={() => setMode("create")}>Create a new flat</button>
+                onClick={() => setMode("create")}>{t("Create a new flat")}</button>
             </div>
           </>
         )}
 
         {mode === "join" && !options && (
           <>
-            <label className="modal-label">Flat invite code</label>
+            <label className="modal-label">{t("Flat invite code")}</label>
             <input value={code} onChange={(e) => setCode(e.target.value)}
-              placeholder="Write the code here" autoCapitalize="characters" autoFocus
+              placeholder={t("Write the code here")} autoCapitalize="characters" autoFocus
               onKeyDown={(e) => { if (e.key === "Enter" && code.trim()) checkCode(); }} />
             <div className="modal-actions">
-              <button className="btn ghost" disabled={busy} onClick={() => setMode("switch")}>Back</button>
-              <button className="btn" disabled={busy || !code.trim()} onClick={checkCode}>Continue</button>
+              <button className="btn ghost" disabled={busy} onClick={() => setMode("switch")}>{t("Back")}</button>
+              <button className="btn" disabled={busy || !code.trim()} onClick={checkCode}>{t("Continue")}</button>
             </div>
           </>
         )}
@@ -631,39 +586,39 @@ function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
               ))}
               <button type="button" className={"choice" + (picked === "new" ? " picked" : "")}
                 onClick={() => setPicked("new")}>
-                <div className="avatar plus">+</div><span>New flatmate</span><span className="spacer" />
+                <div className="avatar plus">+</div><span>{t("New flatmate")}</span><span className="spacer" />
                 <span className="check">{picked === "new" && <Icon name="check" size={14} />}</span>
               </button>
             </div>
             {picked === "new" && (<>
-              <label className="modal-label">Your name in this flat</label>
+              <label className="modal-label">{t("Your name in this flat")}</label>
               <input value={newName} onChange={(e) => setNewName(e.target.value)}
-                placeholder="Write your name" />
+                placeholder={t("Write your name")} />
             </>)}
             <div className="modal-actions">
               <button className="btn ghost" disabled={busy}
-                onClick={() => { setOptions(null); setPicked(""); }}>Back</button>
+                onClick={() => { setOptions(null); setPicked(""); }}>{t("Back")}</button>
               <button className="btn" disabled={busy || !picked || (picked === "new" && !newName.trim())}
                 onClick={() => done("joinAnotherFlat", {
                   code, memberId: picked === "new" ? "" : picked,
                   name: picked === "new" ? newName : "",
-                })}>Join this flat</button>
+                })}>{t("Join this flat")}</button>
             </div>
           </>
         )}
 
         {mode === "create" && (
           <>
-            <label className="modal-label">Flat name</label>
+            <label className="modal-label">{t("Flat name")}</label>
             <input value={flatName} onChange={(e) => setFlatName(e.target.value)}
-              placeholder="Example: Dhaka Flat, Sunrise Mess" autoFocus />
-            <label className="modal-label">Your name in this flat</label>
+              placeholder={t("Example: Dhaka Flat, Sunrise Mess")} autoFocus />
+            <label className="modal-label">{t("Your name in this flat")}</label>
             <input value={newName} onChange={(e) => setNewName(e.target.value)}
-              placeholder="Write your name" />
+              placeholder={t("Write your name")} />
             <div className="modal-actions">
-              <button className="btn ghost" disabled={busy} onClick={() => setMode("switch")}>Back</button>
+              <button className="btn ghost" disabled={busy} onClick={() => setMode("switch")}>{t("Back")}</button>
               <button className="btn" disabled={busy || !flatName.trim() || !newName.trim()}
-                onClick={() => done("createFlat", { flatName, name: newName })}>Create my flat</button>
+                onClick={() => done("createFlat", { flatName, name: newName })}>{t("Create my flat")}</button>
             </div>
           </>
         )}
@@ -672,7 +627,7 @@ function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
   );
 }
 
-function Auth({ view, act, busy }: any) {
+function Auth({ view, act, busy, lang, setLang }: any) {
   const [tab, setTab] = useState<"login" | "create">("login");
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
   const [mode, setMode] = useState<"choice" | "createFlat" | "code" | "names" | "manager" | "forgot" | "restore">("choice");
@@ -706,21 +661,22 @@ function Auth({ view, act, busy }: any) {
           <BrandMark />
           <div>
             <div className="brand-name">Flat Manager</div>
-            <div className="brand-sub">Flat money, made easy</div>
+            <div className="brand-sub">{t("Flat money, made easy")}</div>
           </div>
         </div>
-        <h1>Flat money, <em>clear and fair</em> for everyone.</h1>
-        <p className="lede">Add what you bought. The price is split equally. See who will pay whom — no confusion, no notebook.</p>
-        <div className="auth-hero-foot">Private for your flat. Only flatmates with the invite code can join.</div>
+        <h1>{LANG === "bn" ? <>সবার জন্য ফ্ল্যাটের হিসাব <em>পরিষ্কার ও ন্যায্য</em>।</> : <>Flat money, <em>clear and fair</em> for everyone.</>}</h1>
+        <p className="lede">{t("Add what you bought. The price is split equally. See who will pay whom — no confusion, no notebook.")}</p>
+        <div className="auth-hero-foot">{t("Private for your flat. Only flatmates with the invite code can join.")}</div>
       </section>
       <section className="auth-panel">
-      <h2>{tab === "login" && mode === "forgot" ? "Forgot password?"
-        : tab === "login" ? "Welcome back"
-        : mode === "createFlat" ? "Create a new flat"
-        : mode === "restore" ? "Restore from backup"
-        : mode === "names" && joinFlatName ? `Join ${joinFlatName}`
-        : "Create your account"}</h2>
-      <p className="sub">{tab === "login" && mode === "forgot"
+        <LangToggle lang={lang} setLang={setLang} className="auth" />
+      <h2>{tab === "login" && mode === "forgot" ? t("Forgot password?")
+        : tab === "login" ? t("Welcome back")
+        : mode === "createFlat" ? t("Create a new flat")
+        : mode === "restore" ? t("Restore from backup")
+        : mode === "names" && joinFlatName ? t("Join {name}", { name: joinFlatName })
+        : t("Create your account")}</h2>
+      <p className="sub">{t(tab === "login" && mode === "forgot"
         ? "No problem. Your flat manager can help you."
         : tab === "login"
         ? "Log in with your email and password."
@@ -734,12 +690,12 @@ function Auth({ view, act, busy }: any) {
               ? "Main manager account — no code needed. Use the main manager email."
               : mode === "names"
                 ? "Choose your name, then write your email and password."
-                : "First write the flat invite code. Ask manager for the code."}</p>
-      <div className="auth-tabs" role="tablist" aria-label="Log in or create account">
+                : "First write the flat invite code. Ask manager for the code.")}</p>
+      <div className="auth-tabs" role="tablist" aria-label={t("Log in or create account")}>
         <button type="button" role="tab" aria-selected={tab === "login"}
-          className={tab === "login" ? "on" : ""} onClick={() => setTab("login")}>Log in</button>
+          className={tab === "login" ? "on" : ""} onClick={() => setTab("login")}>{t("Log in")}</button>
         <button type="button" role="tab" aria-selected={tab === "create"}
-          className={tab === "create" ? "on" : ""} onClick={() => setTab("create")}>Create account</button>
+          className={tab === "create" ? "on" : ""} onClick={() => setTab("create")}>{t("Create account")}</button>
       </div>
       <div>
         {tab === "create" && mode === "choice" && (
@@ -747,46 +703,46 @@ function Auth({ view, act, busy }: any) {
             <button type="button" className="flat-choice" disabled={busy} onClick={() => setMode("createFlat")}>
               <span className="flat-choice-ico"><Icon name="plus" size={22} /></span>
               <span className="flat-choice-text">
-                <b>Create a new flat</b>
-                <span>For you and your flatmates. You are the main manager.</span>
+                <b>{t("Create a new flat")}</b>
+                <span>{t("For you and your flatmates. You are the main manager.")}</span>
               </span>
               <Icon name="chevR" size={19} />
             </button>
             <button type="button" className="flat-choice primary" disabled={busy} onClick={() => setMode("code")}>
               <span className="flat-choice-ico"><Icon name="users" size={22} /></span>
               <span className="flat-choice-text">
-                <b>Join a flat with invite code <span className="flat-choice-badge">Most used</span></b>
-                <span>Your flat is already here. Ask manager for the code.</span>
+                <b>{t("Join a flat with invite code")} <span className="flat-choice-badge">{t("Most used")}</span></b>
+                <span>{t("Your flat is already here. Ask manager for the code.")}</span>
               </span>
               <Icon name="chevR" size={19} />
             </button>
             <button type="button" className="flat-choice" disabled={busy} onClick={() => setMode("restore")}>
               <span className="flat-choice-ico"><Icon name="upload" size={22} /></span>
               <span className="flat-choice-text">
-                <b>Restore from backup</b>
-                <span>Start a new flat from your backup file.</span>
+                <b>{t("Restore from backup")}</b>
+                <span>{t("Start a new flat from your backup file.")}</span>
               </span>
               <Icon name="chevR" size={19} />
             </button>
             {view.adminNeedsSetup && (
               <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
-                onClick={() => setMode("manager")}>I am the main manager</button>
+                onClick={() => setMode("manager")}>{t("I am the main manager")}</button>
             )}
           </>
         )}
         {tab === "create" && mode === "createFlat" && (
           <>
-            <label>Flat name</label>
+            <label>{t("Flat name")}</label>
             <input value={flatName} onChange={(e) => setFlatName(e.target.value)}
-              placeholder="Example: Dhaka Flat, Sunrise Mess" />
-            <label>Your name</label>
-            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Write your name" />
+              placeholder={t("Example: Dhaka Flat, Sunrise Mess")} />
+            <label>{t("Your name")}</label>
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t("Write your name")} />
           </>
         )}
         {tab === "create" && mode === "restore" && (
           <>
             <input ref={restoreFileRef} type="file" accept=".json,application/json"
-              aria-label="Choose backup file" style={{ display: "none" }}
+              aria-label={t("Choose backup file")} style={{ display: "none" }}
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
@@ -796,46 +752,46 @@ function Auth({ view, act, busy }: any) {
               <>
                 <div className="forgot-box">
                   <span className="backup-ico"><Icon name="upload" size={24} /></span>
-                  <p>Choose the backup file you downloaded from Flat Manager.</p>
-                  <p>It becomes a new flat. No other flat will change.</p>
+                  <p>{t("Choose the backup file you downloaded from Flat Manager.")}</p>
+                  <p>{t("It becomes a new flat. No other flat will change.")}</p>
                 </div>
                 <button className="btn" style={{ width: "100%" }} disabled={busy}
-                  onClick={() => restoreFileRef.current?.click()}>Choose backup file</button>
+                  onClick={() => restoreFileRef.current?.click()}>{t("Choose backup file")}</button>
                 <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
-                  onClick={backToChoice}>Back</button>
+                  onClick={backToChoice}>{t("Back")}</button>
               </>
             ) : (
               <>
                 <div className="restore-preview">
                   <b>{restorePreview.flatName}</b>
-                  <span>Backup from {fmtDate(restorePreview.exportedAt)} · {restorePreview.purchases} purchases · {restorePreview.payments} payments</span>
-                  <span>Members: {restorePreview.memberNames.join(", ") || "none"}</span>
+                  <span>{t("Backup from {date} · {purchases} purchases · {payments} payments", { date: fmtDate(restorePreview.exportedAt), purchases: restorePreview.purchases, payments: restorePreview.payments })}</span>
+                  <span>{t("Members: {names}", { names: restorePreview.memberNames.join(", ") || t("none") })}</span>
                 </div>
-                <label>Your name</label>
+                <label>{t("Your name")}</label>
                 <input value={newName} onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Write your name" />
+                  placeholder={t("Write your name")} />
               </>
             )}
           </>
         )}
         {tab === "create" && mode === "code" && (
           <>
-            <label>Flat invite code</label>
+            <label>{t("Flat invite code")}</label>
             <input value={code} onChange={(e) => setCode(e.target.value)}
-              placeholder="Write the code here" autoCapitalize="characters"
+              placeholder={t("Write the code here")} autoCapitalize="characters"
               onKeyDown={(e) => { if (e.key === "Enter") checkCode(); }} />
-            <p className="muted code-hint" style={{ marginTop: 7 }}>Ask manager for the flat invite code. You need it one time to join the flat.</p>
+            <p className="muted code-hint" style={{ marginTop: 7 }}>{t("Ask manager for the flat invite code. You need it one time to join the flat.")}</p>
             <div style={{ height: 8 }} />
             <button className="btn" style={{ width: "100%" }} disabled={busy || !code.trim()}
-              onClick={checkCode}>Continue</button>
+              onClick={checkCode}>{t("Continue")}</button>
             <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
-              onClick={backToChoice}>Back</button>
+              onClick={backToChoice}>{t("Back")}</button>
           </>
         )}
         {tab === "create" && mode === "names" && (
           <>
-            <h3>Choose your name</h3>
-            <p className="sub choose-sub">Tap your name below. New flatmate? Tap “New flatmate”.</p>
+            <h3>{t("Choose your name")}</h3>
+            <p className="sub choose-sub">{t("Tap your name below. New flatmate? Tap “New flatmate”.")}</p>
             <div className="choice-grid">
             {(options ?? []).map((m: any) => (
               <button key={m.id}
@@ -848,52 +804,52 @@ function Auth({ view, act, busy }: any) {
               </button>
             ))}
             {(options ?? []).length === 0 && (
-              <p className="sub">Everyone in the flat already has an account. New flatmate? Tap “New flatmate” below.</p>
+              <p className="sub">{t("Everyone in the flat already has an account. New flatmate? Tap “New flatmate” below.")}</p>
             )}
             <button className={"choice" + (picked === "new" ? " picked" : "")} onClick={() => setPicked("new")}>
-              <div className="avatar plus">+</div><span>New flatmate</span><span className="spacer" /><span className="check">{picked === "new" && <Icon name="check" size={14} />}</span>
+              <div className="avatar plus">+</div><span>{t("New flatmate")}</span><span className="spacer" /><span className="check">{picked === "new" && <Icon name="check" size={14} />}</span>
             </button>
             </div>
-            {picked === "new" && (<><label>Your name</label>
-              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Write your name" /></>)}
+            {picked === "new" && (<><label>{t("Your name")}</label>
+              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t("Write your name")} /></>)}
           </>
         )}
         {tab === "login" && mode === "forgot" && (
           <>
             <div className="forgot-box">
               <span className="backup-ico"><Icon name="shield" size={24} /></span>
-              <p>Ask your flat manager. The manager can give you a one-time code from Members.</p>
-              <p>Then log in with your email and that code, and set a new password.</p>
+              <p>{t("Ask your flat manager. The manager can give you a one-time code from Members.")}</p>
+              <p>{t("Then log in with your email and that code, and set a new password.")}</p>
             </div>
             <button className="btn" style={{ width: "100%" }} disabled={busy}
-              onClick={() => setMode("choice")}>Back to log in</button>
+              onClick={() => setMode("choice")}>{t("Back to log in")}</button>
           </>
         )}
         {((tab === "login" && mode !== "forgot") || (tab === "create" && mode !== "code" && mode !== "choice" && !(mode === "restore" && !restorePreview))) && (
           <>
-            <label>{tab === "create" && mode === "manager" ? "Your email (main manager email)" : "Your email"}</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Example: you@example.com" autoComplete="email" />
-            <label>{tab === "login" ? "Your password" : "Create a password"}</label>
+            <label>{t(tab === "create" && mode === "manager" ? "Your email (main manager email)" : "Your email")}</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("Example: you@example.com")} autoComplete="email" />
+            <label>{t(tab === "login" ? "Your password" : "Create a password")}</label>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-              placeholder={tab === "login" ? "Write your password or one-time code" : "Make a password only you know"}
+              placeholder={t(tab === "login" ? "Write your password or one-time code" : "Make a password only you know")}
               autoComplete={tab === "login" ? "current-password" : "new-password"}
               onKeyDown={(e) => { if (e.key === "Enter" && tab === "login") act("login", { email, password }); }} />
             {tab === "create" && (
               <p className="muted auth-hint">
-                Already have an account? Use the same email and password — you will join with the same account.
+                {t("Already have an account? Use the same email and password — you will join with the same account.")}
               </p>
             )}
             <div style={{ height: 8 }} />
             {tab === "login" ? (
               <>
               <button className="btn" style={{ width: "100%" }} disabled={busy}
-                onClick={() => act("login", { email, password })}>Log in</button>
+                onClick={() => act("login", { email, password })}>{t("Log in")}</button>
               <button type="button" className="forgot-link" disabled={busy}
-                onClick={() => setMode("forgot")}>Forgot password?</button>
+                onClick={() => setMode("forgot")}>{t("Forgot password?")}</button>
               </>
             ) : mode === "createFlat" ? (
               <button className="btn" style={{ width: "100%" }} disabled={busy}
-                onClick={() => act("createFlat", { flatName, name: newName, email, password })}>Create my flat</button>
+                onClick={() => act("createFlat", { flatName, name: newName, email, password })}>{t("Create my flat")}</button>
             ) : mode === "restore" ? (
               <button className="btn" style={{ width: "100%" }} disabled={busy}
                 onClick={() => act("restoreAsNewFlat",
@@ -901,25 +857,25 @@ function Auth({ view, act, busy }: any) {
                 Create my flat from backup</button>
             ) : mode === "manager" ? (
               <button className="btn" style={{ width: "100%" }} disabled={busy}
-                onClick={() => act("createAccount", { email, password, mainManager: true })}>Create my account</button>
+                onClick={() => act("createAccount", { email, password, mainManager: true })}>{t("Create my account")}</button>
             ) : (
               <button className="btn" style={{ width: "100%" }} disabled={busy || !picked}
                 onClick={() => act("createAccount", {
                   email, password, code,
                   memberId: picked === "new" ? "" : picked,
                   name: picked === "new" ? newName : "",
-                })}>Create my account</button>
+                })}>{t("Create my account")}</button>
             )}
             {tab === "create" && (
               <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
                 onClick={backToChoice}>
-                Back
+                {t("Back")}
               </button>
             )}
           </>
         )}
       </div>
-      <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> Flat money, clear and fair for everyone</div>
+      <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")}</div>
       </section>
     </div></div>
   );
@@ -934,73 +890,150 @@ const waitingOf = (view: any, line: any): number =>
 const payableOf = (view: any, line: any): number =>
   line.payableCents ?? Math.max(0, line.amountCents - waitingOf(view, line));
 
+/* More is a normal page section, like every other tab — compact enough
+   to fit one phone screen. Only the flat list itself may scroll, and
+   only when the user belongs to many flats. */
+function MorePage({ view, act, busy, go, setFlatDialog, confirmLogout, lang, setLang }: any) {
+  const role = view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member";
+  return (
+    <div className="more-page">
+      <div className="more-page-head">
+        <div>
+          <span className="eyebrow">{t("More")}</span>
+          <h1>{t("More")}</h1>
+        </div>
+        <LangToggle lang={lang} setLang={setLang} className="more" />
+      </div>
+      <div className="more-profile-card">
+        <Avatar name={view.me.name} />
+        <div className="more-profile-text">
+          <b>{view.me.name}</b>
+          <span>{view.flatName} · {t(role)}</span>
+          {view.me.email && <span className="more-profile-email">{view.me.email}</span>}
+        </div>
+      </div>
+
+      <div className="more-group-label">{t("Sections")}</div>
+      <div className="more-grid">
+        {MORE_TABS.map((n) => (
+          <button key={n.id} type="button" className="more-tile" onClick={() => go(n.id)}>
+            <span className={`more-tile-ico tone-${n.id}`}><Icon name={n.icon} size={21} /></span>
+            <b>{t(n.label)}</b>
+          </button>
+        ))}
+      </div>
+
+      <div className="more-group-label">{t("Your flats")}</div>
+      <div className="more-group more-flat-list">
+        {(view.myFlats ?? []).map((f: any) => (
+          <button key={f.id} type="button" disabled={busy}
+            aria-current={f.current ? "true" : undefined}
+            className={"more-row" + (f.current ? " on" : "")}
+            onClick={() => { if (!f.current) act("switchFlat", { flatId: f.id }); }}>
+            <span className="more-row-ico tone-flat"><Icon name="building" size={19} /></span>
+            <span className="more-item-text"><b>{f.name}</b><span>{t(f.role)}</span></span>
+            {f.current
+              ? <span className="more-item-check"><Icon name="check" size={15} /></span>
+              : <span className="more-item-chev"><Icon name="chevR" size={16} /></span>}
+          </button>
+        ))}
+      </div>
+      <div className="more-flat-actions">
+        <button type="button" className="btn ghost more-small-btn" disabled={busy}
+          onClick={() => setFlatDialog("join")}>
+          <Icon name="users" size={17} />{t("Join another flat")}
+        </button>
+        <button type="button" className="btn ghost more-small-btn" disabled={busy}
+          onClick={() => setFlatDialog("create")}>
+          <Icon name="plus" size={17} />{t("Create a new flat")}
+        </button>
+      </div>
+
+      <button type="button" className="btn logout-btn more-logout-btn" onClick={confirmLogout}>
+        <Icon name="logout" size={17} />{t("Log out")}
+      </button>
+    </div>
+  );
+}
+
 function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
   const me = view.members.find((m: any) => m.id === view.me.id);
   const waitingForMe = view.payments.filter((p: any) => p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin));
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   return (
     <>
-      <PageHead eyebrow={view.flatName ?? "Home"} title={<>Hello, {view.me.name}</>} sub="Here is your flat money today." />
+      <PageHead eyebrow={view.flatName ?? t("Home")} title={t("Hello, {name}", { name: view.me.name })} sub={t("Here is your flat money today.")} />
       <div className="grid">
         <div className="card stat hero">
-          <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">Total spent (all time)</span></div>
+          <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">{t("Total spent (all time)")}</span></div>
           <div className="big">{money(view.totalSpentCents)}</div>
-          <div className="stat-note">No monthly reset. The total keeps going.</div>
+          <div className="stat-note">{t("No monthly reset. The total keeps going.")}</div>
         </div>
         <div className="card stat">
-          <div className="stat-top"><span className="stat-ico"><Icon name="scale" size={19} /></span><span className="muted">Your money</span></div>
+          <div className="stat-top"><span className="stat-ico"><Icon name="scale" size={19} /></span><span className="muted">{t("Your money")}</span></div>
           <div className="big"><BalanceText cents={me?.balanceCents ?? 0} /></div>
-          <div className="stat-note">{(me?.balanceCents ?? 0) < 0 ? "Pay from the Due money section." : (me?.balanceCents ?? 0) > 0 ? "Your flatmates will pay you back." : "You are fully settled."}</div>
+          <div className="stat-note">{t((me?.balanceCents ?? 0) < 0 ? "Pay from the Due money section." : (me?.balanceCents ?? 0) > 0 ? "Your flatmates will pay you back." : "You are fully settled.")}</div>
         </div>
         <div className="card stat">
-          <div className="stat-top"><span className="stat-ico"><Icon name="users" size={19} /></span><span className="muted">Flatmates</span></div>
+          <div className="stat-top"><span className="stat-ico"><Icon name="users" size={19} /></span><span className="muted">{t("Flatmates")}</span></div>
           <div className="big">{view.members.filter((m: any) => m.active).length}</div>
-          <div className="stat-note">Every purchase is split equally.</div>
+          <div className="stat-note">{t("Every purchase is split equally.")}</div>
         </div>
       </div>
       {waitingForMe.length > 0 && (
-        <div className="card attn">
-          <div className="card-head"><div>
-            <h2><span className="attn-dot" />Please confirm</h2>
-            <p className="sub">Did you get this money?</p>
-          </div></div>
+        <div className="card attn compact">
+          <div className="attn-head">
+            <h2><span className="attn-dot" />{t("Please confirm")}</h2>
+            <span className="attn-sub">{t("Did you get this money?")}</span>
+            <span className="attn-count">{waitingForMe.length}</span>
+          </div>
           {waitingForMe.map((p: any) => (
-            <div className="list-item" key={p.id}>
-              <Avatar name={name(p.fromId)} />
-              <div><b>{name(p.fromId)}</b> said: I paid {p.toId === view.me.id ? "you" : name(p.toId)} <b>{money(p.amountCents)}</b>
-                <div className="muted">{fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</div></div>
-              <span className="spacer" />
-              <button className="btn small" disabled={busy} onClick={() => act("decidePayment", { id: p.id, confirm: true })}>I got the money</button>
-              <button className="btn danger-ghost" disabled={busy} onClick={async () => { if (await askConfirm({ title: "You did not get the money?", message: "The due will stay. The other person can pay again.", actionLabel: "Yes, I did not get it", danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>I did not get the money</button>
+            <div className="attn-row" key={p.id}>
+              <Avatar name={name(p.fromId)} small />
+              <div className="attn-main">
+                <b>{p.toId === view.me.id ? t("{from} paid you {amount}", { from: name(p.fromId), amount: money(p.amountCents) }) : t("{from} paid {to} {amount}", { from: name(p.fromId), to: name(p.toId), amount: money(p.amountCents) })}</b>
+                <span>{fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
+              </div>
+              <div className="attn-actions">
+                <button className="btn attn-btn" disabled={busy}
+                  aria-label={t("I got the money from {name}", { name: name(p.fromId) })}
+                  onClick={() => act("decidePayment", { id: p.id, confirm: true })}>{t("I got the money")}</button>
+                <button className="btn danger-ghost attn-btn" disabled={busy}
+                  aria-label={t("I did not get the money from {name}", { name: name(p.fromId) })}
+                  title={t("I did not get the money")}
+                  onClick={async () => { if (await askConfirm({ title: t("You did not get the money?"), message: t("The due will stay. The other person can pay again."), actionLabel: t("Yes, I did not get it"), danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>
+                  {t("I did not get it")}
+                </button>
+              </div>
             </div>
           ))}
         </div>
       )}
       <div className="card">
         <div className="card-head"><div>
-          <h2>Who will pay whom</h2>
-          <p className="sub">Your dues come first. Tap Pay when you have paid.</p>
+          <h2>{t("Who will pay whom")}</h2>
+          <p className="sub">{t("Your dues come first. Tap Pay when you have paid.")}</p>
         </div></div>
-        {view.dues.length === 0 && <Empty icon="check" title="All settled" text="Nobody has any due. Great — the flat money is fully clear." />}
+        {view.dues.length === 0 && <Empty icon="check" title={t("All settled")} text={t("Nobody has any due. Great — the flat money is fully clear.")} />}
         {[...myDues, ...view.dues.filter((d: any) => d.fromId !== view.me.id)].map((d: any, i: number) => (
           <DueRow key={i} view={view} name={name} line={d} goPay={goPay} />
         ))}
       </div>
       <div className="card">
-        <div className="card-head"><div><h2>Everyone</h2>
-        <p className="sub">Each flatmate&apos;s money right now.</p></div></div>
+        <div className="card-head"><div><h2>{t("Everyone")}</h2>
+        <p className="sub">{t("Each flatmate's money right now.")}</p></div></div>
         {view.members.filter((m: any) => m.active).map((m: any) => (
           <div className="member-row" key={m.id}>
             <Avatar name={m.name} />
             <div className="member-row-id">
               <b className="member-row-name">{m.name}</b>
-              {m.isMainAdmin ? <span className="pill admin">Main manager</span> : m.isAdmin && <span className="pill admin">Manager</span>}
+              {m.isMainAdmin ? <span className="pill admin">{t("Main manager")}</span> : m.isAdmin && <span className="pill admin">{t("Manager")}</span>}
             </div>
             <div className="member-row-money"><BalanceText cents={m.balanceCents} /></div>
           </div>
         ))}
       </div>
-      <button className="btn" onClick={() => go("add")}><Icon name="plus" size={19} />Add what you bought</button>
+      <button className="btn" onClick={() => go("add")}><Icon name="plus" size={19} />{t("Add what you bought")}</button>
     </>
   );
 }
@@ -1012,8 +1045,17 @@ function DueRow({ view, name, line, goPay }: any) {
   const canPay = line.fromId === view.me.id || view.me.isAdmin;
   const mine = line.fromId === view.me.id;
   const from = name(line.fromId); const to = name(line.toId);
+  const waitingFull = waiting > 0
+    ? t("Waiting for {name} to confirm {amount}", { name: to, amount: money(waiting) })
+      + (waitingList.length > 1 ? t(" · {count} payments", { count: waitingList.length }) : "")
+      + (payable > 0
+        ? (mine ? t(" · You can pay now {amount}", { amount: money(payable) })
+          : t(" · {name} can pay now {amount}", { name: from, amount: money(payable) }))
+        : (mine ? t(" · All your due is waiting.")
+          : t(" · All of {name}'s due is waiting.", { name: from })))
+    : "";
   return (
-    <div className={"due-row compact" + (waiting > 0 ? " has-status" : "")}>
+    <div className="due-row compact">
       <div className="due-people">
         <span className="due-avatars" aria-hidden="true">
           <Avatar name={from} small />
@@ -1021,28 +1063,23 @@ function DueRow({ view, name, line, goPay }: any) {
           <Avatar name={to} small />
         </span>
         <span className="due-names">
-          <b>{from} will pay {to}</b>
-          <span>{mine ? "Your due" : line.toId === view.me.id ? "You get this" : "Flat due"}</span>
+          <b title={t("{from} will pay {to}", { from, to })}>{from} <span className="due-name-arrow">→</span> {to}</b>
+          <span className="due-names-sub">
+            {waiting === 0 && <span className="due-kind">{t(mine ? "Your due" : line.toId === view.me.id ? "You get this" : "Flat due")}</span>}
+            {waiting > 0 && (
+              <span className="pill wait due-wait-pill" title={waitingFull} aria-label={waitingFull}>
+                <Icon name="clock" size={11} />{t("Waiting {amount}", { amount: money(waiting) })}
+              </span>
+            )}
+          </span>
         </span>
       </div>
       <div className="due-amount">{money(line.amountCents)}</div>
       {canPay
         ? (payable > 0
-          ? <button className="btn small due-pay" onClick={() => goPay(line)}>Pay</button>
-          : <button className="btn small due-pay" disabled>Waiting</button>)
+          ? <button className="btn small due-pay" onClick={() => goPay(line)}>{t("Pay")}</button>
+          : <button className="btn small due-pay" disabled title={waitingFull}>{t("Waiting")}</button>)
         : <span className="due-pay-spacer" aria-hidden="true" />}
-      {waiting > 0 && (
-        <div className="due-status compact">
-          <span className="due-status-ico"><Icon name="clock" size={15} /></span>
-          <span className="due-status-text">
-            <b>Waiting for {to} to confirm {money(waiting)}</b>
-            {waitingList.length > 1 ? ` · ${waitingList.length} payments` : ""}
-            {payable > 0
-              ? <> · {mine ? "You" : from} can pay now <b>{money(payable)}</b></>
-              : <> · {mine ? "All your due is waiting." : `All of ${from}'s due is waiting.`}</>}
-          </span>
-        </div>
-      )}
     </div>
   );
 }
@@ -1058,23 +1095,23 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, 
   return (
     <>
       <div className={compact ? "split-compact-row" : undefined}>
-      <label>Split between</label>
-      <div className="date-quick split-mode" role="group" aria-label="Split between">
+      <label>{t("Split between")}</label>
+      <div className="date-quick split-mode" role="group" aria-label={t("Split between")}>
         <button type="button" className={mode === "all" ? "on" : ""} onClick={() => setMode("all")}>
-          All flatmates
+          {t("All flatmates")}
         </button>
         <button type="button" className={mode === "choose" ? "on" : ""}
           onClick={() => {
             setMode("choose");
             if (!selected.includes(payerId)) setSelected([payerId, ...selected]);
           }}>
-          Choose people
+          {t("Choose people")}
         </button>
       </div>
       </div>
       {mode === "choose" && (
         <>
-          <div className="people-chips" role="group" aria-label="Choose people for the split">
+          <div className="people-chips" role="group" aria-label={t("Choose people for the split")}>
             {members.map((m: any) => {
               const on = selected.includes(m.id);
               return (
@@ -1088,9 +1125,9 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, 
             })}
           </div>
           <p className="split-hint">
-            {selected.length === 1
+            {t(selected.length === 1
               ? "Only one person pays for this. Tap a name to add more people."
-              : "Tap a name to add or remove that person."}
+              : "Tap a name to add or remove that person.")}
           </p>
         </>
       )}
@@ -1131,21 +1168,21 @@ function AddPurchase({ view, act, busy, done }: any) {
     <>
       <div className="add-head">
         <div>
-          <span className="eyebrow">Add purchase</span>
-          <h1>Add what you bought</h1>
+          <span className="eyebrow">{t("Add purchase")}</span>
+          <h1>{t("Add what you bought")}</h1>
         </div>
-        <p>Tap a suggestion or write your own.</p>
+        <p>{t("Tap a suggestion or write your own.")}</p>
       </div>
       <div className="add-layout">
         <div className="card add-card compact">
           <div className="add-item-price">
             <div className="add-field add-field-item">
-              <label htmlFor="add-product">What did you buy?</label>
+              <label htmlFor="add-product">{t("What did you buy?")}</label>
               <input id="add-product" value={product} autoComplete="off"
-                onChange={(e) => setProduct(e.target.value)} placeholder="Rice, Chicken, Oil" />
+                onChange={(e) => setProduct(e.target.value)} placeholder={t("Rice, Chicken, Oil")} />
             </div>
             <div className="add-field add-field-price">
-              <label htmlFor="add-price">Price</label>
+              <label htmlFor="add-price">{t("Price")}</label>
               <div className="price-wrap">
                 <span className="price-prefix" aria-hidden="true">৳</span>
                 <input id="add-price" type="number" inputMode="decimal" min="0" value={price}
@@ -1154,12 +1191,12 @@ function AddPurchase({ view, act, busy, done }: any) {
               </div>
             </div>
           </div>
-          <div className="chip-row compact" aria-label={hasHistory ? "Most bought in your flat" : "Common items"}>
+          <div className="chip-row compact" aria-label={t(hasHistory ? "Most bought in your flat" : "Common items")}>
             {suggestions.map((s) => (
               <button type="button" key={s.name}
                 className={"item-chip" + (product.trim().toLowerCase() === s.name.toLowerCase() ? " on" : "")}
                 aria-pressed={product.trim().toLowerCase() === s.name.toLowerCase()}
-                title={s.count > 0 ? `Bought ${s.count} ${s.count === 1 ? "time" : "times"}` : s.name}
+                title={s.count > 0 ? t(s.count === 1 ? "Bought {count} time" : "Bought {count} times", { count: s.count }) : s.name}
                 onClick={() => pick(s)}>
                 <span>{s.name}</span>
               </button>
@@ -1167,35 +1204,38 @@ function AddPurchase({ view, act, busy, done }: any) {
           </div>
           <p className="add-preview-line" role="status">
             {each
-              ? <>Each person pays <b>{each}</b> · split between {splitCount} {splitCount === 1 ? "person" : "people"}</>
-              : hasHistory ? "Most bought first. Write the price yourself."
-                : "Common items — tap one or write your own, then write the price."}
+              ? t(splitCount === 1
+                  ? "Each person pays {amount} · split between {count} person"
+                  : "Each person pays {amount} · split between {count} people",
+                  { amount: each ?? "", count: splitCount })
+              : t(hasHistory ? "Most bought first. Write the price yourself."
+                : "Common items — tap one or write your own, then write the price.")}
           </p>
 
           <div className="add-row">
-            <label htmlFor={view.me.isAdmin ? "add-payer" : undefined}>Who paid?</label>
+            <label htmlFor={view.me.isAdmin ? "add-payer" : undefined}>{t("Who paid?")}</label>
             {view.me.isAdmin ? (
               <select id="add-payer" className="add-payer-select" value={payerId} onChange={(e) => {
                 setPayerId(e.target.value);
                 if (splitMode === "choose" && !selected.includes(e.target.value))
                   setSelected([e.target.value, ...selected]);
               }}>
-                {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.id === view.me.id ? " (you)" : ""}</option>)}
+                {active.map((m: any) => <option key={m.id} value={m.id}>{m.id === view.me.id ? t("{name} (you)", { name: m.name }) : m.name}</option>)}
               </select>
             ) : (
               <div className="paid-by-box compact">
                 <Avatar name={view.me.name} small />
-                <span>Paid by you <b>({view.me.name})</b></span>
+                <span>{t("Paid by you")} <b>({view.me.name})</b></span>
               </div>
             )}
           </div>
           <SplitChooser members={active} mode={splitMode} setMode={setSplitMode}
             selected={selected} setSelected={setSelected} payerId={payerId} compact />
           <div className="add-row add-date-row">
-            <label htmlFor="add-date">Date</label>
-            <div className="date-quick compact" role="group" aria-label="Quick date">
-              <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>Today</button>
-              <button type="button" className={date === yesterday ? "on" : ""} onClick={() => setDate(yesterday)}>Yesterday</button>
+            <label htmlFor="add-date">{t("Date")}</label>
+            <div className="date-quick compact" role="group" aria-label={t("Quick date")}>
+              <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>{t("Today")}</button>
+              <button type="button" className={date === yesterday ? "on" : ""} onClick={() => setDate(yesterday)}>{t("Yesterday")}</button>
             </div>
             <input id="add-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
@@ -1204,18 +1244,18 @@ function AddPurchase({ view, act, busy, done }: any) {
         <div className={"add-save-bar compact" + (saved ? " saved" : "")} role="status">
           <div className="add-save-text">
             {saved ? (
-              <><b>Saved.</b><span>{product.trim()} {priceNum > 0 ? money(Math.round(priceNum * 100)) : ""} added for everyone.</span></>
+              <><b>{t("Saved.")}</b><span>{t("{product} {amount} added for everyone.", { product: product.trim(), amount: priceNum > 0 ? money(Math.round(priceNum * 100)) : "" })}</span></>
             ) : ready ? (
               <><b>{product.trim()} · {money(Math.round(priceNum * 100))}</b>
-              <span>Each pays {each} · {splitCount} {splitCount === 1 ? "person" : "people"}</span></>
+              <span>{t(splitCount === 1 ? "Each pays {amount} · {count} person" : "Each pays {amount} · {count} people", { amount: each ?? "", count: splitCount })}</span></>
             ) : (
-              <><b>Almost ready</b><span>Write item and price.</span></>
+              <><b>{t("Almost ready")}</b><span>{t("Write item and price.")}</span></>
             )}
           </div>
           <button className="btn add-save-btn" disabled={busy || saved} onClick={save}>
-            {saved ? <><Icon name="check" size={19} />Saved</>
+            {saved ? <><Icon name="check" size={19} />{t("Saved")}</>
               : busy ? "Saving…"
-              : <><Icon name="plus" size={19} />Save purchase</>}
+              : <><Icon name="plus" size={19} />{t("Save purchase")}</>}
           </button>
         </div>
       </div>
@@ -1229,18 +1269,19 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
   const canTouch = (e: any) => view.me.isAdmin || e.addedBy === view.me.id;
   return (
     <>
-      <PageHead eyebrow="Purchases" title="Purchases"
-        sub={<>Everything the flat bought. Total: <b>{money(view.totalSpentCents)}</b></>} />
+      <PageHead eyebrow={t("Purchases")} title={t("Purchases")}
+        sub={<>{t("Everything the flat bought. Total:")} <b>{money(view.totalSpentCents)}</b></>} />
       <div className="card">
-        {view.expenses.length === 0 && <Empty icon="receipt" title="Nothing bought yet" text="Add your first purchase from the Add purchase section." />}
+        {view.expenses.length === 0 && <Empty icon="receipt" title={t("Nothing bought yet")} text={t("Add your first purchase from the Add purchase section.")} />}
         {view.expenses.map((e: any) => (
           <div className="list-item" key={e.id}>
             <Avatar name={name(e.payerId)} />
             <div className="item-main">
               <span className="item-title">{e.product}</span> · <span className="item-price">{money(e.priceCents)}</span>
-              <div className="muted">Paid by {name(e.payerId)} · {fmtDate(e.date)} · Each person pays {money(e.shares[0]?.shareCents ?? 0)}
+              <div className="muted">{t("Paid by {name} · {date} · Each person pays {amount}",
+                { name: name(e.payerId), date: fmtDate(e.date), amount: money(e.shares[0]?.shareCents ?? 0) })}
                 {e.participants && e.participants.length < view.members.filter((m: any) => m.active).length &&
-                  <> · Split between {e.participants.map((id: string) => name(id)).join(", ")}</>}
+                  t(" · Split between {names}", { names: e.participants.map((id: string) => name(id)).join(", ") })}
               </div>
             </div>
             <span className="spacer" />
@@ -1255,20 +1296,20 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                     splitMode: ids.length < activeIds.length ? "choose" : "all",
                     selected: ids.filter((id: string) => activeIds.includes(id)),
                   });
-                }}>Change</button>
+                }}>{t("Change")}</button>
                 <button className="btn danger-ghost" disabled={busy}
-                  onClick={async () => { if (await askConfirm({ title: `Delete ${e.product}?`, message: `Price ${money(e.priceCents)}. This purchase will be removed for everyone.`, actionLabel: "Delete", danger: true })) act("deleteExpense", { id: e.id }); }}>Delete</button>
+                  onClick={async () => { if (await askConfirm({ title: t("Delete {product}?", { product: e.product }), message: t("Price {amount}. This purchase will be removed for everyone.", { amount: money(e.priceCents) }), actionLabel: t("Delete"), danger: true })) act("deleteExpense", { id: e.id }); }}>{t("Delete")}</button>
               </>
             )}
             {editId === e.id && (
               <div style={{ width: "100%" }}>
-                <label>What was bought?</label>
+                <label>{t("What was bought?")}</label>
                 <input value={form.product} onChange={(ev) => setForm({ ...form, product: ev.target.value })} />
-                <label>Price (৳)</label>
+                <label>{t("Price (৳)")}</label>
                 <input type="number" inputMode="decimal" value={form.price} onChange={(ev) => setForm({ ...form, price: ev.target.value })} />
-                <label>Date</label>
+                <label>{t("Date")}</label>
                 <input type="date" value={form.date} onChange={(ev) => setForm({ ...form, date: ev.target.value })} />
-                {view.me.isAdmin && (<><label>Who paid?</label>
+                {view.me.isAdmin && (<><label>{t("Who paid?")}</label>
                   <select value={form.payerId} onChange={(ev) => setForm({ ...form, payerId: ev.target.value })}>
                     {view.members.filter((m: any) => m.active).map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </select></>)}
@@ -1281,11 +1322,11 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                 {Number(form.price) > 0 && (
                   <div className="split-preview">
                     <span className="split-preview-ico"><Icon name="split" size={17} /></span>
-                    <span>Each person pays <b>{money(Math.round((Number(form.price) * 100) /
+                    <span>{t("Each person pays")} <b>{money(Math.round((Number(form.price) * 100) /
                       (form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
-                        : view.members.filter((m: any) => m.active).length)))}</b> · split between {
-                      form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
-                        : view.members.filter((m: any) => m.active).length} people</span>
+                        : view.members.filter((m: any) => m.active).length)))}</b> {t("· split between {count} people", {
+                      count: form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
+                        : view.members.filter((m: any) => m.active).length })}</span>
                   </div>
                 )}
                 <div className="row" style={{ marginTop: 16 }}>
@@ -1296,8 +1337,8 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                       args.participantIds = splitMode === "choose" ? selected
                         : view.members.filter((m: any) => m.active).map((m: any) => m.id);
                       if (await act("editExpense", args)) setEditId(null);
-                    }}>Save</button>
-                  <button className="btn ghost small" onClick={() => setEditId(null)}>Cancel</button>
+                    }}>{t("Save")}</button>
+                  <button className="btn ghost small" onClick={() => setEditId(null)}>{t("Cancel")}</button>
                 </div>
               </div>
             )}
@@ -1312,6 +1353,7 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   const [toId, setToId] = useState(""); const [amount, setAmount] = useState(""); const [note, setNote] = useState("");
   const [fromId, setFromId] = useState(view.me.id);
+  const [showAllPayments, setShowAllPayments] = useState(false);
   useEffect(() => {
     if (prefill) {
       setFromId(prefill.fromId); setToId(prefill.toId);
@@ -1339,28 +1381,88 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
     p.status === "waiting" && (p.fromId === view.me.id || p.toId === view.me.id));
   const waitingTotal = waitingMine.reduce((sum: number, p: any) => sum + p.amountCents, 0);
   const waitingForMe = waitingMine.filter((p: any) => p.toId === view.me.id).length;
+  // Bottom payments list: waiting (action needed) first, then finished.
+  // Finished shows only the recent 5 until "Show all payments" is tapped.
+  const sortedPayments = [...view.payments].sort((a: any, b: any) =>
+    (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  const waitingPayments = sortedPayments.filter((p: any) => p.status === "waiting");
+  const finishedPayments = sortedPayments.filter((p: any) => p.status !== "waiting");
+  const visibleFinished = showAllPayments ? finishedPayments : finishedPayments.slice(0, 5);
+  const waitingActionCount = waitingPayments.filter((p: any) =>
+    (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id).length;
+  const renderPayment = (p: any) => {
+    const canDecide = p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id;
+    const canDelete = canDecide ? view.me.isAdmin
+      : ((p.status === "confirmed" && view.me.isAdmin) ||
+        (p.status !== "confirmed" && (view.me.isAdmin || p.addedBy === view.me.id)));
+    return (
+      <div className={"payment-row" + (p.status === "waiting" ? " waiting" : "")} key={p.id}>
+        <span className="due-avatars" aria-hidden="true">
+          <Avatar name={name(p.fromId)} small />
+          <span className="due-arrow"><Icon name="arrow" size={12} /></span>
+          <Avatar name={name(p.toId)} small />
+        </span>
+        <div className="payment-main">
+          <b>{t("{from} paid {to}", { from: name(p.fromId), to: name(p.toId) })}</b>
+          <span className="payment-sub">
+            {p.status === "confirmed" && <span className="pill payment-status">{t("✓ Got the money")}</span>}
+            {p.status === "waiting" && (
+              <span className="pill wait payment-status">
+                <Icon name="clock" size={12} />{t("Waiting for {name}", { name: name(p.toId) })}
+              </span>
+            )}
+            {p.status === "rejected" && <span className="pill bad payment-status">{t("Did not get the money")}</span>}
+            <span className="payment-date">{fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
+          </span>
+        </div>
+        <div className="payment-amount">{money(p.amountCents)}</div>
+        {(canDecide || canDelete) && (
+          <div className="payment-actions">
+            {canDecide && (
+              <>
+                <button className="btn payment-action-btn" disabled={busy}
+                  onClick={() => act("decidePayment", { id: p.id, confirm: true })}>{t("I got the money")}</button>
+                <button className="btn danger-ghost payment-action-btn" disabled={busy}
+                  onClick={async () => { if (await askConfirm({ title: t("You did not get the money?"), message: t("The due will stay. The other person can pay again."), actionLabel: t("Yes, I did not get it"), danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>
+                  {t("I did not get it")}
+                </button>
+              </>
+            )}
+            {canDelete && (
+              <button className="btn danger-ghost payment-delete-btn" disabled={busy}
+                onClick={async () => { if (await askConfirm(p.status === "confirmed"
+                  ? { title: t("Delete this finished payment?"), message: t("If you delete this, the due will come back."), actionLabel: t("Delete"), danger: true }
+                  : { title: t("Delete this payment?"), message: t("This payment record will be removed."), actionLabel: t("Delete"), danger: true })) act("deletePayment", { id: p.id }); }}>
+                {t("Delete")}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
   return (
     <>
       <div className="add-head due-head">
         <div>
-          <span className="eyebrow">Due money</span>
-          <h1>Due money</h1>
+          <span className="eyebrow">{t("Due money")}</span>
+          <h1>{t("Due money")}</h1>
         </div>
-        <p>A due clears only when the other person says: “I got the money.”</p>
+        <p>{t("A due clears only when the other person says: “I got the money.”")}</p>
       </div>
       <div className="due-summary" role="status">
-        <div className="due-stat pay"><span>You pay</span><b>{money(youPay)}</b></div>
-        <div className="due-stat get"><span>You get</span><b>{money(youGet)}</b></div>
-        <div className="due-stat wait"><span>Waiting</span><b>{money(waitingTotal)}</b>
-          <small>{waitingForMe > 0 ? `${waitingForMe} to confirm`
-            : waitingMine.length > 0 ? "To confirm" : "Nothing waiting"}</small></div>
+        <div className="due-stat pay"><span>{t("You pay")}</span><b>{money(youPay)}</b></div>
+        <div className="due-stat get"><span>{t("You get")}</span><b>{money(youGet)}</b></div>
+        <div className="due-stat wait"><span>{t("Waiting")}</span><b>{money(waitingTotal)}</b>
+          <small>{waitingForMe > 0 ? t("{count} to confirm", { count: waitingForMe })
+            : t(waitingMine.length > 0 ? "To confirm" : "Nothing waiting")}</small></div>
       </div>
       <div className="card due-card">
         <div className="card-head compact"><div>
-          <h2>Who will pay whom</h2>
-          <p className="sub">Tap Pay on your due. The receiver is filled in for you.</p>
+          <h2>{t("Who will pay whom")}</h2>
+          <p className="sub">{t("Tap Pay on your due. The receiver is filled in for you.")}</p>
         </div></div>
-        {view.dues.length === 0 && <Empty icon="check" title="All settled" text="Nobody has any due. Great — the flat money is fully clear." />}
+        {view.dues.length === 0 && <Empty icon="check" title={t("All settled")} text={t("Nobody has any due. Great — the flat money is fully clear.")} />}
         {view.dues.map((d: any, i: number) => (
           <DueRow key={i} view={view} name={name} line={d}
             goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(payableOf(view, l) / 100)); window.scrollTo({ top: 99999, behavior: "smooth" }); }} />
@@ -1368,118 +1470,117 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: 
       </div>
       <div className="card due-card" style={{ maxWidth: 560 }}>
         <div className="card-head compact"><div>
-          <h2>Record a payment</h2>
-          <p className="sub">Paid part of your due? Change only the amount. The rest stays as due.</p>
+          <h2>{t("Record a payment")}</h2>
+          <p className="sub">{t("Paid part of your due? Change only the amount. The rest stays as due.")}</p>
         </div></div>
-        {view.me.isAdmin && (<><label>Who paid?</label>
+        {view.me.isAdmin && (<><label>{t("Who paid?")}</label>
           <select value={fromId} onChange={(e) => { setFromId(e.target.value); setToId(""); setAmount(""); }}>
-            {view.members.filter((m: any) => m.active).map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.id === view.me.id ? " (you)" : ""}</option>)}
+            {view.members.filter((m: any) => m.active).map((m: any) => <option key={m.id} value={m.id}>{m.id === view.me.id ? t("{name} (you)", { name: m.name }) : m.name}</option>)}
           </select></>)}
         {payerDues.length === 0 ? (
-          <Empty icon="check" title="No due" text={fromId === view.me.id ? "You have no due. Nothing to pay." : `${name(fromId)} has no due.`} />
+          <Empty icon="check" title={t("No due")} text={fromId === view.me.id ? t("You have no due. Nothing to pay.") : t("{name} has no due.", { name: name(fromId) })} />
         ) : (
           <>
-            <label>Paid to</label>
+            <label>{t("Paid to")}</label>
             <select value={toId} onChange={(e) => {
               setToId(e.target.value);
               const d = payerDues.find((x: any) => x.toId === e.target.value);
               if (d) setAmount(String(payableOf(view, d) / 100));
             }}>
-              <option value="">Choose a person</option>
+              <option value="">{t("Choose a person")}</option>
               {payerDues.map((d: any) => (
                 <option key={d.toId} value={d.toId}>
-                  {name(d.toId)} — due {money(d.amountCents)}
-                  {waitingOf(view, d) > 0 ? `, can pay now ${money(payableOf(view, d))}` : ""}
+                  {t("{name} — due {amount}", { name: name(d.toId), amount: money(d.amountCents) })}
+                  {waitingOf(view, d) > 0 ? t(", can pay now {amount}", { amount: money(payableOf(view, d)) }) : ""}
                 </option>
               ))}
             </select>
             {chosenDue && (
               <div className="pay-breakdown">
-                <div><span>{mine ? `Your due to ${name(toId)}` : `${name(fromId)}'s due to ${name(toId)}`}</span><b>{money(chosenDue.amountCents)}</b></div>
+                <div><span>{mine ? t("Your due to {name}", { name: name(toId) }) : t("{from}'s due to {to}", { from: name(fromId), to: name(toId) })}</span><b>{money(chosenDue.amountCents)}</b></div>
                 {chosenWaiting > 0 && (
-                  <div><span>Waiting for {name(toId)} to confirm</span><b>{money(chosenWaiting)}</b></div>
+                  <div><span>{t("Waiting for {name} to confirm", { name: name(toId) })}</span><b>{money(chosenWaiting)}</b></div>
                 )}
                 <div className="pay-breakdown-now">
-                  <span>{mine ? "You can pay now" : `${name(fromId)} can pay now`}</span><b>{money(chosenPayable)}</b>
+                  <span>{mine ? t("You can pay now") : t("{name} can pay now", { name: name(fromId) })}</span><b>{money(chosenPayable)}</b>
                 </div>
               </div>
             )}
             {chosenDue && chosenPayable <= 0 ? (
               <p className="pay-all-waiting">
                 {mine
-                  ? `All your due is waiting for ${name(toId)} to confirm.`
-                  : `All of ${name(fromId)}'s due is waiting for ${name(toId)} to confirm.`}
+                  ? t("All your due is waiting for {name} to confirm.", { name: name(toId) })
+                  : t("All of {from}'s due is waiting for {to} to confirm.", { from: name(fromId), to: name(toId) })}
               </p>
             ) : (
               <>
-                <label>Amount (৳)</label>
+                <label>{t("Amount (৳)")}</label>
                 <input type="number" inputMode="decimal" min="0"
                   max={chosenDue ? chosenPayable / 100 : undefined}
                   value={amount} onChange={(e) => setAmount(e.target.value)} />
                 {amountTooMuch && (
                   <p className="pay-error">
-                    {mine ? "You" : name(fromId)} can pay now {money(chosenPayable)} only.
-                    {chosenWaiting > 0 ? ` ${money(chosenWaiting)} is already waiting for ${name(toId)} to confirm.` : ""}
+                    {mine ? t("You can pay now {amount} only.", { amount: money(chosenPayable) })
+                      : t("{name} can pay now {amount} only.", { name: name(fromId), amount: money(chosenPayable) })}
+                    {chosenWaiting > 0 ? t(" {amount} is already waiting for {name} to confirm.", { amount: money(chosenWaiting), name: name(toId) }) : ""}
                   </p>
                 )}
                 {chosenDue && Number(amount) > 0 && !amountTooMuch && amountCents < chosenPayable &&
-                  <p style={{ marginTop: 10 }}><span className="pill wait">After this, {mine ? "you" : name(fromId)} can still pay {money(chosenPayable - amountCents)}.</span></p>}
-                <label>Note / bKash TrxID (if you want)</label>
-                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Example: bKash TrxID 9HX7…" />
+                  <p style={{ marginTop: 10 }}><span className="pill wait">{mine ? t("After this, you can still pay {amount}.", { amount: money(chosenPayable - amountCents) }) : t("After this, {name} can still pay {amount}.", { name: name(fromId), amount: money(chosenPayable - amountCents) })}</span></p>}
+                <label>{t("Note / bKash TrxID (if you want)")}</label>
+                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("Example: bKash TrxID 9HX7…")} />
                 <div style={{ height: 16 }} />
                 <button className="btn" style={{ width: "100%" }}
                   disabled={busy || !toId || amountTooMuch || !(Number(amount) > 0)}
                   onClick={async () => { if (await act("recordPayment", { fromId, toId, amount, note })) { setAmount(""); setNote(""); setToId(""); } }}>
-                  I paid{toId ? ` ${name(toId)}` : ""}
+                  {toId ? t("I paid {name}", { name: name(toId) }) : t("I paid")}
                 </button>
               </>
             )}
           </>
         )}
       </div>
-      <div className="card due-card">
+      <div className="card due-card payments-card">
         <div className="card-head compact"><div>
-          <h2>Due money paid</h2>
-          <p className="sub">A finished payment cannot be deleted by flatmates. Only a manager can delete it if needed.</p>
+          <h2>{t("Payments")}</h2>
+          <p className="sub">{t("Waiting payments come first. A finished payment can be deleted only by a manager.")}</p>
         </div></div>
-        {view.payments.length === 0 && <Empty icon="swap" title="No payment yet" text="When someone pays a due, it will show here." />}
-        {view.payments.map((p: any) => (
-          <div className={"payment-row" + (p.status === "waiting" ? " waiting" : "")} key={p.id}>
-            <span className="due-avatars" aria-hidden="true">
-              <Avatar name={name(p.fromId)} small />
-              <span className="due-arrow"><Icon name="arrow" size={13} /></span>
-              <Avatar name={name(p.toId)} small />
-            </span>
-            <div className="payment-main">
-              <b>{name(p.fromId)} paid {name(p.toId)}</b>
-              <span className="payment-sub">
-                {p.status === "confirmed" && <span className="pill">✓ He got the money</span>}
-                {p.status === "waiting" && <span className="wait-tag"><Icon name="clock" size={13} />Waiting for {name(p.toId)} to confirm</span>}
-                {p.status === "rejected" && <span className="pill bad">He did not get the money</span>}
-                <span className="muted">{fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
-              </span>
-            </div>
-            <div className="payment-amount">{money(p.amountCents)}</div>
-            {p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id && (
-              <div className="payment-actions">
-                <button className="btn small" disabled={busy} onClick={() => act("decidePayment", { id: p.id, confirm: true })}>I got the money</button>
-                <button className="btn danger-ghost" disabled={busy} onClick={async () => { if (await askConfirm({ title: "You did not get the money?", message: "The due will stay. The other person can pay again.", actionLabel: "Yes, I did not get it", danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>I did not get the money</button>
-                {view.me.isAdmin && (
-                  <button className="btn danger-ghost payment-delete-inline" disabled={busy}
-                    onClick={async () => { if (await askConfirm({ title: "Delete this payment?", message: "This payment record will be removed.", actionLabel: "Delete", danger: true })) act("deletePayment", { id: p.id }); }}>Delete</button>
+        {view.payments.length === 0 ? (
+          <Empty icon="swap" title={t("No payment yet")} text={t("When someone pays a due, it will show here.")} />
+        ) : (
+          <>
+            {waitingPayments.length > 0 && (
+              <section className="payment-group" aria-label={t("Waiting for confirmation")}>
+                <div className="payment-group-head">
+                  <h3><span className="payment-group-dot wait" aria-hidden="true" />{t("Waiting for confirmation")}</h3>
+                  <span className="payment-group-count">
+                    {waitingActionCount > 0 ? t("{count} for you", { count: waitingActionCount }) : waitingPayments.length}
+                  </span>
+                </div>
+                {waitingPayments.map(renderPayment)}
+              </section>
+            )}
+            {finishedPayments.length > 0 && (
+              <section className="payment-group" aria-label={t("Finished payments")}>
+                <div className="payment-group-head">
+                  <h3><span className="payment-group-dot done" aria-hidden="true" />{t("Finished payments")}</h3>
+                  <span className="payment-group-count">{finishedPayments.length}</span>
+                </div>
+                {visibleFinished.map(renderPayment)}
+                {finishedPayments.length > 5 && (
+                  <button type="button" className="btn ghost payment-show-all"
+                    aria-expanded={showAllPayments}
+                    onClick={() => setShowAllPayments((v) => !v)}>
+                    {showAllPayments
+                      ? t("Show less")
+                      : t("Show all payments ({count})", { count: finishedPayments.length })}
+                    <Icon name="chevD" size={15} />
+                  </button>
                 )}
-              </div>
+              </section>
             )}
-            {((p.status === "confirmed" && view.me.isAdmin) ||
-              (p.status !== "confirmed" && (view.me.isAdmin || p.addedBy === view.me.id))) &&
-              !(p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id) && (
-              <button className="btn danger-ghost payment-delete" disabled={busy}
-                onClick={async () => { if (await askConfirm(p.status === "confirmed"
-                  ? { title: "Delete this finished payment?", message: "If you delete this, the due will come back.", actionLabel: "Delete", danger: true }
-                  : { title: "Delete this payment?", message: "This payment record will be removed.", actionLabel: "Delete", danger: true })) act("deletePayment", { id: p.id }); }}>Delete</button>
-            )}
-          </div>
-        ))}
+          </>
+        )}
       </div>
     </>
   );
@@ -1529,52 +1630,52 @@ function Monthly({ view, name }: any) {
   };
   const picked = pickedDay ? byDay[pickedDay] : null;
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth();
-  const monthLabel = first.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  const monthLabel = first.toLocaleDateString(dateLocale(), { month: "long", year: "numeric" });
   return (
     <>
-      <PageHead eyebrow="Monthly" title="Monthly"
-        sub="No monthly reset. Totals keep going. Tap a day to see that day's purchases." />
+      <PageHead eyebrow={t("Monthly")} title={t("Monthly")}
+        sub={t("No monthly reset. Totals keep going. Tap a day to see that day's purchases.")} />
       <div className="month-summary">
         <div className="month-nav">
-          <button className="icon-btn" aria-label="Month before" onClick={() => move(-1)}>
+          <button className="icon-btn" aria-label={t("Month before")} onClick={() => move(-1)}>
             <Icon name="chevL" size={19} />
           </button>
           <h2>{monthLabel}</h2>
-          <button className="icon-btn" aria-label="Next month" onClick={() => move(1)}>
+          <button className="icon-btn" aria-label={t("Next month")} onClick={() => move(1)}>
             <Icon name="chevR" size={19} />
           </button>
           {!isThisMonth && (
             <button className="btn ghost small month-today-btn"
               onClick={() => { setYm({ y: now.getFullYear(), m: now.getMonth() }); setPickedDay(now.getDate()); }}>
-              This month
+              {t("This month")}
             </button>
           )}
         </div>
         <div className="month-stats">
           <div className="month-stat hero">
-            <span>Spent this month</span><b>{money(monthTotal)}</b>
+            <span>{t("Spent this month")}</span><b>{money(monthTotal)}</b>
           </div>
           <div className="month-stat">
-            <span>Each person share</span><b>{money(eachShare)}</b>
+            <span>{t("Each person share")}</span><b>{money(eachShare)}</b>
           </div>
           <div className="month-stat">
-            <span>Purchases</span><b>{monthExpenses.length}</b>
+            <span>{t("Purchases")}</span><b>{monthExpenses.length}</b>
           </div>
         </div>
-        <p className="month-alltime">Total spent all time: <b>{money(view.totalSpentCents)}</b></p>
+        <p className="month-alltime">{t("Total spent all time:")} <b>{money(view.totalSpentCents)}</b></p>
       </div>
       <div className="month-layout">
         <div className="month-col">
           <div className="card month-card">
             <div className="cal">
-              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div className="cal-head" key={d}>{d}</div>)}
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div className="cal-head" key={d}>{t(d)}</div>)}
               {Array.from({ length: startBlank }).map((_, i) => <div className="cal-day empty" key={"b" + i} />)}
               {Array.from({ length: daysInMonth }).map((_, i) => {
                 const day = i + 1;
                 const info = byDay[day];
                 return (
                   <button key={day} onClick={() => setPickedDay(day)}
-                    aria-label={`${day} ${monthLabel}${info ? `, spent ${money(info.total)}` : ""}`}
+                    aria-label={`${day} ${monthLabel}${info ? t(", spent {amount}", { amount: money(info.total) }) : ""}`}
                     className={"cal-day" + (isThisMonth && day === now.getDate() ? " today" : "") + (pickedDay === day ? " picked" : "")}>
                     <span className="cal-num">{day}</span>
                     {info && <><span className="cal-total">{info.total >= 100000
@@ -1591,13 +1692,13 @@ function Monthly({ view, name }: any) {
                 <h2>{pickedDay} {monthLabel}</h2>
                 {picked && <b>{money(picked.total)}</b>}
               </div>
-              {!picked && <p className="month-empty">Nothing bought this day.</p>}
+              {!picked && <p className="month-empty">{t("Nothing bought this day.")}</p>}
               {picked?.items.map((e: any) => (
                 <div className="month-item-row" key={e.id}>
                   <Avatar name={name(e.payerId)} />
                   <div className="month-item-id">
                     <b>{e.product}</b>
-                    <span>Paid by {name(e.payerId)}</span>
+                    <span>{t("Paid by {name}", { name: name(e.payerId) })}</span>
                   </div>
                   <b className="month-item-amount">{money(e.priceCents)}</b>
                 </div>
@@ -1607,8 +1708,8 @@ function Monthly({ view, name }: any) {
         </div>
         <div className="month-col">
           <div className="card month-card">
-            <div className="card-head"><div><h2>This month, person by person</h2>
-            <p className="sub">How much each flatmate paid this month.</p></div></div>
+            <div className="card-head"><div><h2>{t("This month, person by person")}</h2>
+            <p className="sub">{t("How much each flatmate paid this month.")}</p></div></div>
             {paidBy.map(({ member: m, paid }: any) => (
               <div className="month-person" key={m.id}>
                 <Avatar name={m.name} />
@@ -1616,11 +1717,11 @@ function Monthly({ view, name }: any) {
                   <div className="month-person-top">
                     <b>{m.name}</b>
                     <span className="month-person-money">
-                      <span>Paid this month</span> <b>{money(paid)}</b>
+                      <span>{t("Paid this month")}</span> <b>{money(paid)}</b>
                     </span>
                   </div>
                   <div className="month-bar" role="img"
-                    aria-label={`${m.name} paid ${monthTotal ? Math.round(paid / monthTotal * 100) : 0}% of this month`}>
+                    aria-label={t("{name} paid {percent}% of this month", { name: m.name, percent: monthTotal ? Math.round(paid / monthTotal * 100) : 0 })}>
                     <span style={{ width: `${Math.round(paid / maxPaid * 100)}%` }} />
                   </div>
                 </div>
@@ -1628,15 +1729,15 @@ function Monthly({ view, name }: any) {
             ))}
           </div>
           <div className="card month-card">
-            <div className="card-head"><div><h2>Top items this month</h2>
-            <p className="sub">Where the money went most.</p></div></div>
-            {topItems.length === 0 && <p className="month-empty">No purchase this month yet.</p>}
+            <div className="card-head"><div><h2>{t("Top items this month")}</h2>
+            <p className="sub">{t("Where the money went most.")}</p></div></div>
+            {topItems.length === 0 && <p className="month-empty">{t("No purchase this month yet.")}</p>}
             {topItems.map((item, i) => (
               <div className="month-top-row" key={item.label + i}>
                 <span className="month-rank">{i + 1}</span>
                 <div className="month-item-id">
                   <b>{item.label}</b>
-                  <span>{item.count} time{item.count > 1 ? "s" : ""}</span>
+                  <span>{t(item.count === 1 ? "{count} time" : "{count} times", { count: item.count })}</span>
                 </div>
                 <b className="month-item-amount">{money(item.total)}</b>
               </div>
@@ -1651,10 +1752,10 @@ function Monthly({ view, name }: any) {
 function History({ view }: any) {
   return (
     <>
-      <PageHead eyebrow="History" title="History"
-        sub="Everything that changed, who did it, and when. History older than 2 months is removed automatically." />
+      <PageHead eyebrow={t("History")} title={t("History")}
+        sub={t("Everything that changed, who did it, and when. History older than 2 months is removed automatically.")} />
       <div className="card">
-        {view.history.length === 0 && <Empty icon="history" title="Nothing yet" text="Every change will show here, openly for all flatmates." />}
+        {view.history.length === 0 && <Empty icon="history" title={t("Nothing yet")} text={t("Every change will show here, openly for all flatmates.")} />}
         <div className="timeline">
           {view.history.map((h: any) => (
             <div className="tl-item" key={h.id}>
@@ -1677,8 +1778,8 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
   const [confirmPw, setConfirmPw] = useState("");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const copyCode = async () => {
-    try { await navigator.clipboard.writeText(view.inviteCode); show("Invite code copied."); }
-    catch { show("Long-press the code to copy it.", true); }
+    try { await navigator.clipboard.writeText(view.inviteCode); show(t("Invite code copied.")); }
+    catch { show(t("Long-press the code to copy it."), true); }
   };
   const backupFileRef = useRef<HTMLInputElement>(null);
   const downloadBackup = async (kind: "json" | "excel") => {
@@ -1688,7 +1789,7 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
         { cache: "no-store" });
       if (!r.ok) {
         const data = await r.json().catch(() => null);
-        show(data?.message ?? "Backup could not be downloaded. Please try again.", true);
+        show(translateServerMessage(data?.message ?? "Backup could not be downloaded. Please try again.", LANG), true);
         return;
       }
       const blob = await r.blob();
@@ -1700,141 +1801,141 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      show(kind === "excel" ? "Excel file downloaded." : "Backup downloaded. Keep it safe.");
+      show(t(kind === "excel" ? "Excel file downloaded." : "Backup downloaded. Keep it safe."));
     } catch {
-      show("No internet connection. Please try again.", true);
+      show(t("No internet connection. Please try again."), true);
     } finally { setDownloading(false); }
   };
   const restoreFromFile = async (file: File) => {
     if (file.size > 2_000_000) {
-      show("This backup file is too big. Please choose a correct Flat Manager backup file.", true);
+      show(t("This backup file is too big. Please choose a correct Flat Manager backup file."), true);
       return;
     }
     let text = "";
     try { text = await file.text(); }
-    catch { show("This file could not be read. Please choose the backup file again.", true); return; }
+    catch { show(t("This file could not be read. Please choose the backup file again."), true); return; }
     // The server checks the file first; nothing changes yet.
     const checked = await act("checkBackup", { backup: text });
     if (!checked?.backupPreview) return;
     const pv = checked.backupPreview;
     const pw = await askConfirm({
-      title: "Restore this backup?",
-      message: `Backup of ${pv.flatName}, downloaded on ${fmtDate(pv.exportedAt)}. `
-        + `It has ${pv.purchases} purchases and ${pv.payments} payments. `
+      title: t("Restore this backup?"),
+      message: t("Backup of {flat}, downloaded on {date}. It has {purchases} purchases and {payments} payments. "
         + "This will replace the purchases, payments and history in this flat. "
         + "Members and accounts will stay.",
-      actionLabel: "Restore backup", danger: true,
-      passwordPrompt: "Write your password to restore the backup",
+        { flat: pv.flatName, date: fmtDate(pv.exportedAt), purchases: pv.purchases, payments: pv.payments }),
+      actionLabel: t("Restore backup"), danger: true,
+      passwordPrompt: t("Write your password to restore the backup"),
     });
     if (pw) act("restoreBackup", { backup: text, password: pw });
   };
   return (
     <>
-      <PageHead eyebrow="Members" title={view.flatName ?? "Members"}
-        sub="Managers manage the flat. The main manager can never be removed." />
+      <PageHead eyebrow={t("Members")} title={view.flatName ?? t("Members")}
+        sub={t("Managers manage the flat. The main manager can never be removed.")} />
       {view.me.isAdmin && view.inviteCode && (
         <div className="invite-card">
           <div className="invite-text">
-            <h2>Flat invite code</h2>
-            <p>One code works for one flatmate only. After they join, a new code comes automatically.</p>
+            <h2>{t("Flat invite code")}</h2>
+            <p>{t("One code works for one flatmate only. After they join, a new code comes automatically.")}</p>
           </div>
           <div className="invite-code">{view.inviteCode}</div>
           <div className="invite-actions">
-            <button className="btn gold" onClick={copyCode}>Copy code</button>
+            <button className="btn gold" onClick={copyCode}>{t("Copy code")}</button>
             <button className="btn invite-ghost" disabled={busy}
-              onClick={async () => { if (await askConfirm({ title: "Make a new invite code?", message: "The old code will not work. Give the new code to new flatmates.", actionLabel: "Make new code" })) act("newInviteCode"); }}>
-              Make new code
+              onClick={async () => { if (await askConfirm({ title: t("Make a new invite code?"), message: t("The old code will not work. Give the new code to new flatmates."), actionLabel: t("Make new code") })) act("newInviteCode"); }}>
+              {t("Make new code")}
             </button>
           </div>
           {view.me.isMainAdmin && (
             <div className="rename-row">
-              <label htmlFor="flat-name-input">Flat name</label>
+              <label htmlFor="flat-name-input">{t("Flat name")}</label>
               <input id="flat-name-input" value={flatNameInput} onChange={(e) => setFlatNameInput(e.target.value)}
-                placeholder="Write the flat name" />
+                placeholder={t("Write the flat name")} />
               <button className="btn invite-ghost" disabled={busy || !flatNameInput.trim() || flatNameInput.trim() === view.flatName}
-                onClick={() => act("renameFlat", { name: flatNameInput })}>Save name</button>
+                onClick={() => act("renameFlat", { name: flatNameInput })}>{t("Save name")}</button>
             </div>
           )}
         </div>
       )}
       <div className="card-head members-head"><div>
-        <h2>Flatmates</h2>
-        <p className="sub">{view.me.isAdmin
+        <h2>{t("Flatmates")}</h2>
+        <p className="sub">{t(view.me.isAdmin
           ? "Tap the dots button to manage a flatmate."
-          : "Normal members manage only their own entries."}</p>
+          : "Normal members manage only their own entries.")}</p>
       </div></div>
       <div className="member-list">
         {view.members.filter((m: any) => m.active).map((m: any) => (
           <div className="member-item" key={m.id}>
             <span className="member-avatar"><Avatar name={m.name} /></span>
             <div className="member-id">
-              <div className="member-name">{m.name}{m.id === view.me.id ? " (you)" : ""}</div>
+              <div className="member-name">{m.id === view.me.id ? t("{name} (you)", { name: m.name }) : m.name}</div>
               <div className="member-pills">
-                {m.isMainAdmin ? <span className="pill admin">Main manager</span>
-                  : m.isAdmin ? <span className="pill admin">Manager</span>
-                  : <span className="pill">Member</span>}
-                {!m.hasAccount && <span className="pill wait">No account yet</span>}
+                {m.isMainAdmin ? <span className="pill admin">{t("Main manager")}</span>
+                  : m.isAdmin ? <span className="pill admin">{t("Manager")}</span>
+                  : <span className="pill">{t("Member")}</span>}
+                {!m.hasAccount && <span className="pill wait">{t("No account yet")}</span>}
               </div>
             </div>
             <div className={"member-money " + (m.balanceCents < 0 ? "due" : m.balanceCents > 0 ? "back" : "clear")}>
-              <span>{m.balanceCents < 0 ? "Has due" : m.balanceCents > 0 ? "Will get back" : "All clear"}</span>
+              <span>{t(m.balanceCents < 0 ? "Has due" : m.balanceCents > 0 ? "Will get back" : "All clear")}</span>
               <b>{m.balanceCents === 0 ? "✓" : money(Math.abs(m.balanceCents))}</b>
             </div>
             {view.me.isAdmin && !m.isMainAdmin && m.id !== view.me.id && (
               <div className="member-menu-wrap">
                 <button type="button" className="member-menu-btn" disabled={busy}
-                  aria-label={`Manage ${m.name}`} aria-haspopup="menu" aria-expanded={openMenu === m.id}
+                  aria-label={t("Manage {name}", { name: m.name })} aria-haspopup="menu" aria-expanded={openMenu === m.id}
                   onClick={() => setOpenMenu(openMenu === m.id ? null : m.id)}>
                   <Icon name="dots" size={20} />
                 </button>
                 {openMenu === m.id && (
                   <>
-                    <button type="button" className="menu-catcher" aria-label="Close menu"
+                    <button type="button" className="menu-catcher" aria-label={t("Close menu")}
                       onClick={() => setOpenMenu(null)} />
                     <div className="member-menu" role="menu">
                       {!m.isAdmin ? (
                         <button type="button" role="menuitem" disabled={busy}
                           onClick={async () => { setOpenMenu(null); const pw = await askConfirm({
-                            title: `Make ${m.name} a manager?`,
-                            message: `${m.name} will become a manager. He can do everything a manager can do: manage members, see the invite code, fix any entry, and make or remove other managers.`,
-                            actionLabel: "Make manager",
-                            passwordPrompt: `Write your password to make ${m.name} a manager`,
+                            title: t("Make {name} a manager?", { name: m.name }),
+                            message: t("{name} will become a manager. He can do everything a manager can do: manage members, see the invite code, fix any entry, and make or remove other managers.", { name: m.name }),
+                            actionLabel: t("Make manager"),
+                            passwordPrompt: t("Write your password to make {name} a manager", { name: m.name }),
                           }); if (pw) act("setAdminRole", { id: m.id, makeAdmin: true, password: pw }); }}>
-                          <Icon name="shield" size={17} />Make manager
+                          <Icon name="shield" size={17} />{t("Make manager")}
                         </button>
                       ) : (
                         <button type="button" role="menuitem" disabled={busy}
                           onClick={async () => { setOpenMenu(null); if (await askConfirm({
-                            title: `Remove ${m.name}'s manager role?`,
-                            message: `${m.name} will become a normal member. He can still use the app and manage his own entries.`,
-                            actionLabel: "Remove manager", danger: true,
+                            title: t("Remove {name}'s manager role?", { name: m.name }),
+                            message: t("{name} will become a normal member. He can still use the app and manage his own entries.", { name: m.name }),
+                            actionLabel: t("Remove manager"), danger: true,
                           })) act("setAdminRole", { id: m.id, makeAdmin: false }); }}>
-                          <Icon name="shield" size={17} />Remove manager
+                          <Icon name="shield" size={17} />{t("Remove manager")}
                         </button>
                       )}
                       {m.hasAccount && (
                         <button type="button" role="menuitem" disabled={busy}
                           onClick={async () => { setOpenMenu(null);
                             if (await askConfirm({
-                              title: `Reset ${m.name}'s password?`,
-                              message: `${m.name} will get a one-time code from you. He logs in with his email and the code, then sets a new password. The code works one time only, for 24 hours.`,
-                              actionLabel: "Make one-time code",
+                              title: t("Reset {name}'s password?", { name: m.name }),
+                              message: t("{name} will get a one-time code from you. He logs in with his email and the code, then sets a new password. The code works one time only, for 24 hours.", { name: m.name }),
+                              actionLabel: t("Make one-time code"),
                             })) {
                               const data = await act("resetPassword", { id: m.id });
                               if (data?.resetCode) setResetCodeFor({ name: m.name, code: data.resetCode });
                             }
                           }}>
-                          <Icon name="mail" size={17} />Reset password
+                          <Icon name="mail" size={17} />{t("Reset password")}
                         </button>
                       )}
                       <div className="member-menu-sep" />
                       <button type="button" role="menuitem" className="danger" disabled={busy}
                         onClick={async () => { setOpenMenu(null); if (await askConfirm({
-                          title: `Remove ${m.name}?`,
-                          message: `All of ${m.name}'s information and calculations will be deleted. His purchases and payments will be removed and everyone's due will be calculated again. This cannot be undone.`,
-                          actionLabel: "Remove", danger: true,
+                          title: t("Remove {name}?", { name: m.name }),
+                          message: t("All of {name}'s information and calculations will be deleted. His purchases and payments will be removed and everyone's due will be calculated again. This cannot be undone.", { name: m.name }),
+                          actionLabel: t("Remove"), danger: true,
                         })) act("removeMember", { id: m.id }); }}>
-                        <Icon name="trash" size={17} />Remove flatmate
+                        <Icon name="trash" size={17} />{t("Remove flatmate")}
                       </button>
                     </div>
                   </>
@@ -1848,13 +1949,13 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
         <div className="backup-card">
           <span className="backup-ico"><Icon name="download" size={22} /></span>
           <div className="backup-text">
-            <h2>Backup</h2>
-            <p>All flat records in one file. Keep it safe, restore it here later.</p>
+            <h2>{t("Backup")}</h2>
+            <p>{t("All flat records in one file. Keep it safe, restore it here later.")}</p>
           </div>
           <div className="backup-actions">
             <button className="btn backup-btn" disabled={busy || downloading}
               onClick={() => downloadBackup("json")}>
-              <Icon name="download" size={17} />{downloading ? "Downloading…" : "Download backup"}
+              <Icon name="download" size={17} />{t(downloading ? "Downloading…" : "Download backup")}
             </button>
             <button className="btn ghost small" disabled={busy || downloading}
               onClick={() => downloadBackup("excel")}>
@@ -1865,7 +1966,7 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
               <Icon name="upload" size={15} />Restore
             </button>
             <input ref={backupFileRef} type="file" accept=".json,application/json"
-              aria-label="Choose backup file" style={{ display: "none" }}
+              aria-label={t("Choose backup file")} style={{ display: "none" }}
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 e.target.value = "";
@@ -1878,12 +1979,12 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
         <div className="account-main">
           <span className="member-avatar account-avatar"><Avatar name={view.me.name} /></span>
           <div className="account-id">
-            <div className="account-eyebrow">Your account</div>
+            <div className="account-eyebrow">{t("Your account")}</div>
             <div className="member-name">{view.me.name}</div>
             <div className="account-meta">
-              {view.me.isMainAdmin ? <span className="pill admin">Main manager</span>
-                : view.me.isAdmin ? <span className="pill admin">Manager</span>
-                : <span className="pill">Member</span>}
+              {view.me.isMainAdmin ? <span className="pill admin">{t("Main manager")}</span>
+                : view.me.isAdmin ? <span className="pill admin">{t("Manager")}</span>
+                : <span className="pill">{t("Member")}</span>}
               <span className="account-email"><Icon name="mail" size={15} />{view.me.email}</span>
             </div>
           </div>
@@ -1891,25 +1992,25 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
             {!showChangePw && (
               <button className="btn ghost small" disabled={busy}
                 onClick={() => setShowChangePw(true)}>
-                <Icon name="shield" size={16} />Change password
+                <Icon name="shield" size={16} />{t("Change password")}
               </button>
             )}
             <button className="btn small logout-btn account-logout" disabled={busy} onClick={confirmLogout}>
-              <Icon name="logout" size={16} />Log out
+              <Icon name="logout" size={16} />{t("Log out")}
             </button>
           </div>
         </div>
         {showChangePw && (
           <div className="change-pw">
-            <label>Current password</label>
+            <label>{t("Current password")}</label>
             <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)}
-              placeholder="Write your current password" autoComplete="current-password" />
-            <label>New password</label>
+              placeholder={t("Write your current password")} autoComplete="current-password" />
+            <label>{t("New password")}</label>
             <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)}
-              placeholder="Make a password only you know" autoComplete="new-password" />
-            <label>Write the new password again</label>
+              placeholder={t("Make a password only you know")} autoComplete="new-password" />
+            <label>{t("Write the new password again")}</label>
             <input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)}
-              placeholder="Same password again" autoComplete="new-password" />
+              placeholder={t("Same password again")} autoComplete="new-password" />
             <div className="row" style={{ marginTop: 16 }}>
               <button className="btn small" disabled={busy}
                 onClick={async () => {
@@ -1917,9 +2018,9 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
                     { currentPassword: curPw, newPassword: newPw, confirm: confirmPw })) {
                     setShowChangePw(false); setCurPw(""); setNewPw(""); setConfirmPw("");
                   }
-                }}>Save new password</button>
+                }}>{t("Save new password")}</button>
               <button className="btn ghost small" disabled={busy}
-                onClick={() => setShowChangePw(false)}>Cancel</button>
+                onClick={() => setShowChangePw(false)}>{t("Cancel")}</button>
             </div>
           </div>
         )}
