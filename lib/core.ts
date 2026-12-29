@@ -3,11 +3,20 @@ import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypt
 export type Member = {
   id: string; name: string; isAdmin: boolean; isMainAdmin?: boolean; active: boolean;
   email: string | null; passwordHash: string | null; createdAt: string;
+  /** One-time password reset code (hashed only) + expiry. Manager-issued:
+   *  there is no email service, so no email reset is faked. If the main
+   *  manager forgets and no other manager exists, an email service will
+   *  be needed later — a manager can never reset the main manager. */
+  resetCodeHash?: string | null; resetCodeExpiresAt?: string | null;
+  /** Set after logging in with a one-time code: must set a new password. */
+  mustChangePassword?: boolean;
 };
 export type Share = { memberId: string; shareCents: number };
 export type Expense = {
   id: string; product: string; priceCents: number; payerId: string;
   shares: Share[]; date: string; addedBy: string; createdAt: string; updatedAt: string;
+  /** Who this purchase is split between. Absent on old purchases = everyone at that time (their shares). */
+  participants?: string[];
 };
 export type Payment = {
   id: string; fromId: string; toId: string; amountCents: number; note: string;
@@ -15,57 +24,113 @@ export type Payment = {
   createdAt: string; decidedBy: string | null; decidedAt: string | null;
 };
 export type HistoryItem = { id: string; text: string; actorId: string | null; createdAt: string };
-export type Session = { tokenHash: string; memberId: string; expiresAt: string };
-export type State = {
+export type Session = { tokenHash: string; memberId: string; groupId?: string; expiresAt: string };
+
+/** One separate flat group. Its members/records never mix with another flat. */
+export type Flat = {
+  id: string; name: string;
+  /** The first flat (Shouvik's). Only it uses the ADMIN_EMAIL main-manager rule. */
+  original?: boolean;
   members: Member[]; expenses: Expense[]; payments: Payment[];
-  history: HistoryItem[]; sessions: Session[]; inviteCode: string;
-  /** Marker for the one-time fresh-start reset below. Absent in older data. */
+  history: HistoryItem[]; inviteCode: string;
+};
+export type State = {
+  groups: Flat[]; sessions: Session[];
+  /** Marker for the one-time fresh-start reset. Absent in older data. */
   resetEpoch?: string;
+  /** Marker for the one-time move into separate flat groups. */
+  groupsEpoch?: string;
 };
 
-/**
- * One-time fresh start (requested 2026-12-29, before giving the app to the
- * flatmates): on the first state load after deploy, all purchases, payments
- * and history are cleared and every due/balance goes back to zero, while
- * members, accounts, roles, sessions and the invite code are kept. The
- * epoch is then stored, so it never runs again. To reset again in future,
- * change this value to a new unique string.
- */
 export const RESET_EPOCH = "fresh-start-2026-12-29";
-
-/** Runs the one-time reset if needed. Returns true when state changed. */
-export function applyOneTimeReset(state: State): boolean {
-  if (state.resetEpoch === RESET_EPOCH) return false;
-  state.expenses = [];
-  state.payments = [];
-  state.history = [];
-  state.resetEpoch = RESET_EPOCH;
-  return true;
-}
-
+export const GROUPS_EPOCH = "flat-groups-2026-12-30";
 export const uid = (): string => randomBytes(9).toString("hex");
-/** Fresh invite code, always different from the current one. */
-function freshInviteCode(state: State): string {
-  let code = randomBytes(4).toString("hex").toUpperCase();
-  while (code === state.inviteCode.toUpperCase()) code = randomBytes(4).toString("hex").toUpperCase();
-  return code;
-}
-const BAD_CODE = "This code is not working. Ask manager for the new flat invite code.";
 export const nowISO = (): string => new Date().toISOString();
 export const money = (cents: number): string =>
   "৳" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
+const BAD_CODE = "This code is not working. Ask manager for the new flat invite code.";
+
+/**
+ * One-time migration into separate flat groups (2026-12-30): old saved
+ * data (one flat at the top level) becomes Group 1, "Shouvik's flat",
+ * keeping members, accounts, roles, invite code, sessions and records
+ * exactly as they were. Runs once; already-grouped data is untouched.
+ */
+export function migrateToGroups(state: State): boolean {
+  const raw = state as unknown as Record<string, unknown>;
+  if (Array.isArray(raw.groups)) {
+    if (state.groupsEpoch === GROUPS_EPOCH) return false;
+    state.groupsEpoch = GROUPS_EPOCH;
+    return true;
+  }
+  if (!Array.isArray(raw.members)) return false;
+  const flat: Flat = {
+    id: uid(), name: "Shouvik's flat", original: true,
+    members: raw.members as Member[],
+    expenses: (raw.expenses as Expense[]) ?? [],
+    payments: (raw.payments as Payment[]) ?? [],
+    history: (raw.history as HistoryItem[]) ?? [],
+    inviteCode: String(raw.inviteCode ?? randomBytes(4).toString("hex").toUpperCase()),
+  };
+  state.groups = [flat];
+  state.sessions = ((raw.sessions as Session[]) ?? [])
+    .map((x) => ({ ...x, groupId: flat.id }));
+  state.groupsEpoch = GROUPS_EPOCH;
+  delete raw.members; delete raw.expenses; delete raw.payments;
+  delete raw.history; delete raw.inviteCode;
+  return true;
+}
+
+/**
+ * One-time fresh start (2026-12-29): first load after that deploy cleared
+ * purchases/payments/history once. Kept for old data; the epoch is stored
+ * so it never runs again. Also runs the groups migration first.
+ */
+export function applyOneTimeReset(state: State): boolean {
+  let changed = migrateToGroups(state);
+  if (state.resetEpoch !== RESET_EPOCH) {
+    for (const g of state.groups ?? []) {
+      g.expenses = []; g.payments = []; g.history = [];
+    }
+    state.resetEpoch = RESET_EPOCH;
+    changed = true;
+  }
+  return changed;
+}
+
+/** Fresh invite code, different from every flat's current code. */
+function freshInviteCode(root: State): string {
+  let code = randomBytes(4).toString("hex").toUpperCase();
+  while ((root.groups ?? []).some((g) => g.inviteCode.toUpperCase() === code))
+    code = randomBytes(4).toString("hex").toUpperCase();
+  return code;
+}
 
 export function seedState(): State {
   const names = ["Shouvik", "Shihan", "Siam", "Kamal"];
   return {
-    members: names.map((name, i) => ({
-      id: uid(), name, isAdmin: i === 0, isMainAdmin: i === 0, active: true,
-      email: null, passwordHash: null, createdAt: nowISO(),
-    })),
-    expenses: [], payments: [], history: [], sessions: [],
-    inviteCode: randomBytes(4).toString("hex").toUpperCase(),
+    groups: [{
+      id: uid(), name: "Shouvik's flat", original: true,
+      members: names.map((name, i) => ({
+        id: uid(), name, isAdmin: i === 0, isMainAdmin: i === 0, active: true,
+        email: null, passwordHash: null, createdAt: nowISO(),
+      })),
+      expenses: [], payments: [], history: [],
+      inviteCode: randomBytes(4).toString("hex").toUpperCase(),
+    }],
+    sessions: [],
     resetEpoch: RESET_EPOCH,
+    groupsEpoch: GROUPS_EPOCH,
   };
+}
+
+/** The flat a member belongs to (member ids are unique across flats). */
+export function flatOfMember(root: State, memberId: string | null): Flat | null {
+  if (!memberId) return null;
+  return root.groups.find((g) => g.members.some((m) => m.id === memberId)) ?? null;
+}
+export function originalFlat(root: State): Flat {
+  return root.groups.find((g) => g.original) ?? root.groups[0];
 }
 
 export function hashPassword(password: string): string {
@@ -81,25 +146,27 @@ export function checkPassword(password: string, stored: string | null): boolean 
 }
 export const tokenHash = (token: string): string => createHash("sha256").update(token).digest("hex");
 
-export function pruneHistory(state: State, now: Date = new Date()): void {
+export function pruneHistory(root: State, now: Date = new Date()): void {
+  migrateToGroups(root);
   const cut = new Date(now);
   cut.setMonth(cut.getMonth() - 2);
-  state.history = state.history.filter((h) => new Date(h.createdAt) >= cut);
-  state.sessions = state.sessions.filter((s) => new Date(s.expiresAt) > now);
+  for (const g of root.groups)
+    g.history = g.history.filter((h) => new Date(h.createdAt) >= cut);
+  root.sessions = root.sessions.filter((s) => new Date(s.expiresAt) > now);
 }
 
 /** Shouvik is the main manager. Older saved data has no flag: mark the first admin. */
-export function ensureMainAdmin(state: State): void {
+export function ensureMainAdmin(state: Flat): void {
   if (state.members.some((m) => m.isMainAdmin)) return;
   const first = state.members.find((m) => m.isAdmin) ?? state.members[0];
   if (first) { first.isMainAdmin = true; first.isAdmin = true; }
 }
 export const isMainAdmin = (m: Member): boolean => m.isMainAdmin === true;
 
-export function memberName(state: State, id: string): string {
+export function memberName(state: Flat, id: string): string {
   return state.members.find((m) => m.id === id)?.name ?? "Removed flatmate";
 }
-function addHistory(state: State, actorId: string | null, text: string): void {
+function addHistory(state: Flat, actorId: string | null, text: string): void {
   state.history.unshift({ id: uid(), text, actorId, createdAt: nowISO() });
 }
 
@@ -114,7 +181,7 @@ export function splitShares(priceCents: number, memberIds: string[]): Share[] {
 }
 
 /** Net cents per member: positive = will get back, negative = has due. */
-export function balances(state: State): Map<string, number> {
+export function balances(state: Flat): Map<string, number> {
   const bal = new Map<string, number>();
   for (const m of state.members) bal.set(m.id, 0);
   for (const e of state.expenses) {
@@ -138,13 +205,13 @@ export type DueLine = {
 };
 
 /** Total waiting payment requests from one flatmate to another. */
-export function waitingCents(state: State, fromId: string, toId: string): number {
+export function waitingCents(state: Flat, fromId: string, toId: string): number {
   return state.payments
     .filter((p) => p.status === "waiting" && p.fromId === fromId && p.toId === toId)
     .reduce((s, p) => s + p.amountCents, 0);
 }
 
-export function whoWillPayWhom(state: State): DueLine[] {
+export function whoWillPayWhom(state: Flat): DueLine[] {
   const bal = balances(state);
   const debtors = [...bal.entries()].filter(([, v]) => v < 0).map(([id, v]) => ({ id, amt: -v })).sort((a, b) => b.amt - a.amt);
   const creditors = [...bal.entries()].filter(([, v]) => v > 0).map(([id, v]) => ({ id, amt: v })).sort((a, b) => b.amt - a.amt);
@@ -167,7 +234,7 @@ export function whoWillPayWhom(state: State): DueLine[] {
   return lines;
 }
 
-export function calendarMonth(state: State, year: number, month: number) {
+export function calendarMonth(state: Flat, year: number, month: number) {
   // month: 0-11. Returns per-day totals and purchases for that month.
   const days: Record<number, { totalCents: number; expenses: Expense[] }> = {};
   let monthTotalCents = 0;
@@ -187,7 +254,7 @@ export function calendarMonth(state: State, year: number, month: number) {
 export class AppError extends Error {}
 function fail(msg: string): never { throw new AppError(msg); }
 
-function requireMember(state: State, actorId: string | null): Member {
+function requireMember(state: Flat, actorId: string | null): Member {
   const m = state.members.find((x) => x.id === actorId && x.active);
   if (!m) fail("Please log in first.");
   return m as Member;
@@ -208,47 +275,106 @@ export type AuthOptions = {
   localDev?: boolean;
 };
 
+/** One-time reset code like "KJTC-62PD" (no confusing 0/O/1/I letters). */
+export function makeResetCode(): { code: string; raw: string } {
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const raw = [...randomBytes(8)].map((b) => alphabet[b % alphabet.length]).join("");
+  return { code: raw.slice(0, 4) + "-" + raw.slice(4), raw };
+}
+
 /** Names a new flatmate may claim. Only ever sent after a correct invite code. */
-export function joinOptions(state: State): { id: string; name: string }[] {
+export function joinOptions(state: Flat): { id: string; name: string }[] {
   return state.members
     .filter((m) => m.active && !m.passwordHash && !isMainAdmin(m))
     .map((m) => ({ id: m.id, name: m.name }));
 }
 
-/** All write actions. Returns { sessionToken? } for login/create. Throws AppError with easy words. */
+/** All write actions. Returns { sessionToken? } for login/create. Throws AppError with easy words.
+ *  The flat is always found on the server from the session / invite code —
+ *  a group id from the browser is never trusted. */
 export function applyAction(
-  state: State, actorId: string | null, action: string,
+  root: State, actorId: string | null, action: string,
   args: Record<string, unknown>, opts: AuthOptions = {},
-): { sessionToken?: string; message: string; joinOptions?: { id: string; name: string }[] } {
+): { sessionToken?: string; message: string;
+     joinOptions?: { id: string; name: string }[]; flatName?: string; resetCode?: string;
+} {
   const adminEmail = (opts.adminEmail ?? "").trim().toLowerCase();
-  pruneHistory(state);
-  ensureMainAdmin(state);
+  migrateToGroups(root);
+  pruneHistory(root);
+  for (const g of root.groups) ensureMainAdmin(g);
+  // One email = one account in the whole app, so login always finds one flat.
+  const emailTaken = (email: string) =>
+    root.groups.some((g) => g.members.some((m) => m.email === email && m.passwordHash));
+  const flatByCode = (code: string) =>
+    root.groups.find((g) => g.inviteCode.toUpperCase() === code.toUpperCase()) ?? null;
+  const checkEmailPassword = (email: string, password: string) => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail("Please write a correct email.");
+    if (password.length < 6) fail("Password must be at least 6 letters or numbers.");
+    if (emailTaken(email))
+      fail("This email already has an account. Please log in.");
+  };
 
   if (action === "checkInviteCode") {
-    // Logged-out visitors see no names until the flat invite code is correct.
-    if (clean(args.code).toUpperCase() !== state.inviteCode.toUpperCase())
-      fail(BAD_CODE);
-    return { message: "Code is correct. Choose your name.", joinOptions: joinOptions(state) };
+    // Logged-out visitors see no names until a flat invite code is correct.
+    const flat = flatByCode(clean(args.code));
+    if (!flat) fail(BAD_CODE);
+    return {
+      message: "Code is correct. Choose your name.",
+      joinOptions: joinOptions(flat), flatName: flat.name,
+    };
+  }
+
+  if (action === "createFlat") {
+    const flatName = clean(args.flatName, 40);
+    const yourName = clean(args.name, 40);
+    const email = clean(args.email).toLowerCase();
+    const password = String(args.password ?? "");
+    if (!flatName) fail("Please write your flat name.");
+    if (!yourName) fail("Please write your name.");
+    checkEmailPassword(email, password);
+    const creator: Member = {
+      id: uid(), name: yourName, isAdmin: true, isMainAdmin: true, active: true,
+      email, passwordHash: hashPassword(password), createdAt: nowISO(),
+    };
+    const flat: Flat = {
+      id: uid(), name: flatName, members: [creator],
+      expenses: [], payments: [], history: [], inviteCode: freshInviteCode(root),
+    };
+    root.groups.push(flat);
+    addHistory(flat, creator.id, `${yourName} created the flat "${flatName}" and is the main manager.`);
+    return {
+      sessionToken: startSession(root, creator.id, flat.id),
+      message: `Welcome, ${yourName}. Your flat is ready.`,
+    };
   }
 
   if (action === "createAccount") {
     const email = clean(args.email).toLowerCase();
     const password = String(args.password ?? "");
     const code = clean(args.code).toUpperCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail("Please write a correct email.");
-    if (password.length < 6) fail("Password must be at least 6 letters or numbers.");
-    if (state.members.some((m) => m.email === email && m.passwordHash)) fail("This email already has an account. Please log in.");
+    checkEmailPassword(email, password);
+
+    // Joining: the invite code decides which flat. Main-manager claim is
+    // only for the original flat. A name from another flat is not found here.
+    const claimingOriginalMain = args.mainManager === true ||
+      originalFlat(root).members.some((m) => m.id === clean(args.memberId) && isMainAdmin(m));
+    const state: Flat | null = claimingOriginalMain
+      ? originalFlat(root) : flatByCode(code);
+    if (!state) fail(BAD_CODE);
+    const flat = state as Flat;
 
     let member: Member | undefined;
     const claimId = args.mainManager === true
-      ? (state.members.find((m) => isMainAdmin(m))?.id ?? "")
+      ? (flat.members.find((m) => isMainAdmin(m))?.id ?? "")
       : clean(args.memberId);
     const newName = clean(args.name, 40);
     if (claimId) {
-      member = state.members.find((m) => m.id === claimId);
+      member = flat.members.find((m) => m.id === claimId);
       if (!member) fail("This name was not found.");
       if (member.passwordHash) fail("This person already has an account. Please log in.");
       if (isMainAdmin(member)) {
+        if (!flat.original)
+          fail("This name is for the main manager of that flat.");
         if (adminEmail) {
           if (email !== adminEmail)
             fail("This name is for the main manager. Use the main manager email.");
@@ -258,53 +384,165 @@ export function applyAction(
         } else if (!opts.localDev) {
           fail("Main manager is not ready yet. Please set the main manager email (ADMIN_EMAIL) on Vercel.");
         }
-      } else if (code !== state.inviteCode.toUpperCase()) {
-        fail(BAD_CODE);
       }
     } else {
       if (!newName) fail("Please write your name.");
-      if (code !== state.inviteCode.toUpperCase()) fail(BAD_CODE);
-      const removed = state.members.find((m) => !m.active && m.name.toLowerCase() === newName.toLowerCase());
+      const removed = flat.members.find((m) => !m.active && m.name.toLowerCase() === newName.toLowerCase());
       if (removed) { member = removed; member.active = true; }
       else {
-        if (state.members.some((m) => m.active && m.name.toLowerCase() === newName.toLowerCase()))
+        if (flat.members.some((m) => m.active && m.name.toLowerCase() === newName.toLowerCase()))
           fail("This name is already in the flat. Choose your name from the list.");
         member = { id: uid(), name: newName, isAdmin: false, active: true, email: null, passwordHash: null, createdAt: nowISO() };
-        state.members.push(member);
+        flat.members.push(member);
       }
     }
     member.email = email;
     member.passwordHash = hashPassword(password);
     member.active = true;
-    // One-time invite code: a successful join burns the code and a new one
-    // is made automatically for the manager. Checking the code does not burn it.
-    if (!isMainAdmin(member)) state.inviteCode = freshInviteCode(state);
-    addHistory(state, member.id, `${member.name} created an account and joined the flat.`);
-    return { sessionToken: startSession(state, member.id), message: `Welcome, ${member.name}.` };
+    // One-time invite code per flat: a successful join burns that flat's
+    // code and a new one is made automatically. Checking does not burn it.
+    if (!isMainAdmin(member)) flat.inviteCode = freshInviteCode(root);
+    addHistory(flat, member.id, `${member.name} created an account and joined the flat.`);
+    return { sessionToken: startSession(root, member.id, flat.id), message: `Welcome, ${member.name}.` };
   }
 
   if (action === "login") {
     const email = clean(args.email).toLowerCase();
-    const member = state.members.find((m) => m.email === email && m.active);
-    if (!member || !checkPassword(String(args.password ?? ""), member.passwordHash))
-      fail("Email or password is not correct.");
-    const m = member as Member;
-    if (adminEmail && email === adminEmail && !isMainAdmin(m)) {
-      for (const x of state.members) x.isMainAdmin = false;
-      m.isMainAdmin = true; m.isAdmin = true;
-      addHistory(state, m.id, `${m.name} is the main manager.`);
+    let found: { flat: Flat; member: Member } | null = null;
+    for (const g of root.groups) {
+      const m = g.members.find((x) => x.email === email && x.active);
+      if (m) { found = { flat: g, member: m }; break; }
     }
-    return { sessionToken: startSession(state, m.id), message: `Welcome back, ${m.name}.` };
+    if (!found) fail("Email or password is not correct.");
+    const { flat, member: m } = found as { flat: Flat; member: Member };
+    const given = String(args.password ?? "");
+    if (!checkPassword(given, m.passwordHash)) {
+      // Or a manager-given one-time code, typed instead of the password.
+      const code = given.replace(/[-\s]/g, "").toUpperCase();
+      if (m.resetCodeHash && code && tokenHash(code) === m.resetCodeHash) {
+        if (!m.resetCodeExpiresAt || new Date(m.resetCodeExpiresAt) <= new Date())
+          fail("This code is finished. Ask your flat manager for a new code.");
+        // One time only: the code dies now, a new password must be set.
+        m.resetCodeHash = null; m.resetCodeExpiresAt = null;
+        m.mustChangePassword = true;
+        root.sessions = root.sessions.filter((x) => x.memberId !== m.id);
+        addHistory(flat, m.id, `${m.name} logged in with a one-time code and must set a new password.`);
+        return {
+          sessionToken: startSession(root, m.id, flat.id),
+          message: `Welcome, ${m.name}. Please set a new password.`,
+        };
+      }
+      fail("Email or password is not correct.");
+    }
+    // ADMIN_EMAIL rule: original flat only, never a new flat.
+    if (flat.original && adminEmail && email === adminEmail && !isMainAdmin(m)) {
+      for (const x of flat.members) x.isMainAdmin = false;
+      m.isMainAdmin = true; m.isAdmin = true;
+      addHistory(flat, m.id, `${m.name} is the main manager.`);
+    }
+    return { sessionToken: startSession(root, m.id, flat.id), message: `Welcome back, ${m.name}.` };
   }
 
+  // Everything below works only inside the actor's own flat.
+  const actorFlat = flatOfMember(root, actorId);
+  if (!actorFlat) fail("Please log in first.");
+  const state = actorFlat as Flat;
   const actor = requireMember(state, actorId);
 
   if (action === "logout") {
-    state.sessions = state.sessions.filter((s) => s.memberId !== actor.id);
+    root.sessions = root.sessions.filter((s) => s.memberId !== actor.id);
     return { message: "You are logged out." };
   }
 
+  // After a one-time code login, nothing else works until a new
+  // password is set (enforced here, not only by the screen).
+  if (actor.mustChangePassword && action !== "setNewPassword")
+    fail("Please set a new password first.");
+
+  if (action === "setNewPassword") {
+    if (!actor.mustChangePassword)
+      fail("Use Change password in Your account.");
+    const password = String(args.password ?? "");
+    if (password.length < 6) fail("Password must be at least 6 letters or numbers.");
+    if (args.confirm !== undefined && String(args.confirm) !== password)
+      fail("The two passwords are not the same. Please write again.");
+    actor.passwordHash = hashPassword(password);
+    actor.mustChangePassword = false;
+    actor.resetCodeHash = null; actor.resetCodeExpiresAt = null;
+    root.sessions = root.sessions.filter((x) => x.memberId !== actor.id);
+    addHistory(state, actor.id, `${actor.name} set a new password.`);
+    return {
+      sessionToken: startSession(root, actor.id, state.id),
+      message: "New password saved. Welcome back.",
+    };
+  }
+
+  if (action === "changePassword") {
+    if (!checkPassword(String(args.currentPassword ?? ""), actor.passwordHash))
+      fail("Your current password is not correct.");
+    const password = String(args.newPassword ?? "");
+    if (password.length < 6) fail("New password must be at least 6 letters or numbers.");
+    if (args.confirm !== undefined && String(args.confirm) !== password)
+      fail("The two new passwords are not the same. Please write again.");
+    actor.passwordHash = hashPassword(password);
+    actor.resetCodeHash = null; actor.resetCodeExpiresAt = null;
+    root.sessions = root.sessions.filter((x) => x.memberId !== actor.id);
+    addHistory(state, actor.id, `${actor.name} changed his password.`);
+    return {
+      sessionToken: startSession(root, actor.id, state.id),
+      message: "Password changed.",
+    };
+  }
+
+  if (action === "resetPassword") {
+    if (!actor.isAdmin) fail("Only a manager can give a password reset code.");
+    const target = state.members.find((m) => m.id === clean(args.id) && m.active);
+    if (!target) fail("This flatmate was not found.");
+    const t = target as Member;
+    if (isMainAdmin(t))
+      fail(`${t.name} is the main manager. His password cannot be reset by a manager.`);
+    if (t.id === actor.id)
+      fail("For your own password, use Change password in Your account.");
+    if (!t.passwordHash) fail(`${t.name} has no account yet.`);
+    const { code, raw } = makeResetCode();
+    t.resetCodeHash = tokenHash(raw);
+    t.resetCodeExpiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    root.sessions = root.sessions.filter((x) => x.memberId !== t.id);
+    addHistory(state, actor.id,
+      `${actor.name} (manager) made a one-time code for ${t.name} to set a new password.`);
+    return {
+      resetCode: code,
+      message: `One-time code made for ${t.name}.`,
+    };
+  }
+
+  if (action === "renameFlat") {
+    if (!isMainAdmin(actor)) fail("Only the main manager can change the flat name.");
+    const name = clean(args.name, 40);
+    if (!name) fail("Please write the flat name.");
+    if (name !== state.name) {
+      addHistory(state, actor.id, `${actor.name} changed the flat name: ${state.name} → ${name}.`);
+      state.name = name;
+    }
+    return { message: "Flat name saved." };
+  }
+
   if (action === "addExpense" || action === "editExpense") {
+    // Split between: no list sent = everyone (normal case). A list is
+    // checked on the server: real active flatmates only, no repeats,
+    // at least one person. Order follows the member list.
+    const checkedParticipants = (raw: unknown): string[] | null => {
+      if (raw === undefined || raw === null) return null;
+      if (!Array.isArray(raw)) fail("Please choose who this purchase is split between.");
+      const wanted = new Set(raw.map((x) => clean(x)));
+      const ids = state.members.filter((m) => m.active && wanted.has(m.id)).map((m) => m.id);
+      if (ids.length !== wanted.size)
+        fail("One chosen person was not found. Please choose again.");
+      if (ids.length === 0)
+        fail("Choose at least one person for the split.");
+      return ids;
+    };
+    const namesOf = (ids: string[]) => ids.map((id) => memberName(state, id)).join(", ");
     const product = clean(args.product, 80);
     if (!product) fail("Please write what you bought.");
     const priceCents = toCents(args.price);
@@ -316,20 +554,29 @@ export function applyAction(
         if (!p) fail("Please choose who paid.");
         payerId = (p as Member).id;
       }
-      const splitIds = state.members.filter((m) => m.active).map((m) => m.id);
+      const everyone = state.members.filter((m) => m.active).map((m) => m.id);
+      const splitIds = checkedParticipants(args.participantIds) ?? everyone;
       const e: Expense = {
         id: uid(), product, priceCents, payerId, shares: splitShares(priceCents, splitIds),
+        participants: splitIds,
         date, addedBy: actor.id, createdAt: nowISO(), updatedAt: nowISO(),
       };
       state.expenses.unshift(e);
-      addHistory(state, actor.id, `${actor.name} added ${product} ${money(priceCents)} (paid by ${memberName(state, payerId)}). Each person pays ${money(Math.round(priceCents / splitIds.length))}.`);
+      const splitNote = splitIds.length < everyone.length
+        ? ` Split between ${namesOf(splitIds)}.` : "";
+      addHistory(state, actor.id, `${actor.name} added ${product} ${money(priceCents)} (paid by ${memberName(state, payerId)}).${splitNote} Each person pays ${money(Math.round(priceCents / splitIds.length))}.`);
       return { message: `${product} added.` };
     }
     const e = state.expenses.find((x) => x.id === clean(args.id));
     if (!e) fail("This purchase was not found.");
     const exp = e as Expense;
     if (!actor.isAdmin && exp.addedBy !== actor.id) fail("You can change only your own entry.");
+    const oldParticipants = exp.participants ?? exp.shares.map((s) => s.memberId);
+    const newParticipants = checkedParticipants(args.participantIds);
     const changes: string[] = [];
+    if (newParticipants && newParticipants.join(",") !== [...oldParticipants].sort(
+      (a, b) => state.members.findIndex((m) => m.id === a) - state.members.findIndex((m) => m.id === b)).join(","))
+      changes.push(`Split between: ${namesOf(oldParticipants)} → ${namesOf(newParticipants)}`);
     if (exp.product !== product) changes.push(`Name: ${exp.product} → ${product}`);
     if (exp.priceCents !== priceCents) changes.push(`Price: ${money(exp.priceCents)} → ${money(priceCents)}`);
     if (exp.date !== date) changes.push(`Date: ${exp.date} → ${date}`);
@@ -340,7 +587,8 @@ export function applyAction(
       exp.payerId = (p as Member).id;
     }
     exp.product = product; exp.priceCents = priceCents; exp.date = date;
-    exp.shares = splitShares(priceCents, exp.shares.map((s) => s.memberId));
+    if (newParticipants) exp.participants = newParticipants;
+    exp.shares = splitShares(priceCents, newParticipants ?? oldParticipants);
     exp.updatedAt = nowISO();
     addHistory(state, actor.id, `${actor.name} changed a purchase. ${changes.join(". ") || "No change."}`);
     return { message: "Purchase saved." };
@@ -465,6 +713,7 @@ export function applyAction(
         if (rest.length === 0) return [];
         return [{
           ...e,
+          participants: e.participants?.filter((id) => id !== t.id),
           shares: splitShares(e.priceCents, rest),
           addedBy: e.addedBy === t.id ? actor.id : e.addedBy,
         }];
@@ -478,14 +727,14 @@ export function applyAction(
       }));
     state.history = state.history.filter(
       (h) => h.actorId !== t.id && !h.text.includes(t.name));
-    state.sessions = state.sessions.filter((x) => x.memberId !== t.id);
+    root.sessions = root.sessions.filter((x) => x.memberId !== t.id);
     state.members = state.members.filter((m) => m.id !== t.id);
     return { message: `${t.name} removed. All his information is deleted.` };
   }
 
   if (action === "newInviteCode") {
     if (!actor.isAdmin) fail("Only a manager can do this.");
-    state.inviteCode = freshInviteCode(state);
+    state.inviteCode = freshInviteCode(root);
     addHistory(state, actor.id, `${actor.name} (manager) made a new flat invite code.`);
     return { message: "New invite code made." };
   }
@@ -493,46 +742,133 @@ export function applyAction(
   return fail("This action was not found.");
 }
 
-function startSession(state: State, memberId: string): string {
+function startSession(root: State, memberId: string, groupId: string): string {
   const token = randomBytes(32).toString("hex");
-  state.sessions.push({
-    tokenHash: tokenHash(token), memberId,
+  root.sessions.push({
+    tokenHash: tokenHash(token), memberId, groupId,
     expiresAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
   });
   return token;
 }
 
-export function memberForToken(state: State, token: string | null): Member | null {
+export function memberForToken(root: State, token: string | null): Member | null {
   if (!token) return null;
-  const s = state.sessions.find((x) => x.tokenHash === tokenHash(token) && new Date(x.expiresAt) > new Date());
+  migrateToGroups(root);
+  const s = root.sessions.find((x) => x.tokenHash === tokenHash(token) && new Date(x.expiresAt) > new Date());
   if (!s) return null;
-  return state.members.find((m) => m.id === s.memberId && m.active) ?? null;
+  const flat = flatOfMember(root, s.memberId);
+  return flat?.members.find((m) => m.id === s.memberId && m.active) ?? null;
 }
 
-/** Safe view for the browser: never sends password hashes or other people's emails. */
-export function publicView(state: State, me: Member | null) {
-  pruneHistory(state);
+/**
+ * Backup download (manager / main manager only): one Excel-openable CSV
+ * with members, purchases, payments and history. Never includes
+ * passwords/hashes, sessions, the invite code or emails. Authorization
+ * is enforced here on the server, not just by hiding the button.
+ */
+export function buildBackupCsv(root: State, actorId: string | null): string {
+  migrateToGroups(root);
+  const flat = flatOfMember(root, actorId);
+  if (!flat) fail("Please log in first.");
+  const state = flat as Flat;
+  const actor = requireMember(state, actorId);
+  if (!actor.isAdmin) fail("Only a manager can download the backup.");
+  pruneHistory(root);
   ensureMainAdmin(state);
   const bal = balances(state);
-  const adminNeedsSetup = !state.members.find((m) => isMainAdmin(m))?.passwordHash;
-  // Logged-out visitors get no member names, balances or flat data at all.
+  const taka = (cents: number) => (cents / 100).toFixed(2);
+  const cell = (v: string | number): string => {
+    let s = String(v ?? "");
+    // Stop spreadsheet formula tricks from typed names/products/notes.
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const row = (cells: (string | number)[]) => cells.map(cell).join(",");
+  const day = (iso: string) => iso.slice(0, 10);
+  const lines: string[] = [];
+
+  lines.push(row(["Meal Manager backup", state.name]));
+  lines.push(row(["Downloaded on",
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date())]));
+  lines.push("");
+
+  lines.push(row(["Members"]));
+  lines.push(row(["Name", "Role", "Paid (৳)", "Share (৳)", "Balance"]));
+  for (const m of state.members.filter((x) => x.active)) {
+    const paid = state.expenses.filter((e) => e.payerId === m.id)
+      .reduce((s, e) => s + e.priceCents, 0);
+    const share = state.expenses
+      .reduce((s, e) => s + (e.shares.find((x) => x.memberId === m.id)?.shareCents ?? 0), 0);
+    const b = bal.get(m.id) ?? 0;
+    lines.push(row([
+      m.name,
+      isMainAdmin(m) ? "Main manager" : m.isAdmin ? "Manager" : "Member",
+      taka(paid), taka(share),
+      b > 0 ? `Will get back ${money(b)}` : b < 0 ? `Has due ${money(-b)}` : "All clear",
+    ]));
+  }
+  lines.push("");
+
+  lines.push(row(["Purchases"]));
+  lines.push(row(["Date", "Item", "Price (৳)", "Paid by", "Split between"]));
+  for (const e of state.expenses) {
+    lines.push(row([
+      e.date, e.product, taka(e.priceCents), memberName(state, e.payerId),
+      e.shares.map((x) => memberName(state, x.memberId)).join("; "),
+    ]));
+  }
+  lines.push("");
+
+  lines.push(row(["Payments"]));
+  lines.push(row(["Date", "From", "To", "Amount (৳)", "Status", "Note"]));
+  for (const p of state.payments) {
+    lines.push(row([
+      day(p.createdAt), memberName(state, p.fromId), memberName(state, p.toId),
+      taka(p.amountCents),
+      p.status === "confirmed" ? "Confirmed"
+        : p.status === "waiting" ? "Waiting for confirmation" : "Rejected",
+      p.note,
+    ]));
+  }
+  lines.push("");
+
+  lines.push(row(["History"]));
+  lines.push(row(["Date", "Who", "What"]));
+  for (const h of state.history) {
+    lines.push(row([day(h.createdAt), h.actorId ? memberName(state, h.actorId) : "", h.text]));
+  }
+
+  // UTF-8 BOM so Excel shows ৳ and names correctly.
+  return "\uFEFF" + lines.join("\r\n") + "\r\n";
+}
+
+/** Safe view for the browser: only the member's own flat, never password
+ *  hashes or other people's emails. Logged out: no flat data at all. */
+export function publicView(root: State, me: Member | null) {
+  migrateToGroups(root);
+  pruneHistory(root);
+  for (const g of root.groups) ensureMainAdmin(g);
+  const adminNeedsSetup =
+    !originalFlat(root).members.find((m) => isMainAdmin(m))?.passwordHash;
   if (!me) return { me: null, adminNeedsSetup };
-  const base = {
-    members: state.members.map((m) => ({
+  const flat = flatOfMember(root, me.id);
+  if (!flat) return { me: null, adminNeedsSetup };
+  const bal = balances(flat);
+  return {
+    members: flat.members.map((m) => ({
       id: m.id, name: m.name, isAdmin: m.isAdmin, isMainAdmin: isMainAdmin(m), active: m.active,
       hasAccount: !!m.passwordHash,
       balanceCents: bal.get(m.id) ?? 0,
     })),
     adminNeedsSetup,
-  };
-  return {
-    ...base,
-    me: { id: me.id, name: me.name, isAdmin: me.isAdmin, isMainAdmin: isMainAdmin(me), email: me.email },
-    inviteCode: me.isAdmin ? state.inviteCode : null,
-    expenses: state.expenses,
-    payments: state.payments,
-    history: state.history,
-    dues: whoWillPayWhom(state),
-    totalSpentCents: state.expenses.reduce((s, e) => s + e.priceCents, 0),
+    flatName: flat.name,
+    me: { id: me.id, name: me.name, isAdmin: me.isAdmin, isMainAdmin: isMainAdmin(me), email: me.email,
+      mustChangePassword: me.mustChangePassword === true },
+    inviteCode: me.isAdmin ? flat.inviteCode : null,
+    expenses: flat.expenses,
+    payments: flat.payments,
+    history: flat.history,
+    dues: whoWillPayWhom(flat),
+    totalSpentCents: flat.expenses.reduce((s, e) => s + e.priceCents, 0),
   };
 }

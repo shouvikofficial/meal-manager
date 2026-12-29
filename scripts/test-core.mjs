@@ -2,7 +2,7 @@ import assert from "node:assert";
 import {
   seedState, applyAction, balances, whoWillPayWhom, calendarMonth,
   pruneHistory, memberForToken, publicView, AppError,
-  applyOneTimeReset, RESET_EPOCH,
+  applyOneTimeReset, RESET_EPOCH, buildBackupCsv, migrateToGroups, GROUPS_EPOCH,
 } from "../lib/core.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
@@ -27,7 +27,7 @@ const throws = (fn, part) => {
   // Wrong invite code reveals nothing
   throws(() => applyAction(p, null, "checkInviteCode", { code: "WRONG" }, SETUP), "invite code");
   // Correct code shows only names still needing an account, never the main manager
-  const res = applyAction(p, null, "checkInviteCode", { code: p.inviteCode }, SETUP);
+  const res = applyAction(p, null, "checkInviteCode", { code: p.groups[0].inviteCode }, SETUP);
   assert.deepEqual(res.joinOptions.map((o) => o.name), ["Shihan", "Siam", "Kamal"]);
   // Main manager claim by email only, without exposing his name/id publicly
   throws(() => applyAction(p, null, "createAccount",
@@ -38,8 +38,8 @@ const throws = (fn, part) => {
   // Flatmate claim still works after the code
   const opt = res.joinOptions[0];
   applyAction(p, null, "createAccount",
-    { memberId: opt.id, email: "f@example.com", password: "secret1", code: p.inviteCode }, SETUP);
-  const res2 = applyAction(p, null, "checkInviteCode", { code: p.inviteCode }, SETUP);
+    { memberId: opt.id, email: "f@example.com", password: "secret1", code: p.groups[0].inviteCode }, SETUP);
+  const res2 = applyAction(p, null, "checkInviteCode", { code: p.groups[0].inviteCode }, SETUP);
   assert(!res2.joinOptions.some((o) => o.id === opt.id), "claimed name no longer listed");
   ok("privacy: no names logged out; names only after correct invite code; manager by email");
 }
@@ -47,30 +47,30 @@ const throws = (fn, part) => {
 // One-time invite code: check does not burn it; one join burns it; new code auto-made
 {
   const q = seedState();
-  const code1 = q.inviteCode;
+  const code1 = q.groups[0].inviteCode;
   applyAction(q, null, "checkInviteCode", { code: code1 }, SETUP);
   applyAction(q, null, "checkInviteCode", { code: code1 }, SETUP);
-  assert.equal(q.inviteCode, code1, "checking the code must not burn it");
-  const first = q.members[1];
+  assert.equal(q.groups[0].inviteCode, code1, "checking the code must not burn it");
+  const first = q.groups[0].members[1];
   applyAction(q, null, "createAccount",
     { memberId: first.id, email: "one@example.com", password: "secret1", code: code1 }, SETUP);
-  assert.notEqual(q.inviteCode, code1, "new code made automatically after one join");
+  assert.notEqual(q.groups[0].inviteCode, code1, "new code made automatically after one join");
   // Old code fails at both check and claim steps
   throws(() => applyAction(q, null, "checkInviteCode", { code: code1 }, SETUP), "not working");
   throws(() => applyAction(q, null, "createAccount",
-    { memberId: q.members[2].id, email: "two@example.com", password: "secret1", code: code1 }, SETUP), "not working");
+    { memberId: q.groups[0].members[2].id, email: "two@example.com", password: "secret1", code: code1 }, SETUP), "not working");
   // New code works for the next flatmate, then burns too
-  const code2 = q.inviteCode;
+  const code2 = q.groups[0].inviteCode;
   applyAction(q, null, "checkInviteCode", { code: code2 }, SETUP);
   applyAction(q, null, "createAccount",
-    { memberId: q.members[2].id, email: "two@example.com", password: "secret1", code: code2 }, SETUP);
-  assert.notEqual(q.inviteCode, code2);
+    { memberId: q.groups[0].members[2].id, email: "two@example.com", password: "secret1", code: code2 }, SETUP);
+  assert.notEqual(q.groups[0].inviteCode, code2);
   throws(() => applyAction(q, null, "checkInviteCode", { code: code2 }, SETUP), "not working");
   ok("one-time invite code: check keeps it, one join burns it, new code auto-made");
 }
 
 const s = seedState();
-const [shouvik, shihan, siam, kamal] = s.members;
+const [shouvik, shihan, siam, kamal] = s.groups[0].members;
 assert.equal(shouvik.isAdmin, true);
 
 // Main admin account needs the manager email (no code); others need invite code
@@ -82,51 +82,51 @@ assert(memberForToken(s, admin.sessionToken)?.id === shouvik.id);
 throws(() => applyAction(s, null, "createAccount",
   { memberId: shihan.id, email: "s@example.com", password: "secret1", code: "NOPE" }, SETUP), "invite code");
 applyAction(s, null, "createAccount",
-  { memberId: shihan.id, email: "shihan@example.com", password: "secret1", code: s.inviteCode }, SETUP);
+  { memberId: shihan.id, email: "shihan@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
 applyAction(s, null, "createAccount",
-  { memberId: siam.id, email: "siam@example.com", password: "secret1", code: s.inviteCode }, SETUP);
+  { memberId: siam.id, email: "siam@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
 ok("accounts: manager email (no code) + invite code, hashed password login session");
 
 // Equal split: Shihan buys Rice ৳900 for 4 -> each ৳225
 applyAction(s, shihan.id, "addExpense", { product: "Rice", price: 900, date: "2026-12-29" }, SETUP);
-let bal = balances(s);
+let bal = balances(s.groups[0]);
 assert.equal(bal.get(shihan.id), 67500);
 assert.equal(bal.get(shouvik.id), -22500);
-let dues = whoWillPayWhom(s);
+let dues = whoWillPayWhom(s.groups[0]);
 assert.equal(dues.length, 3);
 assert(dues.every((d) => d.toId === shihan.id && d.amountCents === 22500));
 ok("equal split + who will pay whom");
 
 // Normal member cannot choose another payer (forced to self)
 applyAction(s, siam.id, "addExpense", { product: "Oil", price: 400, date: "2026-12-29", payerId: kamal.id }, SETUP);
-assert.equal(s.expenses[0].payerId, siam.id);
+assert.equal(s.groups[0].expenses[0].payerId, siam.id);
 ok("normal member purchase is always paid by you");
 
 // Own-entry rule
-const rice = s.expenses.find((e) => e.product === "Rice");
+const rice = s.groups[0].expenses.find((e) => e.product === "Rice");
 throws(() => applyAction(s, siam.id, "editExpense", { id: rice.id, product: "Rice", price: 1, date: "2026-12-29" }, SETUP), "only your own");
 throws(() => applyAction(s, siam.id, "deleteExpense", { id: rice.id }, SETUP), "only your own");
 // Admin can edit anyone, history shows old -> new
 applyAction(s, shouvik.id, "editExpense", { id: rice.id, product: "Rice", price: 990, date: "2026-12-29", payerId: shihan.id }, SETUP);
-assert(s.history.some((h) => h.text.includes("Price: ৳900 → ৳990")));
+assert(s.groups[0].history.some((h) => h.text.includes("Price: ৳900 → ৳990")));
 ok("own-entry rule + admin edit with old → new in history");
 
 // Partial payment + receiver confirmation
 // Balances now: Rice 990/4=247.50 each; Oil 400/4=100 each.
 // Shouvik: -347.50, Shihan: 990-247.50-100=642.50, Siam: 400-100-247.50=52.50, Kamal: -347.50
-bal = balances(s);
+bal = balances(s.groups[0]);
 assert.equal(bal.get(shouvik.id), -34750);
 assert.equal(bal.get(shihan.id), 64250);
 throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: kamal.id, amount: 10 }, SETUP), "no due");
 throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 9999 }, SETUP), "You can pay now");
 applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 100, note: "bKash TrxID TEST1" }, SETUP);
-const pay = s.payments[0];
+const pay = s.groups[0].payments[0];
 assert.equal(pay.status, "waiting");
-assert.equal(balances(s).get(shouvik.id), -34750, "waiting payment must not clear due");
+assert.equal(balances(s.groups[0]).get(shouvik.id), -34750, "waiting payment must not clear due");
 throws(() => applyAction(s, shouvik.id, "decidePayment", { id: pay.id, confirm: true }, SETUP), "own payment");
 throws(() => applyAction(s, siam.id, "decidePayment", { id: pay.id, confirm: true }, SETUP), "Only the person");
 applyAction(s, shihan.id, "decidePayment", { id: pay.id, confirm: true }, SETUP);
-assert.equal(balances(s).get(shouvik.id), -24750, "partial payment leaves remaining due");
+assert.equal(balances(s.groups[0]).get(shouvik.id), -24750, "partial payment leaves remaining due");
 ok("partial payment waits, receiver confirms, remaining due stays");
 
 // Confirmed payment is locked: cannot claim again, cannot delete by flatmate, cannot re-decide
@@ -136,58 +136,58 @@ ok("confirmed payment locked for flatmates");
 
 // Reject path: due stays
 applyAction(s, kamal.id, "recordPayment", { toId: shihan.id, amount: 50 }, SETUP);
-const pay2 = s.payments[0];
+const pay2 = s.groups[0].payments[0];
 applyAction(s, shihan.id, "decidePayment", { id: pay2.id, confirm: false }, SETUP);
-assert.equal(balances(s).get(kamal.id), -34750);
+assert.equal(balances(s.groups[0]).get(kamal.id), -34750);
 ok("rejected payment keeps the due");
 
 // Calendar totals for Dec 2026: Rice 990 + Oil 400 on 29th
-const cal = calendarMonth(s, 2026, 11);
+const cal = calendarMonth(s.groups[0], 2026, 11);
 assert.equal(cal.monthTotalCents, 139000);
 assert.equal(cal.days[29].totalCents, 139000);
 assert.equal(cal.days[29].expenses.length, 2);
 ok("monthly calendar day + month totals");
 
 // New flatmate joins with invite code; split adapts, old purchases keep old split
-applyAction(s, null, "createAccount", { name: "Rahim", email: "r@example.com", password: "secret1", code: s.inviteCode }, SETUP);
-const rahim = s.members.find((m) => m.name === "Rahim");
+applyAction(s, null, "createAccount", { name: "Rahim", email: "r@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
+const rahim = s.groups[0].members.find((m) => m.name === "Rahim");
 applyAction(s, rahim.id, "addExpense", { product: "Egg", price: 500, date: "2026-12-30" }, SETUP);
-assert.equal(s.expenses[0].shares.length, 5);
+assert.equal(s.groups[0].expenses[0].shares.length, 5);
 assert.equal(rice.shares.length, 4);
 ok("new flatmate joins; split adapts; old split kept");
 
 // Remove flatmate: ALL his information/calculations are deleted, rest re-split
 throws(() => applyAction(s, shihan.id, "removeMember", { id: kamal.id }, SETUP), "Only a manager");
-applyAction(s, null, "createAccount", { memberId: kamal.id, email: "k@example.com", password: "secret1", code: s.inviteCode }, SETUP);
+applyAction(s, null, "createAccount", { memberId: kamal.id, email: "k@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
 applyAction(s, shouvik.id, "removeMember", { id: kamal.id }, SETUP);
-assert(!s.members.some((m) => m.id === kamal.id), "member record deleted");
+assert(!s.groups[0].members.some((m) => m.id === kamal.id), "member record deleted");
 assert(!JSON.stringify(s).includes("Kamal"), "name absent from state/history");
-assert(!s.payments.some((p) => p.fromId === kamal.id || p.toId === kamal.id), "payments involving him deleted");
-assert(!s.expenses.some((e) => e.payerId === kamal.id || e.shares.some((x) => x.memberId === kamal.id)), "purchases/shares deleted");
-const riceAfter = s.expenses.find((e) => e.product === "Rice");
+assert(!s.groups[0].payments.some((p) => p.fromId === kamal.id || p.toId === kamal.id), "payments involving him deleted");
+assert(!s.groups[0].expenses.some((e) => e.payerId === kamal.id || e.shares.some((x) => x.memberId === kamal.id)), "purchases/shares deleted");
+const riceAfter = s.groups[0].expenses.find((e) => e.product === "Rice");
 assert.equal(riceAfter.shares.length, 3);
 assert.equal(riceAfter.shares.reduce((a, x) => a + x.shareCents, 0), 99000, "remaining purchase re-split");
 // Rice 990/3, Oil 400/3, Egg 500/4 (Rahim not in Rice/Oil), Shouvik paid Shihan 100
-bal = balances(s);
+bal = balances(s.groups[0]);
 assert.equal(bal.get(shouvik.id), -48834);
 assert.equal(bal.get(shihan.id), 30167);
 assert.equal(bal.get(siam.id), -18833);
 assert.equal(bal.get(rahim.id), 37500);
 throws(() => applyAction(s, null, "login", { email: "k@example.com", password: "secret1" }, SETUP), "not correct");
 // Rejoining starts fresh as a new flatmate
-applyAction(s, null, "createAccount", { name: "Kamal", email: "k@example.com", password: "secret1", code: s.inviteCode }, SETUP);
-const kamalNew = s.members.find((m) => m.name === "Kamal");
+applyAction(s, null, "createAccount", { name: "Kamal", email: "k@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
+const kamalNew = s.groups[0].members.find((m) => m.name === "Kamal");
 assert(kamalNew && kamalNew.id !== kamal.id);
-assert.equal(balances(s).get(kamalNew.id), 0);
+assert.equal(balances(s.groups[0]).get(kamalNew.id), 0);
 applyAction(s, shihan.id, "addExpense", { product: "Milk", price: 300, date: "2026-12-30" }, SETUP);
-assert(!s.expenses[0].shares.some((x) => x.memberId === kamal.id));
+assert(!s.groups[0].expenses[0].shares.some((x) => x.memberId === kamal.id));
 ok("remove flatmate deletes all his info/calculations; rest re-split; rejoin fresh");
 
 // No-history member fully deleted
-applyAction(s, null, "createAccount", { name: "Temp", email: "t@example.com", password: "secret1", code: s.inviteCode }, SETUP);
-const temp = s.members.find((m) => m.name === "Temp");
+applyAction(s, null, "createAccount", { name: "Temp", email: "t@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
+const temp = s.groups[0].members.find((m) => m.name === "Temp");
 applyAction(s, shouvik.id, "removeMember", { id: temp.id }, SETUP);
-assert(!s.members.some((m) => m.id === temp.id));
+assert(!s.groups[0].members.some((m) => m.id === temp.id));
 ok("no-history flatmate also fully deleted");
 
 // Admin roles: main admin Shouvik can make another admin; full access; demote; main admin protected
@@ -200,9 +200,9 @@ throws(() => applyAction(s, shouvik.id, "setAdminRole", { id: shihan.id, makeAdm
 assert.equal(shihan.isAdmin, false);
 applyAction(s, shouvik.id, "setAdminRole", { id: shihan.id, makeAdmin: true, password: "secret1" }, SETUP);
 assert.equal(shihan.isAdmin, true);
-assert(s.history.some((h) => h.text.includes("Shouvik made Shihan a manager.")));
+assert(s.groups[0].history.some((h) => h.text.includes("Shouvik made Shihan a manager.")));
 // Promoted admin can do admin actions: edit someone else's entry + see/make invite code
-const oil = s.expenses.find((e) => e.product === "Oil");
+const oil = s.groups[0].expenses.find((e) => e.product === "Oil");
 applyAction(s, shihan.id, "editExpense", { id: oil.id, product: "Oil", price: 420, date: "2026-12-29", payerId: siam.id }, SETUP);
 applyAction(s, shihan.id, "newInviteCode", {}, SETUP);
 ok("admin makes another admin only with his own password; new admin has full admin access");
@@ -213,7 +213,7 @@ throws(() => applyAction(s, shouvik.id, "setAdminRole", { id: shouvik.id, makeAd
 // Admin demotes another admin back to normal member
 applyAction(s, shouvik.id, "setAdminRole", { id: shihan.id, makeAdmin: false }, SETUP);
 assert.equal(shihan.isAdmin, false);
-assert(s.history.some((h) => h.text.includes("Shouvik removed Shihan's manager role.")));
+assert(s.groups[0].history.some((h) => h.text.includes("Shouvik removed Shihan's manager role.")));
 throws(() => applyAction(s, shihan.id, "newInviteCode", {}, SETUP), "Only a manager");
 ok("admin removes another admin role; main admin Shouvik is protected");
 
@@ -223,35 +223,35 @@ assert.equal(memberForToken(s, relogin.sessionToken)?.isMainAdmin, true);
 ok("login with manager email = manager");
 
 // History pruning: older than 2 months removed, purchases/dues stay
-s.history.push({ id: "old", text: "Very old thing", actorId: null, createdAt: "2026-09-01T00:00:00Z" });
-s.history.push({ id: "recent", text: "Recent thing", actorId: null, createdAt: "2026-12-01T00:00:00Z" });
-const totalBefore = s.expenses.reduce((a, e) => a + e.priceCents, 0);
+s.groups[0].history.push({ id: "old", text: "Very old thing", actorId: null, createdAt: "2026-09-01T00:00:00Z" });
+s.groups[0].history.push({ id: "recent", text: "Recent thing", actorId: null, createdAt: "2026-12-01T00:00:00Z" });
+const totalBefore = s.groups[0].expenses.reduce((a, e) => a + e.priceCents, 0);
 pruneHistory(s, new Date("2026-12-29T00:00:00Z"));
-assert(!s.history.some((h) => h.id === "old"));
-assert(s.history.some((h) => h.id === "recent"));
-assert.equal(s.expenses.reduce((a, e) => a + e.priceCents, 0), totalBefore);
+assert(!s.groups[0].history.some((h) => h.id === "old"));
+assert(s.groups[0].history.some((h) => h.id === "recent"));
+assert.equal(s.groups[0].expenses.reduce((a, e) => a + e.priceCents, 0), totalBefore);
 ok("history older than 2 months removed; money data stays");
 
 // Multiple waiting payment requests, one amount at a time:
 // Shihan pays Shouvik, Shouvik buys more before confirming, Shihan pays again.
 {
   const t = seedState();
-  const [tShouvik, tShihan] = t.members;
+  const [tShouvik, tShihan] = t.groups[0].members;
   applyAction(t, null, "createAccount",
     { memberId: tShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
   applyAction(t, null, "createAccount",
-    { memberId: tShihan.id, email: "shihan2@example.com", password: "secret1", code: t.inviteCode }, SETUP);
+    { memberId: tShihan.id, email: "shihan2@example.com", password: "secret1", code: t.groups[0].inviteCode }, SETUP);
   // Shouvik buys ৳772 for 4 -> each ৳193, so Shihan's due to Shouvik is ৳193
   applyAction(t, tShouvik.id, "addExpense", { product: "Chicken", price: 772, date: "2026-12-29" }, SETUP);
-  let line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  let line = whoWillPayWhom(t.groups[0]).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
   assert.equal(line.amountCents, 19300);
   assert.equal(line.waitingCents, 0);
   assert.equal(line.payableCents, 19300);
   // First request: full ৳193, now waiting for Shouvik to confirm
   applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 193, note: "bKash 1" }, SETUP);
-  const first = t.payments[0];
+  const first = t.groups[0].payments[0];
   assert.equal(first.status, "waiting");
-  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  line = whoWillPayWhom(t.groups[0]).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
   assert.equal(line.amountCents, 19300, "waiting does not clear the due");
   assert.equal(line.waitingCents, 19300);
   assert.equal(line.payableCents, 0);
@@ -260,7 +260,7 @@ ok("history older than 2 months removed; money data stays");
     "All your due is waiting for Shouvik to confirm.");
   // Before Shouvik confirms, he buys ৳240 more -> each ৳60, due grows to ৳253
   applyAction(t, tShouvik.id, "addExpense", { product: "Rice", price: 240, date: "2026-12-29" }, SETUP);
-  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  line = whoWillPayWhom(t.groups[0]).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
   assert.equal(line.amountCents, 25300);
   assert.equal(line.waitingCents, 19300);
   assert.equal(line.payableCents, 6000, "payable now = due 253 − waiting 193");
@@ -269,18 +269,18 @@ ok("history older than 2 months removed; money data stays");
     "You can pay now ৳60 only");
   // Second separate request for the new ৳60 is allowed while the first waits
   applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 60, note: "bKash 2" }, SETUP);
-  const second = t.payments[0];
+  const second = t.groups[0].payments[0];
   assert.notEqual(second.id, first.id);
-  assert.equal(t.payments.filter((p) => p.status === "waiting").length, 2);
-  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  assert.equal(t.groups[0].payments.filter((p) => p.status === "waiting").length, 2);
+  line = whoWillPayWhom(t.groups[0]).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
   assert.equal(line.waitingCents, 25300);
   assert.equal(line.payableCents, 0);
   throws(() => applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 1 }, SETUP),
     "All your due is waiting");
   // Receiver confirms the first, rejects the second: each decided separately
   applyAction(t, tShouvik.id, "decidePayment", { id: first.id, confirm: true }, SETUP);
-  assert.equal(balances(t).get(tShihan.id), -6000, "only the confirmed 193 cleared");
-  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  assert.equal(balances(t.groups[0]).get(tShihan.id), -6000, "only the confirmed 193 cleared");
+  line = whoWillPayWhom(t.groups[0]).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
   assert.equal(line.amountCents, 6000);
   assert.equal(line.waitingCents, 6000, "second request still waiting on its own");
   assert.equal(line.payableCents, 0);
@@ -288,16 +288,16 @@ ok("history older than 2 months removed; money data stays");
   throws(() => applyAction(t, tShouvik.id, "decidePayment", { id: first.id, confirm: true }, SETUP), "already finished");
   throws(() => applyAction(t, tShihan.id, "deletePayment", { id: first.id }, SETUP), "cannot be deleted by flatmates");
   applyAction(t, tShouvik.id, "decidePayment", { id: second.id, confirm: false }, SETUP);
-  assert.equal(balances(t).get(tShihan.id), -6000, "rejected request keeps the 60 due");
-  line = whoWillPayWhom(t).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
+  assert.equal(balances(t.groups[0]).get(tShihan.id), -6000, "rejected request keeps the 60 due");
+  line = whoWillPayWhom(t.groups[0]).find((d) => d.fromId === tShihan.id && d.toId === tShouvik.id);
   assert.equal(line.amountCents, 6000);
   assert.equal(line.waitingCents, 0);
   assert.equal(line.payableCents, 6000, "after rejection he can pay the 60 again");
   // Pay it again and confirm: fully settled
   applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 60 }, SETUP);
-  applyAction(t, tShouvik.id, "decidePayment", { id: t.payments[0].id, confirm: true }, SETUP);
-  assert.equal(balances(t).get(tShihan.id), 0);
-  assert(!whoWillPayWhom(t).some((d) => d.fromId === tShihan.id && d.toId === tShouvik.id));
+  applyAction(t, tShouvik.id, "decidePayment", { id: t.groups[0].payments[0].id, confirm: true }, SETUP);
+  assert.equal(balances(t.groups[0]).get(tShihan.id), 0);
+  assert(!whoWillPayWhom(t.groups[0]).some((d) => d.fromId === tShihan.id && d.toId === tShouvik.id));
   // The browser view carries the same waiting/payable numbers
   const view = publicView(t, tShihan);
   assert(view.dues.every((d) => typeof d.waitingCents === "number" && typeof d.payableCents === "number"));
@@ -307,41 +307,41 @@ ok("history older than 2 months removed; money data stays");
 // One-time fresh-start reset: clear records once, keep members/accounts/invite
 {
   const r = seedState();
-  const [rShouvik, rShihan] = r.members;
+  const [rShouvik, rShihan] = r.groups[0].members;
   const adminRes = applyAction(r, null, "createAccount",
     { memberId: rShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
   applyAction(r, null, "createAccount",
-    { memberId: rShihan.id, email: "shihan3@example.com", password: "secret1", code: r.inviteCode }, SETUP);
+    { memberId: rShihan.id, email: "shihan3@example.com", password: "secret1", code: r.groups[0].inviteCode }, SETUP);
   // Records of every kind: purchase, waiting payment, confirmed payment, history
   applyAction(r, rShouvik.id, "addExpense", { product: "Rice", price: 800, date: "2026-12-29" }, SETUP);
   applyAction(r, rShihan.id, "recordPayment", { toId: rShouvik.id, amount: 100 }, SETUP);
-  applyAction(r, rShouvik.id, "decidePayment", { id: r.payments[0].id, confirm: true }, SETUP);
+  applyAction(r, rShouvik.id, "decidePayment", { id: r.groups[0].payments[0].id, confirm: true }, SETUP);
   applyAction(r, rShihan.id, "recordPayment", { toId: rShouvik.id, amount: 50 }, SETUP);
-  assert(r.expenses.length && r.payments.some((p) => p.status === "confirmed")
-    && r.payments.some((p) => p.status === "waiting") && r.history.length);
-  assert([...balances(r).values()].some((v) => v !== 0));
+  assert(r.groups[0].expenses.length && r.groups[0].payments.some((p) => p.status === "confirmed")
+    && r.groups[0].payments.some((p) => p.status === "waiting") && r.groups[0].history.length);
+  assert([...balances(r.groups[0]).values()].some((v) => v !== 0));
 
   // Simulate old saved data from before the reset existed, then a state
   // load (JSON round-trip = what the database stores and returns).
   delete r.resetEpoch;
-  const membersBefore = JSON.parse(JSON.stringify(r.members));
+  const membersBefore = JSON.parse(JSON.stringify(r.groups[0].members));
   const sessionsBefore = JSON.parse(JSON.stringify(r.sessions));
-  const inviteBefore = r.inviteCode;
+  const inviteBefore = r.groups[0].inviteCode;
   const loaded = JSON.parse(JSON.stringify(r));
   assert.equal(applyOneTimeReset(loaded), true, "first load runs the reset");
-  assert.deepEqual(loaded.expenses, []);
-  assert.deepEqual(loaded.payments, []);
-  assert.deepEqual(loaded.history, []);
+  assert.deepEqual(loaded.groups[0].expenses, []);
+  assert.deepEqual(loaded.groups[0].payments, []);
+  assert.deepEqual(loaded.groups[0].history, []);
   assert.equal(loaded.resetEpoch, RESET_EPOCH);
-  assert([...balances(loaded).values()].every((v) => v === 0), "all dues/balances zero");
-  assert.deepEqual(whoWillPayWhom(loaded), []);
+  assert([...balances(loaded.groups[0]).values()].every((v) => v === 0), "all dues/balances zero");
+  assert.deepEqual(whoWillPayWhom(loaded.groups[0]), []);
   // Members, accounts, roles, sessions and invite code are untouched
-  assert.deepEqual(loaded.members, membersBefore);
+  assert.deepEqual(loaded.groups[0].members, membersBefore);
   assert.deepEqual(loaded.sessions, sessionsBefore);
-  assert.equal(loaded.inviteCode, inviteBefore);
+  assert.equal(loaded.groups[0].inviteCode, inviteBefore);
   assert.equal(memberForToken(loaded, adminRes.sessionToken)?.id, rShouvik.id,
     "existing login session still works after reset");
-  const view = publicView(loaded, loaded.members[0]);
+  const view = publicView(loaded, loaded.groups[0].members[0]);
   assert.equal(view.totalSpentCents, 0);
   assert(view.members.every((m) => m.balanceCents === 0));
 
@@ -349,18 +349,362 @@ ok("history older than 2 months removed; money data stays");
   applyAction(loaded, rShouvik.id, "addExpense", { product: "Egg", price: 400, date: "2026-12-30" }, SETUP);
   const reloaded = JSON.parse(JSON.stringify(loaded));
   assert.equal(applyOneTimeReset(reloaded), false, "second load must not reset again");
-  assert.equal(reloaded.expenses.length, 1);
-  assert.equal(reloaded.expenses[0].product, "Egg");
-  assert(reloaded.history.length > 0, "new history kept");
-  assert([...balances(reloaded).values()].some((v) => v !== 0), "new dues kept");
+  assert.equal(reloaded.groups[0].expenses.length, 1);
+  assert.equal(reloaded.groups[0].expenses[0].product, "Egg");
+  assert(reloaded.groups[0].history.length > 0, "new history kept");
+  assert([...balances(reloaded.groups[0]).values()].some((v) => v !== 0), "new dues kept");
 
   // A mismatched (older) epoch also resets; fresh seed data is already marked
   const stale = JSON.parse(JSON.stringify(reloaded));
   stale.resetEpoch = "some-older-epoch";
   assert.equal(applyOneTimeReset(stale), true);
-  assert.deepEqual(stale.expenses, []);
+  assert.deepEqual(stale.groups[0].expenses, []);
   assert.equal(applyOneTimeReset(seedState()), false, "fresh seed needs no reset");
   ok("one-time reset clears purchases/payments/history once; members/accounts/sessions/invite kept; new records survive");
+}
+
+// Backup download: manager-only CSV with records, never any secrets
+{
+  const b = seedState();
+  const [bShouvik, bShihan, bSiam] = b.groups[0].members;
+  applyAction(b, null, "createAccount",
+    { memberId: bShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(b, null, "createAccount",
+    { memberId: bShihan.id, email: "shihan-backup@example.com", password: "secret1", code: b.groups[0].inviteCode }, SETUP);
+  applyAction(b, bShouvik.id, "addExpense", { product: "Rice, basmati", price: 800, date: "2026-12-29" }, SETUP);
+  applyAction(b, bShihan.id, "recordPayment", { toId: bShouvik.id, amount: 100, note: "bKash TrxID BK123" }, SETUP);
+  applyAction(b, bShouvik.id, "decidePayment", { id: b.groups[0].payments[0].id, confirm: true }, SETUP);
+  applyAction(b, bSiam.id, "recordPayment", { toId: bShouvik.id, amount: 50 }, SETUP);
+
+  // Logged-out and normal member are refused on the server
+  throws(() => buildBackupCsv(b, null), "log in");
+  throws(() => buildBackupCsv(b, bShihan.id), "Only a manager");
+  throws(() => buildBackupCsv(b, "no-such-id"), "log in");
+
+  const csv = buildBackupCsv(b, bShouvik.id);
+  assert(csv.startsWith("\uFEFF"), "UTF-8 BOM for Excel");
+  // Sections and records present
+  for (const part of ["Meal Manager backup", "Members", "Purchases", "Payments", "History",
+    "Name,Role,Paid (৳),Share (৳),Balance",
+    "Shouvik,Main manager,800.00,200.00,Will get back ৳500",
+    "Shihan,Member,0.00,200.00,Has due ৳100",
+    "Date,Item,Price (৳),Paid by,Split between",
+    '2026-12-29,"Rice, basmati",800.00,Shouvik,Shouvik; Shihan; Siam; Kamal',
+    "Date,From,To,Amount (৳),Status,Note",
+    "Shihan,Shouvik,100.00,Confirmed,bKash TrxID BK123",
+    "Siam,Shouvik,50.00,Waiting for confirmation,",
+    "Date,Who,What",
+    "Shouvik added Rice, basmati ৳800",
+  ]) assert(csv.includes(part), `backup missing: ${part}`);
+  // No secrets ever: passwords/hashes, sessions, invite code, emails
+  for (const secret of [b.groups[0].inviteCode, "main-admin@example.com", "shihan-backup@example.com",
+    "secret1", bShouvik.passwordHash, bShihan.passwordHash,
+    ...b.sessions.map((x) => x.tokenHash)])
+    assert(secret && !csv.includes(secret), `backup leaks a secret: ${secret}`);
+  assert(!csv.includes("@example.com"), "backup leaks an email");
+  // A promoted manager can also download; after demotion he cannot
+  applyAction(b, bShouvik.id, "setAdminRole", { id: bShihan.id, makeAdmin: true, password: "secret1" }, SETUP);
+  assert(buildBackupCsv(b, bShihan.id).includes("Purchases"));
+  applyAction(b, bShouvik.id, "setAdminRole", { id: bShihan.id, makeAdmin: false }, SETUP);
+  throws(() => buildBackupCsv(b, bShihan.id), "Only a manager");
+  ok("backup CSV: manager gets members/purchases/payments/history, no secrets; member + logged-out refused");
+}
+
+// Split with some people: 2-of-4, default all, invalid/empty, edit, removal
+{
+  const p = seedState();
+  const [pShouvik, pShihan, pSiam, pKamal] = p.groups[0].members;
+  applyAction(p, null, "createAccount",
+    { memberId: pShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(p, null, "createAccount",
+    { memberId: pShihan.id, email: "shihan-split@example.com", password: "secret1", code: p.groups[0].inviteCode }, SETUP);
+
+  // Default (no list) = everyone, exactly as before
+  applyAction(p, pShouvik.id, "addExpense", { product: "Rice", price: 400, date: "2026-12-30" }, SETUP);
+  assert.equal(p.groups[0].expenses[0].shares.length, 4);
+  assert.deepEqual(p.groups[0].expenses[0].participants, p.groups[0].members.map((m) => m.id));
+  assert(!p.groups[0].history[0].text.includes("Split between"), "all-flatmates history unchanged");
+
+  // 2 of 4: Shouvik + Siam split Chicken ৳600 -> each ৳300, others untouched
+  applyAction(p, pShouvik.id, "addExpense",
+    { product: "Chicken", price: 600, date: "2026-12-30", participantIds: [pSiam.id, pShouvik.id, pSiam.id] }, SETUP);
+  const chicken = p.groups[0].expenses[0];
+  assert.deepEqual(chicken.participants, [pShouvik.id, pSiam.id], "deduped, member order");
+  assert.deepEqual(chicken.shares.map((x) => x.shareCents), [30000, 30000]);
+  let pBal = balances(p.groups[0]);
+  // Rice: Shouvik +300, others -100. Chicken: Shouvik +300, Siam -300.
+  assert.equal(pBal.get(pShouvik.id), 60000);
+  assert.equal(pBal.get(pShihan.id), -10000);
+  assert.equal(pBal.get(pSiam.id), -40000);
+  assert.equal(pBal.get(pKamal.id), -10000);
+  assert(p.groups[0].history[0].text.includes("Split between Shouvik, Siam."));
+  assert(p.groups[0].history[0].text.includes("Each person pays ৳300."));
+  const pDues = whoWillPayWhom(p.groups[0]);
+  assert.equal(pDues.reduce((a, d) => a + d.amountCents, 0), 60000);
+
+  // Invalid / empty selections rejected, nothing added
+  const countBefore = p.groups[0].expenses.length;
+  throws(() => applyAction(p, pShouvik.id, "addExpense",
+    { product: "Egg", price: 100, participantIds: [] }, SETUP), "at least one person");
+  throws(() => applyAction(p, pShouvik.id, "addExpense",
+    { product: "Egg", price: 100, participantIds: [pShouvik.id, "ghost-id"] }, SETUP), "not found");
+  throws(() => applyAction(p, pShouvik.id, "addExpense",
+    { product: "Egg", price: 100, participantIds: "everyone" }, SETUP), "choose who");
+  assert.equal(p.groups[0].expenses.length, countBefore);
+
+  // One person only: payer pays all, no due created
+  applyAction(p, pShihan.id, "addExpense",
+    { product: "Tea", price: 50, date: "2026-12-30", participantIds: [pShihan.id] }, SETUP);
+  assert.equal(balances(p.groups[0]).get(pShihan.id), -10000, "solo split changes no balance");
+
+  // Edit participants: Chicken now Shouvik + Shihan + Siam (600/3=200)
+  applyAction(p, pShouvik.id, "editExpense",
+    { id: chicken.id, product: "Chicken", price: 600, date: "2026-12-30",
+      participantIds: [pShouvik.id, pShihan.id, pSiam.id] }, SETUP);
+  assert.deepEqual(chicken.participants, [pShouvik.id, pShihan.id, pSiam.id]);
+  assert(chicken.shares.every((x) => x.shareCents === 20000));
+  assert(p.groups[0].history[0].text.includes("Split between: Shouvik, Siam → Shouvik, Shihan, Siam"));
+  pBal = balances(p.groups[0]);
+  assert.equal(pBal.get(pShouvik.id), 30000 + 40000);
+  assert.equal(pBal.get(pShihan.id), -10000 - 20000);
+  assert.equal(pBal.get(pSiam.id), -10000 - 20000);
+  assert.equal(pBal.get(pKamal.id), -10000);
+  // Edit without a list keeps participants; invalid edit list changes nothing
+  applyAction(p, pShouvik.id, "editExpense",
+    { id: chicken.id, product: "Chicken", price: 900, date: "2026-12-30" }, SETUP);
+  assert.deepEqual(chicken.participants, [pShouvik.id, pShihan.id, pSiam.id]);
+  assert(chicken.shares.every((x) => x.shareCents === 30000));
+  throws(() => applyAction(p, pShouvik.id, "editExpense",
+    { id: chicken.id, product: "Chicken", price: 1, date: "2026-12-30", participantIds: [] }, SETUP),
+    "at least one person");
+  assert.equal(chicken.priceCents, 90000, "failed edit changed nothing");
+
+  // Old expense without participants keeps its shares on edit
+  const rice = p.groups[0].expenses.find((e) => e.product === "Rice");
+  delete rice.participants;
+  applyAction(p, pShouvik.id, "editExpense",
+    { id: rice.id, product: "Rice", price: 800, date: "2026-12-30" }, SETUP);
+  assert.equal(rice.shares.length, 4);
+  assert(rice.shares.every((x) => x.shareCents === 20000));
+
+  // Removing a participant: gone from participants, rest re-split
+  applyAction(p, pShouvik.id, "removeMember", { id: pSiam.id }, SETUP);
+  const chickenAfter = p.groups[0].expenses.find((e) => e.product === "Chicken");
+  assert.deepEqual(chickenAfter.participants, [pShouvik.id, pShihan.id]);
+  assert(chickenAfter.shares.every((x) => x.shareCents === 45000));
+  assert(!JSON.stringify(p.groups[0].expenses).includes(pSiam.id), "removed flatmate in no expense");
+  ok("split with some people: 2-of-4 balances, default all, invalid/empty refused, edit + removal re-split");
+}
+
+// Separate flat groups: migration preserves Group 1; flats never mix
+{
+  // Old saved data (one flat at top level), like the live database today
+  const oldSeed = seedState();
+  const g1 = oldSeed.groups[0];
+  const old = {
+    members: g1.members, expenses: [], payments: [], history: [],
+    sessions: [], inviteCode: g1.inviteCode, resetEpoch: RESET_EPOCH,
+  };
+  const [oShouvik, oShihan] = old.members;
+  // Accounts + a live session created in the old shape, via a grouped copy
+  const before = JSON.parse(JSON.stringify(oldSeed));
+  const loginRes = applyAction(before, null, "createAccount",
+    { memberId: oShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(before, null, "createAccount",
+    { memberId: oShihan.id, email: "shihan-groups@example.com", password: "secret1", code: before.groups[0].inviteCode }, SETUP);
+  const liveOld = {
+    members: before.groups[0].members, expenses: [], payments: [], history: [],
+    sessions: before.sessions, inviteCode: before.groups[0].inviteCode,
+    resetEpoch: RESET_EPOCH,
+  };
+  const membersBefore = JSON.parse(JSON.stringify(liveOld.members));
+  const inviteBefore = liveOld.inviteCode;
+  assert.equal(migrateToGroups(liveOld), true, "first load migrates");
+  assert.equal(liveOld.groups.length, 1);
+  assert.equal(liveOld.groups[0].name, "Shouvik's flat");
+  assert.equal(liveOld.groups[0].original, true);
+  assert.deepEqual(liveOld.groups[0].members, membersBefore, "members/accounts/roles preserved");
+  assert.equal(liveOld.groups[0].inviteCode, inviteBefore, "invite code preserved");
+  assert.equal(liveOld.groupsEpoch, GROUPS_EPOCH);
+  assert(!("members" in liveOld) && !("inviteCode" in liveOld), "old shape removed");
+  assert.equal(memberForToken(liveOld, loginRes.sessionToken)?.id, oShouvik.id,
+    "existing session still works after migration");
+  const migratedOnce = JSON.stringify(liveOld);
+  assert.equal(migrateToGroups(liveOld), false, "migration is exactly once");
+  assert.equal(JSON.stringify(liveOld), migratedOnce, "second load changes nothing");
+  assert.equal(applyOneTimeReset(liveOld), false, "reset does not rerun after migration");
+  // Existing login lands in his group
+  const relogin = applyAction(liveOld, null, "login",
+    { email: "main-admin@example.com", password: "secret1" }, SETUP);
+  const homeView = publicView(liveOld, memberForToken(liveOld, relogin.sessionToken));
+  assert.equal(homeView.flatName, "Shouvik's flat");
+  assert.deepEqual(homeView.members.map((m) => m.name), ["Shouvik", "Shihan", "Siam", "Kamal"]);
+
+  // A new team creates its own separate flat
+  const root = liveOld;
+  const flatA = root.groups[0];
+  const created = applyAction(root, null, "createFlat",
+    { flatName: "Sunrise Mess", name: "Arif", email: "arif@example.com", password: "secret1" }, SETUP);
+  assert.equal(root.groups.length, 2);
+  const flatB = root.groups[1];
+  const arif = flatB.members[0];
+  assert.equal(arif.isMainAdmin, true, "creator is main manager of his own flat");
+  assert.notEqual(flatB.inviteCode, flatA.inviteCode, "own invite code");
+  assert.equal(memberForToken(root, created.sessionToken)?.id, arif.id);
+  // Same email cannot make a second account anywhere
+  throws(() => applyAction(root, null, "createFlat",
+    { flatName: "Copy Flat", name: "Arif2", email: "arif@example.com", password: "secret1" }, SETUP),
+    "already has an account");
+  throws(() => applyAction(root, null, "createAccount",
+    { name: "Copy", email: "main-admin@example.com", password: "secret1", code: flatB.inviteCode }, SETUP),
+    "already has an account");
+
+  // Join flat B with B's code; B's code shows only B's names
+  const checkB = applyAction(root, null, "checkInviteCode", { code: flatB.inviteCode }, SETUP);
+  assert.equal(checkB.flatName, "Sunrise Mess");
+  assert.deepEqual(checkB.joinOptions, [], "no B names need an account yet");
+  const bCode = flatB.inviteCode;
+  applyAction(root, null, "createAccount",
+    { name: "Nabil", email: "nabil@example.com", password: "secret1", code: bCode }, SETUP);
+  const nabil = flatB.members.find((m) => m.name === "Nabil");
+  assert.notEqual(flatB.inviteCode, bCode, "B code one-time, regenerated");
+  assert.equal(flatA.inviteCode, inviteBefore, "A code untouched by B join");
+  // B's old code cannot join anything; A's names cannot be claimed with B's code
+  throws(() => applyAction(root, null, "checkInviteCode", { code: bCode }, SETUP), "not working");
+  const siamA = flatA.members.find((m) => m.name === "Siam");
+  throws(() => applyAction(root, null, "createAccount",
+    { memberId: siamA.id, email: "sneak@example.com", password: "secret1", code: flatB.inviteCode }, SETUP),
+    "not found");
+  assert(!siamA.passwordHash, "A member not claimed through B");
+
+  // Purchases/dues stay inside each flat
+  applyAction(root, oShouvik.id, "addExpense", { product: "Rice A", price: 400, date: "2026-12-30" }, SETUP);
+  applyAction(root, arif.id, "addExpense", { product: "Rice B", price: 200, date: "2026-12-30" }, SETUP);
+  assert.deepEqual(flatA.expenses.map((e) => e.product), ["Rice A"]);
+  assert.deepEqual(flatB.expenses.map((e) => e.product), ["Rice B"]);
+  assert.equal(flatB.expenses[0].shares.length, 2, "split only between B flatmates");
+  const viewA = publicView(root, oShouvik);
+  const viewB = publicView(root, arif);
+  assert.equal(viewA.flatName, "Shouvik's flat");
+  assert.equal(viewB.flatName, "Sunrise Mess");
+  assert(!JSON.stringify(viewA).includes("Arif") && !JSON.stringify(viewA).includes("Rice B"));
+  assert(!JSON.stringify(viewB).includes("Shouvik") && !JSON.stringify(viewB).includes("Rice A"));
+  assert.equal(viewB.dues.length, 1);
+  assert.equal(viewB.dues[0].fromId, nabil.id);
+  // Logged-out still sees nothing
+  const outView = publicView(root, null);
+  assert(!JSON.stringify(outView).includes("Sunrise") && !JSON.stringify(outView).includes("Shouvik"));
+
+  // Cross-group action attempts are rejected / find nothing
+  const expenseB = flatB.expenses[0];
+  throws(() => applyAction(root, oShouvik.id, "editExpense",
+    { id: expenseB.id, product: "Hacked", price: 1, date: "2026-12-30" }, SETUP), "not found");
+  throws(() => applyAction(root, oShouvik.id, "deleteExpense", { id: expenseB.id }, SETUP), "not found");
+  throws(() => applyAction(root, oShouvik.id, "removeMember", { id: nabil.id }, SETUP), "not found");
+  throws(() => applyAction(root, oShouvik.id, "setAdminRole",
+    { id: nabil.id, makeAdmin: true, password: "secret1" }, SETUP), "not found");
+  // Split participants only from own flat
+  throws(() => applyAction(root, arif.id, "addExpense",
+    { product: "Tea", price: 100, participantIds: [arif.id, oShouvik.id] }, SETUP), "not found");
+  // Payment to another flat's member: no such due
+  throws(() => applyAction(root, nabil.id, "recordPayment", { toId: oShouvik.id, amount: 10 }, SETUP), "no due");
+  // Backup contains only own flat
+  const backupB = buildBackupCsv(root, arif.id);
+  assert(backupB.includes("Sunrise Mess") && backupB.includes("Rice B"));
+  assert(!backupB.includes("Shouvik") && !backupB.includes("Rice A"));
+  const backupA = buildBackupCsv(root, oShouvik.id);
+  assert(backupA.includes("Rice A") && !backupA.includes("Arif"));
+
+  // Rename flat: main manager only, own flat only
+  throws(() => applyAction(root, nabil.id, "renameFlat", { name: "Hacked Flat" }, SETUP), "main manager");
+  applyAction(root, arif.id, "renameFlat", { name: "Sunrise Flat" }, SETUP);
+  assert.equal(flatB.name, "Sunrise Flat");
+  assert.equal(flatA.name, "Shouvik's flat");
+  assert(flatB.history[0].text.includes("Sunrise Mess → Sunrise Flat"));
+  // ADMIN_EMAIL rule does not touch new flats: Arif logging in stays B main manager,
+  // and the admin email cannot claim B's main manager name
+  const arifLogin = applyAction(root, null, "login",
+    { email: "arif@example.com", password: "secret1" }, SETUP);
+  assert.equal(publicView(root, memberForToken(root, arifLogin.sessionToken)).flatName, "Sunrise Flat");
+  ok("flat groups: migration preserves Group 1 once; new flat isolated; codes/names/actions/backup never cross");
+}
+
+// Forgot password: manager one-time code, forced new password, protections
+{
+  const f = seedState();
+  const [fShouvik, fShihan, fSiam] = f.groups[0].members;
+  applyAction(f, null, "createAccount",
+    { memberId: fShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(f, null, "createAccount",
+    { memberId: fShihan.id, email: "shihan-pw@example.com", password: "oldpass1", code: f.groups[0].inviteCode }, SETUP);
+  const shihanSession = applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: "oldpass1" }, SETUP);
+
+  // Normal member cannot reset anyone; manager cannot reset main manager
+  throws(() => applyAction(f, fShihan.id, "resetPassword", { id: fSiam.id }, SETUP), "Only a manager");
+  throws(() => applyAction(f, fShihan.id, "resetPassword", { id: fShouvik.id }, SETUP), "Only a manager");
+  // Promote Shihan to manager: still cannot reset the main manager
+  applyAction(f, fShouvik.id, "setAdminRole", { id: fShihan.id, makeAdmin: true, password: "secret1" }, SETUP);
+  throws(() => applyAction(f, fShihan.id, "resetPassword", { id: fShouvik.id }, SETUP), "main manager");
+  applyAction(f, fShouvik.id, "setAdminRole", { id: fShihan.id, makeAdmin: false }, SETUP);
+  // No account yet / cross-group target
+  throws(() => applyAction(f, fShouvik.id, "resetPassword", { id: fSiam.id }, SETUP), "no account yet");
+  applyAction(f, null, "createFlat",
+    { flatName: "Other Flat", name: "Arif", email: "arif-pw@example.com", password: "secret1" }, SETUP);
+  const arifPw = f.groups[1].members[0];
+  throws(() => applyAction(f, fShouvik.id, "resetPassword", { id: arifPw.id }, SETUP), "not found");
+
+  // Manager makes a code: hashed at rest, sessions killed, history has no code
+  const made = applyAction(f, fShouvik.id, "resetPassword", { id: fShihan.id }, SETUP);
+  assert(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(made.resetCode));
+  assert(fShihan.resetCodeHash && fShihan.resetCodeHash !== made.resetCode);
+  assert(!JSON.stringify(f).includes(made.resetCode), "code never stored in plain text");
+  assert(!f.groups[0].history[0].text.includes(made.resetCode), "history has no code");
+  assert(f.groups[0].history[0].text.includes("one-time code for Shihan"));
+  assert.equal(memberForToken(f, shihanSession.sessionToken), null, "old sessions invalidated");
+  const expiryMs = new Date(fShihan.resetCodeExpiresAt) - Date.now();
+  assert(expiryMs > 23 * 3600 * 1000 && expiryMs <= 24 * 3600 * 1000, "expires in 24h");
+
+  // Wrong code fails; right code logs in once and forces new password
+  throws(() => applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: "AAAA-AAAA" }, SETUP), "not correct");
+  const codeLogin = applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: made.resetCode.toLowerCase() }, SETUP);
+  assert.equal(memberForToken(f, codeLogin.sessionToken)?.id, fShihan.id);
+  assert.equal(publicView(f, fShihan).me.mustChangePassword, true);
+  // Nothing else works until the new password is set
+  throws(() => applyAction(f, fShihan.id, "addExpense", { product: "Rice", price: 10 }, SETUP),
+    "set a new password first");
+  throws(() => applyAction(f, fShihan.id, "setNewPassword",
+    { password: "newpass1", confirm: "different1" }, SETUP), "not the same");
+  applyAction(f, fShihan.id, "setNewPassword", { password: "newpass1", confirm: "newpass1" }, SETUP);
+  assert.equal(fShihan.mustChangePassword, false);
+  // Code cannot be reused; old password dead; new password works
+  throws(() => applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: made.resetCode }, SETUP), "not correct");
+  throws(() => applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: "oldpass1" }, SETUP), "not correct");
+  assert(applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: "newpass1" }, SETUP).sessionToken);
+
+  // Expired code fails with easy words
+  const made2 = applyAction(f, fShouvik.id, "resetPassword", { id: fShihan.id }, SETUP);
+  fShihan.resetCodeExpiresAt = new Date(Date.now() - 1000).toISOString();
+  throws(() => applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: made2.resetCode }, SETUP), "code is finished");
+
+  // Change password: wrong current fails, right current works
+  throws(() => applyAction(f, fShihan.id, "changePassword",
+    { currentPassword: "wrong", newPassword: "finalpass1", confirm: "finalpass1" }, SETUP),
+    "current password is not correct");
+  applyAction(f, fShihan.id, "changePassword",
+    { currentPassword: "newpass1", newPassword: "finalpass1", confirm: "finalpass1" }, SETUP);
+  throws(() => applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: "newpass1" }, SETUP), "not correct");
+  assert(applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: "finalpass1" }, SETUP).sessionToken);
+  assert(!JSON.stringify(f.groups[0].history).includes("finalpass1"), "history has no password");
+  ok("forgot password: code once + forced set, reuse/expired fail, main manager protected, change password");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

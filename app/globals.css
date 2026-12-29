@@ -217,6 +217,20 @@ p{margin:0}
 .date-quick button{flex:1;min-height:42px;border:0;border-radius:10px;background:transparent;
   font-weight:700;font-size:14.5px;color:var(--muted);transition:background .15s,color .15s}
 .date-quick button.on{background:#fff;color:var(--brand-dark);box-shadow:var(--shadow-s)}
+/* split between: All flatmates / Choose people with avatar name chips */
+.split-mode{margin-bottom:0}
+.people-chips{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}
+.person-chip{display:inline-flex;align-items:center;gap:9px;min-height:50px;padding:6px 15px 6px 7px;
+  border-radius:999px;border:1.5px solid var(--line-strong);background:#fff;color:var(--muted);
+  font-size:14.5px;font-weight:700;transition:border-color .15s,background .15s,color .15s,box-shadow .15s}
+.person-chip .avatar{opacity:.45;filter:grayscale(.6);transition:opacity .15s,filter .15s}
+.person-chip:hover{border-color:var(--brand-2)}
+.person-chip.on{background:var(--brand-soft);border-color:var(--brand);color:var(--brand-dark);
+  box-shadow:0 6px 14px -8px rgba(12,122,92,.55)}
+.person-chip.on .avatar{opacity:1;filter:none}
+.person-check{display:flex;align-items:center;justify-content:center;width:21px;height:21px;flex:none;
+  border-radius:50%;background:var(--brand);color:#fff}
+.split-hint{color:var(--muted);font-size:13.5px;margin-top:10px;line-height:1.45}
 
 /* empty state */
 .empty{text-align:center;padding:30px 18px 24px}
@@ -290,6 +304,16 @@ p{margin:0}
 .invite-actions .btn{min-height:48px}
 .btn.invite-ghost{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.28);color:#fff;box-shadow:none}
 .btn.invite-ghost:hover{background:rgba(255,255,255,.18);color:#fff}
+.backup-card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);
+  padding:20px;margin-bottom:22px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  transition:border-color .15s,box-shadow .15s}
+.backup-card:hover{border-color:var(--line-strong);box-shadow:var(--shadow-l)}
+.backup-ico{display:flex;align-items:center;justify-content:center;width:52px;height:52px;flex:none;
+  border-radius:16px;background:var(--brand-soft);border:1px solid var(--brand-soft-2);color:var(--brand-dark)}
+.backup-text{flex:1 1 200px;min-width:0}
+.backup-text h2{font-size:18px}
+.backup-text p{color:var(--muted);font-size:14px;margin-top:4px;line-height:1.5}
+.backup-btn{min-height:50px;padding:12px 24px;flex:none}
 .members-head{margin-bottom:14px}
 .member-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:16px;margin-bottom:20px}
 .member-card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);
@@ -330,6 +354,8 @@ p{margin:0}
   .invite-code{flex:1 1 100%;order:2}
   .invite-actions{flex:1 1 100%;order:3}
   .invite-actions .btn{flex:1}
+  .backup-card{padding:17px;gap:13px}
+  .backup-btn{flex:1 1 100%;width:100%;min-height:52px;border-radius:16px;font-size:15px}
   .member-grid{grid-template-columns:1fr;gap:13px}
   .member-card{padding:17px}
   .account-card{padding:17px}
@@ -386,6 +412,34 @@ p{margin:0}
 .auth-tabs button{flex:1;border:0;background:none;border-radius:999px;min-height:44px;padding:10px 12px;
   font-weight:700;font-size:15px;color:var(--muted);transition:background .15s,color .15s,box-shadow .15s}
 .auth-tabs button.on{background:#fff;color:var(--brand-dark);box-shadow:var(--shadow-s)}
+/* create account choice: new flat / join with code */
+.flat-choice{display:flex;align-items:center;gap:14px;width:100%;text-align:left;margin-top:12px;
+  background:#fff;border:1.5px solid var(--line-strong);border-radius:18px;padding:16px;
+  color:var(--ink-2);transition:border-color .15s,background .15s,box-shadow .15s}
+.flat-choice:hover{border-color:var(--brand);background:var(--brand-soft);box-shadow:var(--shadow-s)}
+.flat-choice-ico{display:flex;align-items:center;justify-content:center;width:48px;height:48px;flex:none;
+  border-radius:15px;background:var(--brand-soft);border:1px solid var(--brand-soft-2);color:var(--brand-dark)}
+.flat-choice-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.flat-choice-text b{font-size:16px;color:var(--ink)}
+.flat-choice-text span{font-size:13.5px;color:var(--muted);line-height:1.45}
+.flat-choice>svg{flex:none;color:var(--muted)}
+/* forgot password + one-time code */
+.forgot-link{display:block;margin:12px auto 0;border:0;background:none;color:var(--brand-dark);
+  font-weight:700;font-size:14.5px;padding:6px 10px}
+.forgot-link:hover{text-decoration:underline}
+.forgot-box{background:var(--brand-soft);border:1px solid var(--brand-soft-2);border-radius:18px;
+  padding:18px;margin:6px 0 16px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.forgot-box p{color:var(--ink-2);font-size:15px;line-height:1.55}
+.reset-code{font-size:32px;font-weight:800;letter-spacing:.18em;font-variant-numeric:tabular-nums;
+  color:var(--brand-dark);border:1.5px dashed var(--brand-soft-2);border-radius:16px;
+  padding:14px 10px 14px 18px;background:var(--brand-soft);margin:18px 0 4px;overflow-wrap:anywhere}
+.member-actions{flex-wrap:wrap}
+.reset-pw-btn{flex:1 1 100%!important}
+.change-pw{margin-top:6px;max-width:440px}
+/* rename flat (Members, main manager) */
+.rename-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rename-row input{flex:1 1 200px;min-width:0}
+.rename-row .btn{flex:none;min-height:50px}
 
 /* ---------- splash / flash screen ---------- */
 .splash{height:100dvh;overflow:hidden;display:flex;align-items:center;justify-content:center;color:#eaf5ef;

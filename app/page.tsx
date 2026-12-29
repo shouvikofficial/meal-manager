@@ -44,6 +44,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   x: <path d="m6 6 12 12M18 6 6 18" />,
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5h.01" /></>,
   trash: <><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" /><path d="M10 11v5M14 11v5" /></>,
+  download: <><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5" /><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5V17" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
@@ -89,6 +90,7 @@ export default function Page() {
   const [payPrefill, setPayPrefill] = useState<any>(null);
   const [splashDone, setSplashDone] = useState(false);
   const [confirmBox, setConfirmBox] = useState<any>(null);
+  const [resetCodeFor, setResetCodeFor] = useState<any>(null);
   const confirmResolve = useRef<((v: boolean) => void) | null>(null);
   const askConfirm = useCallback((opts: any) => new Promise<boolean>((resolve) => {
     confirmResolve.current = resolve;
@@ -128,7 +130,7 @@ export default function Page() {
       if (!data.ok) { show(data.message, true); return false; }
       // After login / account creation always land on Home, whatever
       // section was open before logout.
-      if (action === "login" || action === "createAccount" || action === "logout") setSection("home");
+      if (action === "login" || action === "createAccount" || action === "createFlat" || action === "logout") setSection("home");
       setView(data.view);
       show(data.message);
       return data;
@@ -154,6 +156,12 @@ export default function Page() {
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
     </>
   );
+  if (view.me.mustChangePassword) return (
+    <>
+      <SetNewPassword view={view} act={act} busy={busy} />
+      {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
+    </>
+  );
 
   const name = (id: string) => view.members.find((m: any) => m.id === id)?.name ?? "Removed flatmate";
   const goPay = (line: any) => { setPayPrefill(line); setSection("due"); };
@@ -165,7 +173,7 @@ export default function Page() {
           <BrandMark />
           <div className="brand-text">
             <div className="brand-name">Meal Manager</div>
-            <div className="brand-sub">Flat meal &amp; money</div>
+            <div className="brand-sub">{view.flatName ?? "Flat meal & money"}</div>
           </div>
         </div>
         {NAV.map((n) => (
@@ -194,11 +202,69 @@ export default function Page() {
         {section === "due" && <DueMoney view={view} name={name} act={act} busy={busy} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
         {section === "monthly" && <Monthly view={view} name={name} />}
         {section === "history" && <History view={view} />}
-        {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} />}
+        {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
       </div></main>
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
+      {resetCodeFor && (
+        <div className="modal-backdrop" onClick={() => setResetCodeFor(null)}>
+          <div className="modal-card" role="alertdialog" aria-modal="true"
+            aria-label={`One-time code for ${resetCodeFor.name}`}
+            onClick={(e) => e.stopPropagation()}>
+            <div className="modal-ico"><Icon name="shield" size={26} /></div>
+            <h2 className="modal-title">One-time code for {resetCodeFor.name}</h2>
+            <p className="modal-msg">Give this code to {resetCodeFor.name}. It works one time only, for 24 hours. He logs in with his email and this code instead of his password.</p>
+            <div className="reset-code">{resetCodeFor.code}</div>
+            <div className="modal-actions">
+              <button className="btn ghost" onClick={async () => {
+                try { await navigator.clipboard.writeText(resetCodeFor.code); show("Code copied."); }
+                catch { show("Long-press the code to copy it.", true); }
+              }}>Copy code</button>
+              <button className="btn" onClick={() => setResetCodeFor(null)}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+/* After logging in with a one-time code: set a new password, then Home. */
+function SetNewPassword({ view, act, busy }: any) {
+  const [password, setPassword] = useState(""); const [confirm, setConfirm] = useState("");
+  return (
+    <div className="auth-wrap"><div className="auth-split">
+      <section className="auth-hero">
+        <div className="brand">
+          <BrandMark />
+          <div>
+            <div className="brand-name">Meal Manager</div>
+            <div className="brand-sub">{view.flatName ?? "Flat meal & money"}</div>
+          </div>
+        </div>
+        <h1>Flat money, <em>clear and fair</em> for everyone.</h1>
+        <p className="lede">Add what you bought. The price is split equally. See who will pay whom — no confusion, no notebook.</p>
+        <div className="auth-hero-foot">Private for your flat. Only flatmates with the invite code can join.</div>
+      </section>
+      <section className="auth-panel">
+        <h2>Set a new password</h2>
+        <p className="sub">Hello, {view.me.name}. Your one-time code worked. Now make a new password only you know.</p>
+        <div>
+          <label>New password</label>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+            placeholder="Make a password only you know" autoComplete="new-password" />
+          <label>Write the new password again</label>
+          <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)}
+            placeholder="Same password again" autoComplete="new-password" />
+          <div style={{ height: 8 }} />
+          <button className="btn" style={{ width: "100%" }} disabled={busy}
+            onClick={() => act("setNewPassword", { password, confirm })}>Save new password</button>
+          <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
+            onClick={() => act("logout")}>Log out</button>
+        </div>
+        <div className="auth-foot">Meal Manager <span aria-hidden="true">·</span> Flat meal &amp; money, made easy</div>
+      </section>
+    </div></div>
   );
 }
 
@@ -292,16 +358,19 @@ function BalanceText({ cents }: { cents: number }) {
 function Auth({ view, act, busy }: any) {
   const [tab, setTab] = useState<"login" | "create">("login");
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
-  const [mode, setMode] = useState<"code" | "names" | "manager">("code");
+  const [mode, setMode] = useState<"choice" | "createFlat" | "code" | "names" | "manager" | "forgot">("choice");
   const [options, setOptions] = useState<any[] | null>(null);
   const [picked, setPicked] = useState<string>(""); const [newName, setNewName] = useState("");
   const [code, setCode] = useState("");
+  const [flatName, setFlatName] = useState(""); const [joinFlatName, setJoinFlatName] = useState("");
   const checkCode = async () => {
     const data = await act("checkInviteCode", { code });
-    if (data) { setOptions(data.joinOptions ?? []); setMode("names"); }
+    if (data) { setOptions(data.joinOptions ?? []); setJoinFlatName(data.flatName ?? ""); setMode("names"); }
   };
+  const backToChoice = () => { setMode("choice"); setOptions(null); setPicked(""); };
+  const tall = tab === "create" && (mode === "names" || mode === "createFlat");
   return (
-    <div className={"auth-wrap" + (tab === "create" && mode === "names" ? " auth-tall" : "")}><div className="auth-split">
+    <div className={"auth-wrap" + (tall ? " auth-tall" : "")}><div className="auth-split">
       <section className="auth-hero">
         <div className="brand">
           <BrandMark />
@@ -315,14 +384,24 @@ function Auth({ view, act, busy }: any) {
         <div className="auth-hero-foot">Private for your flat. Only flatmates with the invite code can join.</div>
       </section>
       <section className="auth-panel">
-      <h2>{tab === "login" ? "Welcome back" : "Create your account"}</h2>
-      <p className="sub">{tab === "login"
+      <h2>{tab === "login" && mode === "forgot" ? "Forgot password?"
+        : tab === "login" ? "Welcome back"
+        : mode === "createFlat" ? "Create a new flat"
+        : mode === "names" && joinFlatName ? `Join ${joinFlatName}`
+        : "Create your account"}</h2>
+      <p className="sub">{tab === "login" && mode === "forgot"
+        ? "No problem. Your flat manager can help you."
+        : tab === "login"
         ? "Log in with your email and password."
-        : mode === "manager"
-          ? "Main manager account — no code needed. Use the main manager email."
-          : mode === "names"
-            ? "Choose your name, then write your email and password."
-            : "First write the flat invite code. Ask manager for the code."}</p>
+        : mode === "choice"
+          ? "Start your own flat, or join your flatmates with an invite code."
+          : mode === "createFlat"
+            ? "You will be the main manager. Then invite your flatmates with a code."
+            : mode === "manager"
+              ? "Main manager account — no code needed. Use the main manager email."
+              : mode === "names"
+                ? "Choose your name, then write your email and password."
+                : "First write the flat invite code. Ask manager for the code."}</p>
       <div className="auth-tabs" role="tablist" aria-label="Log in or create account">
         <button type="button" role="tab" aria-selected={tab === "login"}
           className={tab === "login" ? "on" : ""} onClick={() => setTab("login")}>Log in</button>
@@ -330,6 +409,39 @@ function Auth({ view, act, busy }: any) {
           className={tab === "create" ? "on" : ""} onClick={() => setTab("create")}>Create account</button>
       </div>
       <div>
+        {tab === "create" && mode === "choice" && (
+          <>
+            <button type="button" className="flat-choice" disabled={busy} onClick={() => setMode("createFlat")}>
+              <span className="flat-choice-ico"><Icon name="plus" size={22} /></span>
+              <span className="flat-choice-text">
+                <b>Create a new flat</b>
+                <span>For you and your flatmates. You are the main manager.</span>
+              </span>
+              <Icon name="chevR" size={19} />
+            </button>
+            <button type="button" className="flat-choice" disabled={busy} onClick={() => setMode("code")}>
+              <span className="flat-choice-ico"><Icon name="users" size={22} /></span>
+              <span className="flat-choice-text">
+                <b>Join a flat with invite code</b>
+                <span>Your flat is already here. Ask manager for the code.</span>
+              </span>
+              <Icon name="chevR" size={19} />
+            </button>
+            {view.adminNeedsSetup && (
+              <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
+                onClick={() => setMode("manager")}>I am the main manager</button>
+            )}
+          </>
+        )}
+        {tab === "create" && mode === "createFlat" && (
+          <>
+            <label>Flat name</label>
+            <input value={flatName} onChange={(e) => setFlatName(e.target.value)}
+              placeholder="Example: Dhaka Flat, Sunrise Mess" />
+            <label>Your name</label>
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Write your name" />
+          </>
+        )}
         {tab === "create" && mode === "code" && (
           <>
             <label>Flat invite code</label>
@@ -340,10 +452,8 @@ function Auth({ view, act, busy }: any) {
             <div style={{ height: 8 }} />
             <button className="btn" style={{ width: "100%" }} disabled={busy || !code.trim()}
               onClick={checkCode}>Continue</button>
-            {view.adminNeedsSetup && (
-              <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
-                onClick={() => setMode("manager")}>I am the main manager</button>
-            )}
+            <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
+              onClick={backToChoice}>Back</button>
           </>
         )}
         {tab === "create" && mode === "names" && (
@@ -372,18 +482,37 @@ function Auth({ view, act, busy }: any) {
               <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Write your name" /></>)}
           </>
         )}
-        {(tab === "login" || (tab === "create" && mode !== "code")) && (
+        {tab === "login" && mode === "forgot" && (
+          <>
+            <div className="forgot-box">
+              <span className="backup-ico"><Icon name="shield" size={24} /></span>
+              <p>Ask your flat manager. The manager can give you a one-time code from Members.</p>
+              <p>Then log in with your email and that code, and set a new password.</p>
+            </div>
+            <button className="btn" style={{ width: "100%" }} disabled={busy}
+              onClick={() => setMode("choice")}>Back to log in</button>
+          </>
+        )}
+        {((tab === "login" && mode !== "forgot") || (tab === "create" && mode !== "code" && mode !== "choice")) && (
           <>
             <label>{tab === "create" && mode === "manager" ? "Your email (main manager email)" : "Your email"}</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Example: you@example.com" autoComplete="email" />
             <label>{tab === "login" ? "Your password" : "Create a password"}</label>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-              placeholder={tab === "login" ? "Write your password" : "Make a password only you know"}
-              autoComplete={tab === "login" ? "current-password" : "new-password"} />
+              placeholder={tab === "login" ? "Write your password or one-time code" : "Make a password only you know"}
+              autoComplete={tab === "login" ? "current-password" : "new-password"}
+              onKeyDown={(e) => { if (e.key === "Enter" && tab === "login") act("login", { email, password }); }} />
             <div style={{ height: 8 }} />
             {tab === "login" ? (
+              <>
               <button className="btn" style={{ width: "100%" }} disabled={busy}
                 onClick={() => act("login", { email, password })}>Log in</button>
+              <button type="button" className="forgot-link" disabled={busy}
+                onClick={() => setMode("forgot")}>Forgot password?</button>
+              </>
+            ) : mode === "createFlat" ? (
+              <button className="btn" style={{ width: "100%" }} disabled={busy}
+                onClick={() => act("createFlat", { flatName, name: newName, email, password })}>Create my flat</button>
             ) : mode === "manager" ? (
               <button className="btn" style={{ width: "100%" }} disabled={busy}
                 onClick={() => act("createAccount", { email, password, mainManager: true })}>Create my account</button>
@@ -397,8 +526,8 @@ function Auth({ view, act, busy }: any) {
             )}
             {tab === "create" && (
               <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
-                onClick={() => { setMode("code"); setOptions(null); setPicked(""); }}>
-                {mode === "manager" ? "I have a flat invite code" : "Use a different code"}
+                onClick={backToChoice}>
+                Back
               </button>
             )}
           </>
@@ -425,7 +554,7 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   return (
     <>
-      <PageHead eyebrow="Home" title={<>Hello, {view.me.name}</>} sub="Here is your flat money today." />
+      <PageHead eyebrow={view.flatName ?? "Home"} title={<>Hello, {view.me.name}</>} sub="Here is your flat money today." />
       <div className="grid">
         <div className="card stat hero">
           <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">Total spent (all time)</span></div>
@@ -534,18 +663,70 @@ function DueRow({ view, name, line, goPay }: any) {
   );
 }
 
+/* Split between: All flatmates (normal, no extra taps) or Choose people. */
+function SplitChooser({ members, mode, setMode, selected, setSelected, payerId }: any) {
+  const toggle = (id: string) => {
+    if (selected.includes(id)) {
+      if (selected.length === 1) return; // at least one person
+      setSelected(selected.filter((x: string) => x !== id));
+    } else setSelected([...selected, id]);
+  };
+  return (
+    <>
+      <label>Split between</label>
+      <div className="date-quick split-mode" role="group" aria-label="Split between">
+        <button type="button" className={mode === "all" ? "on" : ""} onClick={() => setMode("all")}>
+          All flatmates
+        </button>
+        <button type="button" className={mode === "choose" ? "on" : ""}
+          onClick={() => {
+            setMode("choose");
+            if (!selected.includes(payerId)) setSelected([payerId, ...selected]);
+          }}>
+          Choose people
+        </button>
+      </div>
+      {mode === "choose" && (
+        <>
+          <div className="people-chips" role="group" aria-label="Choose people for the split">
+            {members.map((m: any) => {
+              const on = selected.includes(m.id);
+              return (
+                <button type="button" key={m.id} aria-pressed={on}
+                  className={"person-chip" + (on ? " on" : "")} onClick={() => toggle(m.id)}>
+                  <Avatar name={m.name} small />
+                  <span>{m.name}</span>
+                  {on && <span className="person-check"><Icon name="check" size={15} /></span>}
+                </button>
+              );
+            })}
+          </div>
+          <p className="split-hint">
+            {selected.length === 1
+              ? "Only one person pays for this. Tap a name to add more people."
+              : "Tap a name to add or remove that person."}
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
 function AddPurchase({ view, act, busy, done }: any) {
   const [product, setProduct] = useState(""); const [price, setPrice] = useState("");
   const [date, setDate] = useState(todayStr()); const [payerId, setPayerId] = useState(view.me.id);
+  const [splitMode, setSplitMode] = useState("all");
+  const [selected, setSelected] = useState<string[]>([view.me.id]);
   const active = view.members.filter((m: any) => m.active);
-  const each = price && Number(price) > 0 ? money(Math.round((Number(price) * 100) / active.length)) : null;
+  const splitCount = splitMode === "all" ? active.length : Math.max(1, selected.length);
+  const each = price && Number(price) > 0 ? money(Math.round((Number(price) * 100) / splitCount)) : null;
   const today = todayStr();
   const yesterday = new Date(Date.now() - 24 * 3600 * 1000).toLocaleDateString("en-CA");
   const commonItems = ["Rice", "Chicken", "Oil", "Egg", "Vegetables", "Gas", "Water", "Internet"];
   return (
     <>
       <PageHead eyebrow="Add purchase" title="Add what you bought"
-        sub={<>Write the product and price. It is split equally between {active.length} flatmates.</>} />
+        sub={<>Write the product and price. It is split equally between everyone, or choose some people.</>} />
       <div className="card" style={{ maxWidth: 560 }}>
         <label>What did you buy?</label>
         <input value={product} onChange={(e) => setProduct(e.target.value)} placeholder="Example: Rice, Chicken, Oil" />
@@ -562,12 +743,6 @@ function AddPurchase({ view, act, busy, done }: any) {
           <input type="number" inputMode="decimal" min="0" value={price}
             onChange={(e) => setPrice(e.target.value)} placeholder="Example: 600" />
         </div>
-        {each && (
-          <div className="split-preview">
-            <span className="split-preview-ico"><Icon name="split" size={17} /></span>
-            <span>Each person pays <b>{each}</b> · split between {active.length} flatmates</span>
-          </div>
-        )}
         <label>Date</label>
         <div className="date-quick" role="group" aria-label="Quick date">
           <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>Today</button>
@@ -576,7 +751,11 @@ function AddPurchase({ view, act, busy, done }: any) {
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         <label>Who paid?</label>
         {view.me.isAdmin ? (
-          <select value={payerId} onChange={(e) => setPayerId(e.target.value)}>
+          <select value={payerId} onChange={(e) => {
+            setPayerId(e.target.value);
+            if (splitMode === "choose" && !selected.includes(e.target.value))
+              setSelected([e.target.value, ...selected]);
+          }}>
             {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.id === view.me.id ? " (you)" : ""}</option>)}
           </select>
         ) : (
@@ -585,9 +764,21 @@ function AddPurchase({ view, act, busy, done }: any) {
             <span>Paid by you <b>({view.me.name})</b></span>
           </div>
         )}
+        <SplitChooser members={active} mode={splitMode} setMode={setSplitMode}
+          selected={selected} setSelected={setSelected} payerId={payerId} />
+        {each && (
+          <div className="split-preview">
+            <span className="split-preview-ico"><Icon name="split" size={17} /></span>
+            <span>Each person pays <b>{each}</b> · split between {splitCount} {splitCount === 1 ? "person" : "people"}</span>
+          </div>
+        )}
         <div style={{ height: 8 }} />
         <button className="btn" style={{ width: "100%" }} disabled={busy}
-          onClick={async () => { if (await act("addExpense", { product, price, date, payerId })) done(); }}>
+          onClick={async () => {
+            const args: any = { product, price, date, payerId };
+            if (splitMode === "choose") args.participantIds = selected;
+            if (await act("addExpense", args)) done();
+          }}>
           Add purchase
         </button>
       </div>
@@ -610,12 +801,24 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
             <Avatar name={name(e.payerId)} />
             <div className="item-main">
               <span className="item-title">{e.product}</span> · <span className="item-price">{money(e.priceCents)}</span>
-              <div className="muted">Paid by {name(e.payerId)} · {fmtDate(e.date)} · Each person pays {money(e.shares[0]?.shareCents ?? 0)}</div>
+              <div className="muted">Paid by {name(e.payerId)} · {fmtDate(e.date)} · Each person pays {money(e.shares[0]?.shareCents ?? 0)}
+                {e.participants && e.participants.length < view.members.filter((m: any) => m.active).length &&
+                  <> · Split between {e.participants.map((id: string) => name(id)).join(", ")}</>}
+              </div>
             </div>
             <span className="spacer" />
             {canTouch(e) && editId !== e.id && (
               <>
-                <button className="btn ghost small" onClick={() => { setEditId(e.id); setForm({ product: e.product, price: e.priceCents / 100, date: e.date, payerId: e.payerId }); }}>Change</button>
+                <button className="btn ghost small" onClick={() => {
+                  const ids = e.participants ?? e.shares.map((s: any) => s.memberId);
+                  const activeIds = view.members.filter((m: any) => m.active).map((m: any) => m.id);
+                  setEditId(e.id);
+                  setForm({
+                    product: e.product, price: e.priceCents / 100, date: e.date, payerId: e.payerId,
+                    splitMode: ids.length < activeIds.length ? "choose" : "all",
+                    selected: ids.filter((id: string) => activeIds.includes(id)),
+                  });
+                }}>Change</button>
                 <button className="btn danger-ghost" disabled={busy}
                   onClick={async () => { if (await askConfirm({ title: `Delete ${e.product}?`, message: `Price ${money(e.priceCents)}. This purchase will be removed for everyone.`, actionLabel: "Delete", danger: true })) act("deleteExpense", { id: e.id }); }}>Delete</button>
               </>
@@ -632,9 +835,31 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                   <select value={form.payerId} onChange={(ev) => setForm({ ...form, payerId: ev.target.value })}>
                     {view.members.filter((m: any) => m.active).map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </select></>)}
+                <SplitChooser members={view.members.filter((m: any) => m.active)}
+                  mode={form.splitMode ?? "all"}
+                  setMode={(mode: string) => setForm({ ...form, splitMode: mode })}
+                  selected={form.selected ?? []}
+                  setSelected={(selected: string[]) => setForm({ ...form, selected })}
+                  payerId={form.payerId} />
+                {Number(form.price) > 0 && (
+                  <div className="split-preview">
+                    <span className="split-preview-ico"><Icon name="split" size={17} /></span>
+                    <span>Each person pays <b>{money(Math.round((Number(form.price) * 100) /
+                      (form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
+                        : view.members.filter((m: any) => m.active).length)))}</b> · split between {
+                      form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
+                        : view.members.filter((m: any) => m.active).length} people</span>
+                  </div>
+                )}
                 <div className="row" style={{ marginTop: 16 }}>
                   <button className="btn small" disabled={busy}
-                    onClick={async () => { if (await act("editExpense", { id: e.id, ...form })) setEditId(null); }}>Save</button>
+                    onClick={async () => {
+                      const { splitMode, selected, ...rest } = form;
+                      const args: any = { id: e.id, ...rest };
+                      args.participantIds = splitMode === "choose" ? selected
+                        : view.members.filter((m: any) => m.active).map((m: any) => m.id);
+                      if (await act("editExpense", args)) setEditId(null);
+                    }}>Save</button>
                   <button className="btn ghost small" onClick={() => setEditId(null)}>Cancel</button>
                 </div>
               </div>
@@ -917,15 +1142,58 @@ function History({ view }: any) {
   );
 }
 
-function Members({ view, act, busy, show, askConfirm }: any) {
+function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
+  const [downloading, setDownloading] = useState(false);
+  const [flatNameInput, setFlatNameInput] = useState(view.flatName ?? "");
+  const [showChangePw, setShowChangePw] = useState(false);
+  const [curPw, setCurPw] = useState(""); const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
   const copyCode = async () => {
     try { await navigator.clipboard.writeText(view.inviteCode); show("Invite code copied."); }
     catch { show("Long-press the code to copy it.", true); }
   };
+  const downloadBackup = async () => {
+    setDownloading(true);
+    try {
+      const r = await fetch("/api/backup", { cache: "no-store" });
+      if (!r.ok) {
+        const data = await r.json().catch(() => null);
+        show(data?.message ?? "Backup could not be downloaded. Please try again.", true);
+        return;
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `meal-manager-backup-${todayStr()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      show("Backup downloaded. Keep it safe.");
+    } catch {
+      show("No internet connection. Please try again.", true);
+    } finally { setDownloading(false); }
+  };
   return (
     <>
-      <PageHead eyebrow="Members" title="Members"
+      <PageHead eyebrow="Members" title={view.flatName ?? "Members"}
         sub="The main manager can never be removed. A manager can manage members, see the invite code, and fix any entry." />
+      {view.me.isMainAdmin && (
+        <div className="backup-card">
+          <span className="backup-ico"><Icon name="home" size={24} /></span>
+          <div className="backup-text">
+            <h2>Flat name</h2>
+            <p>Only you, the main manager, can change the flat name.</p>
+          </div>
+          <div className="rename-row" style={{ flex: "1 1 260px" }}>
+            <input value={flatNameInput} onChange={(e) => setFlatNameInput(e.target.value)}
+              placeholder="Write the flat name" aria-label="Flat name" />
+            <button className="btn" disabled={busy || !flatNameInput.trim() || flatNameInput.trim() === view.flatName}
+              onClick={() => act("renameFlat", { name: flatNameInput })}>Save name</button>
+          </div>
+        </div>
+      )}
       {view.me.isAdmin && view.inviteCode && (
         <div className="invite-card">
           <div className="invite-text">
@@ -940,6 +1208,18 @@ function Members({ view, act, busy, show, askConfirm }: any) {
               Make new code
             </button>
           </div>
+        </div>
+      )}
+      {view.me.isAdmin && (
+        <div className="backup-card">
+          <span className="backup-ico"><Icon name="download" size={24} /></span>
+          <div className="backup-text">
+            <h2>Backup</h2>
+            <p>Download all flat records in one file. Keep it safe.</p>
+          </div>
+          <button className="btn backup-btn" disabled={busy || downloading} onClick={downloadBackup}>
+            <Icon name="download" size={18} />{downloading ? "Downloading…" : "Download backup"}
+          </button>
         </div>
       )}
       <div className="card-head members-head"><div>
@@ -997,6 +1277,21 @@ function Members({ view, act, busy, show, askConfirm }: any) {
                   })) act("removeMember", { id: m.id }); }}>
                   Remove flatmate
                 </button>
+                {m.hasAccount && (
+                  <button className="btn ghost small reset-pw-btn" disabled={busy}
+                    onClick={async () => {
+                      if (await askConfirm({
+                        title: `Reset ${m.name}'s password?`,
+                        message: `${m.name} will get a one-time code from you. He logs in with his email and the code, then sets a new password. The code works one time only, for 24 hours.`,
+                        actionLabel: "Make one-time code",
+                      })) {
+                        const data = await act("resetPassword", { id: m.id });
+                        if (data?.resetCode) setResetCodeFor({ name: m.name, code: data.resetCode });
+                      }
+                    }}>
+                    <Icon name="shield" size={17} />Reset password
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1022,7 +1317,36 @@ function Members({ view, act, busy, show, askConfirm }: any) {
             <Icon name="logout" size={18} />Log out
           </button>
         </div>
+        {!showChangePw ? (
+          <button className="btn ghost" style={{ marginTop: 16 }} disabled={busy}
+            onClick={() => setShowChangePw(true)}>
+            <Icon name="shield" size={17} />Change password
+          </button>
+        ) : (
+          <div className="change-pw">
+            <label>Current password</label>
+            <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)}
+              placeholder="Write your current password" autoComplete="current-password" />
+            <label>New password</label>
+            <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)}
+              placeholder="Make a password only you know" autoComplete="new-password" />
+            <label>Write the new password again</label>
+            <input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)}
+              placeholder="Same password again" autoComplete="new-password" />
+            <div className="row" style={{ marginTop: 16 }}>
+              <button className="btn small" disabled={busy}
+                onClick={async () => {
+                  if (await act("changePassword",
+                    { currentPassword: curPw, newPassword: newPw, confirm: confirmPw })) {
+                    setShowChangePw(false); setCurPw(""); setNewPw(""); setConfirmPw("");
+                  }
+                }}>Save new password</button>
+              <button className="btn ghost small" disabled={busy}
+                onClick={() => setShowChangePw(false)}>Cancel</button>
+            </div>
+          </div>
+        )}
       </div>
-    </>
+          </>
   );
 }

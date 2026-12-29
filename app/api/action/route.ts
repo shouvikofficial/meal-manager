@@ -22,6 +22,8 @@ export async function POST(req: Request) {
     const res = NextResponse.json({
       ok: true, message: result.message, view: result.view,
       ...(result.joinOptions ? { joinOptions: result.joinOptions } : {}),
+      ...(result.flatName ? { flatName: result.flatName } : {}),
+      ...(result.resetCode ? { resetCode: result.resetCode } : {}),
     });
     if (result.sessionToken) {
       const isHttps = req.headers.get("x-forwarded-proto") === "https" || new URL(req.url).protocol === "https:";

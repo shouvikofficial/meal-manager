@@ -15,6 +15,10 @@ Meal Manager is a professional, easy-to-use web app for flatmates. When anyone b
 - **Monthly calendar** — see each day's total spent, tap a day to see that day's purchases. No monthly reset; running totals keep going.
 - **Full history** — every add, change (old → new), delete, payment and member change, with who did it and when. History older than 2 months is removed automatically; purchases and dues always stay.
 - **Manager control** — one main manager. A manager can make another flatmate a manager (full manager access) — after confirming, he must write his own login password to complete it — or remove his manager role; the main manager role can never be removed. Managers manage the invite code, remove flatmates (removing a flatmate deletes all his information and calculations — his purchases, payments, shares and history — and everyone's due is calculated again), and correct anyone's entry. A normal flatmate can change or delete only their own entry, never another flatmate's.
+- **Separate flats** — anyone can create their own flat (they become its main manager) or join a flat with its invite code. Each flat's members, purchases, dues, history and invite code are fully separate; another team never mixes with your flat. One email = one account.
+- **Split with some people** — a purchase can be split between all flatmates (normal) or only chosen people.
+- **Backup download** — a manager can download all flat records in one Excel-openable CSV file from Members (no passwords, emails or codes inside).
+- **Forgot password** — no email service is configured, so there is no email reset. A flat manager gives a one-time code from Members (works once, 24 hours); the flatmate logs in with email + code and sets a new password. A manager can never reset the main manager — if the main manager forgets and no other manager exists, an email service will be needed later. Logged-in users can also change their password in Members → Your account.
 - **Works everywhere** — phone (bottom tabs), tablet (side rail), laptop/PC (sidebar). Fast, solid, simple interface.
 
 ## Tech stack
@@ -37,7 +41,7 @@ Environment variables (see `.env.example`):
 | Variable | What it is |
 |---|---|
 | `DATABASE_URL` | Postgres connection string. Leave empty only for local testing — then data is kept in `data/local-db.json` on your computer. **Never leave it empty on Vercel.** |
-| `ADMIN_EMAIL` | The main manager email. The main manager creates his account and logs in with this exact email — no admin code needed. Nobody else can claim the main manager account. Member names are never shown to logged-out visitors; names appear only after a correct flat invite code. |
+| `ADMIN_EMAIL` | The main manager email (original flat only; new flats' creators are their own main managers). The main manager creates his account and logs in with this exact email — no admin code needed. Nobody else can claim the main manager account. Member names are never shown to logged-out visitors; names appear only after a correct flat invite code. |
 
 ### First-time setup
 
@@ -89,3 +93,4 @@ lib/core.ts           Money logic + rules (split, due, payments, history)
 lib/store.ts          Postgres storage (local file only for local testing)
 scripts/test-core.mjs Automated core-logic tests
 ```
+
