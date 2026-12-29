@@ -58,7 +58,7 @@ export function pruneHistory(state: State, now: Date = new Date()): void {
   state.sessions = state.sessions.filter((s) => new Date(s.expiresAt) > now);
 }
 
-/** Shouvik is the main admin. Older saved data has no flag: mark the first admin. */
+/** Shouvik is the main manager. Older saved data has no flag: mark the first admin. */
 export function ensureMainAdmin(state: State): void {
   if (state.members.some((m) => m.isMainAdmin)) return;
   const first = state.members.find((m) => m.isAdmin) ?? state.members[0];
@@ -184,19 +184,19 @@ export function applyAction(
       if (isMainAdmin(member)) {
         if (adminEmail) {
           if (email !== adminEmail)
-            fail("This name is for the main admin. Use the main admin email.");
+            fail("This name is for the main manager. Use the main manager email.");
         } else if (opts.setupCode) {
           if (code !== opts.setupCode.toUpperCase())
             fail("Admin secret code is not correct.");
         } else if (!opts.localDev) {
-          fail("Main admin is not ready yet. Please set the main admin email (ADMIN_EMAIL) on Vercel.");
+          fail("Main manager is not ready yet. Please set the main manager email (ADMIN_EMAIL) on Vercel.");
         }
       } else if (code !== state.inviteCode.toUpperCase()) {
-        fail("Flat invite code is not correct. Ask Shouvik for the code.");
+        fail("Flat invite code is not correct. Ask manager for the code.");
       }
     } else {
       if (!newName) fail("Please write your name.");
-      if (code !== state.inviteCode.toUpperCase()) fail("Flat invite code is not correct. Ask Shouvik for the code.");
+      if (code !== state.inviteCode.toUpperCase()) fail("Flat invite code is not correct. Ask manager for the code.");
       const removed = state.members.find((m) => !m.active && m.name.toLowerCase() === newName.toLowerCase());
       if (removed) { member = removed; member.active = true; }
       else {
@@ -222,7 +222,7 @@ export function applyAction(
     if (adminEmail && email === adminEmail && !isMainAdmin(m)) {
       for (const x of state.members) x.isMainAdmin = false;
       m.isMainAdmin = true; m.isAdmin = true;
-      addHistory(state, m.id, `${m.name} is the main admin.`);
+      addHistory(state, m.id, `${m.name} is the main manager.`);
     }
     return { sessionToken: startSession(state, m.id), message: `Welcome back, ${m.name}.` };
   }
@@ -329,7 +329,7 @@ export function applyAction(
     if (idx < 0) fail("This payment was not found.");
     const p = state.payments[idx];
     if (p.status === "confirmed" && !actor.isAdmin)
-      fail("A finished payment cannot be deleted by flatmates. Only an admin can delete it if needed.");
+      fail("A finished payment cannot be deleted by flatmates. Only a manager can delete it if needed.");
     if (p.status !== "confirmed" && !actor.isAdmin && p.addedBy !== actor.id)
       fail("You can delete only your own entry.");
     state.payments.splice(idx, 1);
@@ -338,52 +338,63 @@ export function applyAction(
   }
 
   if (action === "setAdminRole") {
-    if (!actor.isAdmin) fail("Only an admin can make another flatmate an admin.");
+    if (!actor.isAdmin) fail("Only a manager can make another flatmate a manager.");
     const target = state.members.find((m) => m.id === clean(args.id) && m.active);
     if (!target) fail("This flatmate was not found.");
     const t = target as Member;
     if (args.makeAdmin === true) {
-      if (t.isAdmin) fail(`${t.name} is already an admin.`);
+      if (t.isAdmin) fail(`${t.name} is already a manager.`);
       t.isAdmin = true;
-      addHistory(state, actor.id, `${actor.name} made ${t.name} an admin. ${t.name} can now do everything an admin can do.`);
-      return { message: `${t.name} is now an admin.` };
+      addHistory(state, actor.id, `${actor.name} made ${t.name} a manager. ${t.name} can now do everything a manager can do.`);
+      return { message: `${t.name} is now a manager.` };
     }
-    if (isMainAdmin(t)) fail(`${t.name} is the main admin. His admin role cannot be removed.`);
-    if (t.id === actor.id) fail("You cannot remove your own admin role. Ask another admin.");
-    if (!t.isAdmin) fail(`${t.name} is not an admin.`);
+    if (isMainAdmin(t)) fail(`${t.name} is the main manager. His main manager role cannot be removed.`);
+    if (t.id === actor.id) fail("You cannot remove your own manager role. Ask another manager.");
+    if (!t.isAdmin) fail(`${t.name} is not a manager.`);
     t.isAdmin = false;
-    addHistory(state, actor.id, `${actor.name} removed ${t.name}'s admin role. ${t.name} is a normal member now.`);
+    addHistory(state, actor.id, `${actor.name} removed ${t.name}'s manager role. ${t.name} is a normal member now.`);
     return { message: `${t.name} is a normal member now.` };
   }
 
   if (action === "removeMember") {
-    if (!actor.isAdmin) fail("Only an admin can remove a flatmate.");
+    if (!actor.isAdmin) fail("Only a manager can remove a flatmate.");
     const target = state.members.find((m) => m.id === clean(args.id));
     if (!target) fail("This flatmate was not found.");
     const t = target as Member;
-    if (isMainAdmin(t)) fail(`${t.name} is the main admin. He cannot be removed.`);
+    if (isMainAdmin(t)) fail(`${t.name} is the main manager. He cannot be removed.`);
     if (t.id === actor.id) fail("You cannot remove yourself.");
-    if (t.isAdmin) fail(`${t.name} is an admin. First remove his admin role, then remove him.`);
-    const hasMoney =
-      state.expenses.some((e) => e.payerId === t.id || e.shares.some((s) => s.memberId === t.id)) ||
-      state.payments.some((p) => p.fromId === t.id || p.toId === t.id);
-    const bal = balances(state).get(t.id) ?? 0;
-    const balText = bal < 0 ? ` He still has ${money(-bal)} due.` : bal > 0 ? ` He will still get back ${money(bal)}.` : "";
-    if (!hasMoney) {
-      state.members = state.members.filter((m) => m.id !== t.id);
-      addHistory(state, actor.id, `${actor.name} (admin) removed ${t.name} from the flat.`);
-      return { message: `${t.name} removed.` };
-    }
-    t.active = false; t.email = null; t.passwordHash = null;
-    state.sessions = state.sessions.filter((s) => s.memberId !== t.id);
-    addHistory(state, actor.id, `${actor.name} (admin) removed ${t.name} from the flat.${balText} Old purchases and payments stay with his name.`);
-    return { message: `${t.name} removed. Old purchases stay with his name.` };
+    // Full delete: member, account, sessions, his purchases, payments
+    // involving him, his shares (remaining purchases re-split equally
+    // among their remaining participants) and his history all go.
+    state.expenses = state.expenses
+      .filter((e) => e.payerId !== t.id)
+      .flatMap((e) => {
+        const rest = e.shares.filter((x) => x.memberId !== t.id).map((x) => x.memberId);
+        if (rest.length === 0) return [];
+        return [{
+          ...e,
+          shares: splitShares(e.priceCents, rest),
+          addedBy: e.addedBy === t.id ? actor.id : e.addedBy,
+        }];
+      });
+    state.payments = state.payments
+      .filter((pay) => pay.fromId !== t.id && pay.toId !== t.id)
+      .map((pay) => ({
+        ...pay,
+        addedBy: pay.addedBy === t.id ? actor.id : pay.addedBy,
+        decidedBy: pay.decidedBy === t.id ? null : pay.decidedBy,
+      }));
+    state.history = state.history.filter(
+      (h) => h.actorId !== t.id && !h.text.includes(t.name));
+    state.sessions = state.sessions.filter((x) => x.memberId !== t.id);
+    state.members = state.members.filter((m) => m.id !== t.id);
+    return { message: `${t.name} removed. All his information is deleted.` };
   }
 
   if (action === "newInviteCode") {
-    if (!actor.isAdmin) fail("Only an admin can do this.");
+    if (!actor.isAdmin) fail("Only a manager can do this.");
     state.inviteCode = randomBytes(4).toString("hex").toUpperCase();
-    addHistory(state, actor.id, `${actor.name} (admin) made a new flat invite code.`);
+    addHistory(state, actor.id, `${actor.name} (manager) made a new flat invite code.`);
     return { message: "New invite code made." };
   }
 

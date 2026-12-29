@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type View = any;
@@ -39,6 +39,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   shield: <><path d="M12 3 5 5.8v5.4c0 4.6 3 7.7 7 9.3 4-1.6 7-4.7 7-9.3V5.8z" /><path d="m9 11.8 2.2 2.2L15.5 9.7" /></>,
   split: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><path d="M8.5 8.5 15.5 15.5M18 5v4h-4M6 19v-4h4" /></>,
   bell: <><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15z" /><path d="M10 21a2.2 2.2 0 0 0 4 0" /></>,
+  trash: <><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" /><path d="M10 11v5M14 11v5" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
@@ -82,6 +83,18 @@ export default function Page() {
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [payPrefill, setPayPrefill] = useState<any>(null);
+  const [splashDone, setSplashDone] = useState(false);
+  const [confirmBox, setConfirmBox] = useState<any>(null);
+  const confirmResolve = useRef<((v: boolean) => void) | null>(null);
+  const askConfirm = useCallback((opts: any) => new Promise<boolean>((resolve) => {
+    confirmResolve.current = resolve;
+    setConfirmBox(opts);
+  }), []);
+  const closeConfirm = useCallback((value: boolean) => {
+    setConfirmBox(null);
+    confirmResolve.current?.(value);
+    confirmResolve.current = null;
+  }, []);
 
   const show = (text: string, error = false) => {
     setToast({ text, error });
@@ -92,6 +105,11 @@ export default function Page() {
     setView(await r.json());
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const t = setTimeout(() => setSplashDone(true), reduce ? 0 : 600);
+    return () => clearTimeout(t);
+  }, []);
 
   const act = useCallback(async (action: string, args: any = {}): Promise<boolean> => {
     setBusy(true);
@@ -111,7 +129,16 @@ export default function Page() {
     } finally { setBusy(false); }
   }, []);
 
-  if (!view) return <div className="loading"><BrandMark size={56} /><div className="spinner" /><p>Loading Meal Manager…</p></div>;
+  if (!view || !splashDone) return (
+    <div className="splash" role="status" aria-label="Loading Meal Manager">
+      <div className="splash-inner">
+        <div className="splash-mark"><BrandMark size={84} /></div>
+        <div className="splash-name">Meal Manager</div>
+        <p className="splash-tag">Flat meal &amp; money, made easy</p>
+        <div className="splash-bar"><span /></div>
+      </div>
+    </div>
+  );
   if (!view.me) return (
     <>
       <Auth view={view} act={act} busy={busy} />
@@ -143,7 +170,7 @@ export default function Page() {
             <Avatar name={view.me.name} />
             <div className="who-text">
               <div className="who-name">{view.me.name}</div>
-              <div className="who-role">{view.me.isMainAdmin ? "Main admin" : view.me.isAdmin ? "Admin" : "Member"}</div>
+              <div className="who-role">{view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member"}</div>
             </div>
           </div>
           <button className="nav-btn" onClick={() => act("logout")}>
@@ -152,15 +179,45 @@ export default function Page() {
         </div>
       </aside>
       <main className="main"><div className="fade-in" key={section}>
-        {section === "home" && <Home view={view} name={name} go={setSection} goPay={goPay} act={act} busy={busy} />}
+        {section === "home" && <Home view={view} name={name} go={setSection} goPay={goPay} act={act} busy={busy} askConfirm={askConfirm} />}
         {section === "add" && <AddPurchase view={view} act={act} busy={busy} done={() => setSection("purchases")} />}
-        {section === "purchases" && <Purchases view={view} name={name} act={act} busy={busy} />}
-        {section === "due" && <DueMoney view={view} name={name} act={act} busy={busy} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} />}
+        {section === "purchases" && <Purchases view={view} name={name} act={act} busy={busy} askConfirm={askConfirm} />}
+        {section === "due" && <DueMoney view={view} name={name} act={act} busy={busy} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
         {section === "monthly" && <Monthly view={view} name={name} />}
         {section === "history" && <History view={view} />}
-        {section === "members" && <Members view={view} act={act} busy={busy} show={show} />}
+        {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} />}
       </div></main>
       {toast && <div className={"toast" + (toast.error ? " error" : "")}>{toast.text}</div>}
+      {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
+    </div>
+  );
+}
+
+function ConfirmDialog({ box, onClose }: any) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(false); };
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onClick={() => onClose(false)}>
+      <div className="modal-card" role="alertdialog" aria-modal="true" aria-label={box.title}
+        onClick={(e) => e.stopPropagation()}>
+        <div className={"modal-ico" + (box.danger ? " danger" : "")}>
+          <Icon name={box.danger ? "trash" : "shield"} size={26} />
+        </div>
+        <h2 className="modal-title">{box.title}</h2>
+        {box.message && <p className="modal-msg">{box.message}</p>}
+        <div className="modal-actions">
+          <button ref={cancelRef} className="btn ghost" onClick={() => onClose(false)}>Cancel</button>
+          <button className={"btn" + (box.danger ? " danger" : "")} onClick={() => onClose(true)}>
+            {box.actionLabel || "Yes"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -229,13 +286,14 @@ function Auth({ view, act, busy }: any) {
         {tab === "create" && (
           <>
             <h3>Choose your name</h3>
-            <p className="sub">Tap your name below. New flatmate? Tap “New flatmate”.</p>
+            <p className="sub choose-sub">Tap your name below. New flatmate? Tap “New flatmate”.</p>
+            <div className="choice-grid">
             {view.members.filter((m: any) => m.active && !m.hasAccount).map((m: any) => (
               <button key={m.id}
                 className={"choice" + (picked === m.id ? " picked" : "")}
                 onClick={() => setPicked(m.id)}>
                 <Avatar name={m.name} />
-                <span>{m.name}{m.isMainAdmin ? " [Main admin]" : m.isAdmin ? " [Admin]" : ""}</span>
+                <span>{m.name}{m.isMainAdmin ? " [Main manager]" : m.isAdmin ? " [Manager]" : ""}</span>
                 <span className="spacer" />
                 <span className="check">{picked === m.id && <Icon name="check" size={14} />}</span>
               </button>
@@ -246,26 +304,27 @@ function Auth({ view, act, busy }: any) {
             <button className={"choice" + (picked === "new" ? " picked" : "")} onClick={() => setPicked("new")}>
               <div className="avatar plus">+</div><span>New flatmate</span><span className="spacer" /><span className="check">{picked === "new" && <Icon name="check" size={14} />}</span>
             </button>
+            </div>
             {picked === "new" && (<><label>Your name</label>
               <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Write your name" /></>)}
             {pickedMember?.isMainAdmin ? (
-              <p style={{ marginTop: 14 }}><span className="pill admin">Main admin account — no code needed. Use your main admin email below.</span></p>
+              <p style={{ marginTop: 14 }}><span className="pill admin">Main manager account — no code needed. Use the main manager email below.</span></p>
             ) : (
               <>
-                <label>Flat invite code (ask Shouvik for this code)</label>
+                <label>Flat invite code (ask manager for this code)</label>
                 <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Write the code here" autoCapitalize="characters" />
-                <p className="muted" style={{ marginTop: 7 }}>You need this code one time to join the flat.</p>
+                <p className="muted code-hint" style={{ marginTop: 7 }}>You need this code one time to join the flat.</p>
               </>
             )}
           </>
         )}
-        <label>{tab === "create" && pickedMember?.isMainAdmin ? "Your email (main admin email)" : "Your email"}</label>
+        <label>{tab === "create" && pickedMember?.isMainAdmin ? "Your email (main manager email)" : "Your email"}</label>
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Example: you@example.com" autoComplete="email" />
         <label>{tab === "login" ? "Your password" : "Create a password"}</label>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
           placeholder={tab === "login" ? "Write your password" : "Make a password only you know"}
           autoComplete={tab === "login" ? "current-password" : "new-password"} />
-        <div style={{ height: 18 }} />
+        <div style={{ height: 8 }} />
         {tab === "login" ? (
           <button className="btn" style={{ width: "100%" }} disabled={busy}
             onClick={() => act("login", { email, password })}>Log in</button>
@@ -277,14 +336,14 @@ function Auth({ view, act, busy }: any) {
               name: picked === "new" ? newName : "",
             })}>Create my account</button>
         )}
-        <p className="auth-note">Only flatmates can join. New flatmate? Ask Shouvik for the flat invite code.</p>
+        <p className="auth-note">Only flatmates can join. New flatmate? Ask manager for the flat invite code.</p>
       </div>
       </section>
     </div></div>
   );
 }
 
-function Home({ view, name, go, goPay, act, busy }: any) {
+function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
   const me = view.members.find((m: any) => m.id === view.me.id);
   const waitingForMe = view.payments.filter((p: any) => p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin));
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
@@ -321,7 +380,7 @@ function Home({ view, name, go, goPay, act, busy }: any) {
                 {p.note && <div className="muted">{p.note}</div>}</div>
               <span className="spacer" />
               <button className="btn small" disabled={busy} onClick={() => act("decidePayment", { id: p.id, confirm: true })}>I got the money</button>
-              <button className="btn danger-ghost" disabled={busy} onClick={() => act("decidePayment", { id: p.id, confirm: false })}>I did not get the money</button>
+              <button className="btn danger-ghost" disabled={busy} onClick={async () => { if (await askConfirm({ title: "You did not get the money?", message: "The due will stay. The other person can pay again.", actionLabel: "Yes, I did not get it", danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>I did not get the money</button>
             </div>
           ))}
         </div>
@@ -342,7 +401,7 @@ function Home({ view, name, go, goPay, act, busy }: any) {
         {view.members.filter((m: any) => m.active).map((m: any) => (
           <div className="list-item" key={m.id}>
             <Avatar name={m.name} /><b>{m.name}</b>
-            {m.isMainAdmin ? <span className="pill admin">Main admin</span> : m.isAdmin && <span className="pill admin">Admin</span>}
+            {m.isMainAdmin ? <span className="pill admin">Main manager</span> : m.isAdmin && <span className="pill admin">Manager</span>}
             <span className="spacer" /><BalanceText cents={m.balanceCents} />
           </div>
         ))}
@@ -371,8 +430,7 @@ function DueRow({ view, name, line, goPay }: any) {
           </div>
         ))}
       </div>
-      <span className="spacer" />
-      {canPay && <button className="btn small" onClick={() => goPay(line)}>Pay {name(line.toId)}</button>}
+      {canPay && <button className="btn small due-pay" onClick={() => goPay(line)}>Pay</button>}
     </div>
   );
 }
@@ -402,7 +460,7 @@ function AddPurchase({ view, act, busy, done }: any) {
         ) : (
           <div className="due-row" style={{ marginTop: 0 }}><Avatar name={view.me.name} /><b>Paid by you ({view.me.name})</b></div>
         )}
-        <div style={{ height: 18 }} />
+        <div style={{ height: 8 }} />
         <button className="btn" style={{ width: "100%" }} disabled={busy}
           onClick={async () => { if (await act("addExpense", { product, price, date, payerId })) done(); }}>
           Add purchase
@@ -412,7 +470,7 @@ function AddPurchase({ view, act, busy, done }: any) {
   );
 }
 
-function Purchases({ view, name, act, busy }: any) {
+function Purchases({ view, name, act, busy, askConfirm }: any) {
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<any>({});
   const canTouch = (e: any) => view.me.isAdmin || e.addedBy === view.me.id;
@@ -434,7 +492,7 @@ function Purchases({ view, name, act, busy }: any) {
               <>
                 <button className="btn ghost small" onClick={() => { setEditId(e.id); setForm({ product: e.product, price: e.priceCents / 100, date: e.date, payerId: e.payerId }); }}>Change</button>
                 <button className="btn danger-ghost" disabled={busy}
-                  onClick={() => confirm(`Delete ${e.product} ${money(e.priceCents)}?`) && act("deleteExpense", { id: e.id })}>Delete</button>
+                  onClick={async () => { if (await askConfirm({ title: `Delete ${e.product}?`, message: `Price ${money(e.priceCents)}. This purchase will be removed for everyone.`, actionLabel: "Delete", danger: true })) act("deleteExpense", { id: e.id }); }}>Delete</button>
               </>
             )}
             {editId === e.id && (
@@ -463,7 +521,7 @@ function Purchases({ view, name, act, busy }: any) {
   );
 }
 
-function DueMoney({ view, name, act, busy, prefill, clearPrefill }: any) {
+function DueMoney({ view, name, act, busy, prefill, clearPrefill, askConfirm }: any) {
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   const [toId, setToId] = useState(""); const [amount, setAmount] = useState(""); const [note, setNote] = useState("");
   const [fromId, setFromId] = useState(view.me.id);
@@ -533,7 +591,7 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill }: any) {
       <div className="card">
         <div className="card-head"><div>
           <h2>Due money paid</h2>
-          <p className="sub">A finished payment cannot be deleted by flatmates. Only an admin can delete it if needed.</p>
+          <p className="sub">A finished payment cannot be deleted by flatmates. Only a manager can delete it if needed.</p>
         </div></div>
         {view.payments.length === 0 && <Empty icon="swap" title="No payment yet" text="When someone pays a due, it will show here." />}
         {view.payments.map((p: any) => (
@@ -549,15 +607,15 @@ function DueMoney({ view, name, act, busy, prefill, clearPrefill }: any) {
             {p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin) && p.fromId !== view.me.id && (
               <>
                 <button className="btn small" disabled={busy} onClick={() => act("decidePayment", { id: p.id, confirm: true })}>I got the money</button>
-                <button className="btn danger-ghost" disabled={busy} onClick={() => act("decidePayment", { id: p.id, confirm: false })}>I did not get the money</button>
+                <button className="btn danger-ghost" disabled={busy} onClick={async () => { if (await askConfirm({ title: "You did not get the money?", message: "The due will stay. The other person can pay again.", actionLabel: "Yes, I did not get it", danger: true })) act("decidePayment", { id: p.id, confirm: false }); }}>I did not get the money</button>
               </>
             )}
             {((p.status === "confirmed" && view.me.isAdmin) ||
               (p.status !== "confirmed" && (view.me.isAdmin || p.addedBy === view.me.id))) && (
               <button className="btn danger-ghost" disabled={busy}
-                onClick={() => confirm(p.status === "confirmed"
-                  ? "If you delete this, the due will come back. Delete this finished payment?"
-                  : "Delete this payment?") && act("deletePayment", { id: p.id })}>Delete</button>
+                onClick={async () => { if (await askConfirm(p.status === "confirmed"
+                  ? { title: "Delete this finished payment?", message: "If you delete this, the due will come back.", actionLabel: "Delete", danger: true }
+                  : { title: "Delete this payment?", message: "This payment record will be removed.", actionLabel: "Delete", danger: true })) act("deletePayment", { id: p.id }); }}>Delete</button>
             )}
           </div>
         ))}
@@ -689,7 +747,7 @@ function History({ view }: any) {
   );
 }
 
-function Members({ view, act, busy, show }: any) {
+function Members({ view, act, busy, show, askConfirm }: any) {
   const copyCode = async () => {
     try { await navigator.clipboard.writeText(view.inviteCode); show("Invite code copied."); }
     catch { show("Long-press the code to copy it.", true); }
@@ -697,69 +755,80 @@ function Members({ view, act, busy, show }: any) {
   return (
     <>
       <PageHead eyebrow="Members" title="Members"
-        sub="Shouvik is the main admin. An admin can manage members, see the invite code, and fix any entry." />
+        sub="The main manager can never be removed. A manager can manage members, see the invite code, and fix any entry." />
       {view.me.isAdmin && view.inviteCode && (
-        <div className="card">
-          <div className="card-head"><div>
+        <div className="invite-card">
+          <div className="invite-text">
             <h2>Flat invite code</h2>
-            <p className="sub">Give this code to a new flatmate. He needs it to create his account.</p>
-          </div></div>
-          <div className="code-box">
-            <span className="code-value">{view.inviteCode}</span>
-            <span className="spacer" />
-            <button className="btn ghost small" onClick={copyCode}>Copy code</button>
-            <button className="btn ghost small" disabled={busy}
-              onClick={() => confirm("Make a new invite code? The old code will not work.") && act("newInviteCode")}>
+            <p>Give this code to a new flatmate. He needs it to create his account.</p>
+          </div>
+          <div className="invite-code">{view.inviteCode}</div>
+          <div className="invite-actions">
+            <button className="btn gold" onClick={copyCode}>Copy code</button>
+            <button className="btn invite-ghost" disabled={busy}
+              onClick={async () => { if (await askConfirm({ title: "Make a new invite code?", message: "The old code will not work. Give the new code to new flatmates.", actionLabel: "Make new code" })) act("newInviteCode"); }}>
               Make new code
             </button>
           </div>
         </div>
       )}
-      <div className="card">
-        <div className="card-head"><div>
-          <h2>Flatmates</h2>
-          <p className="sub">{view.me.isAdmin
-            ? "You are an admin. You can make a flatmate an admin, or remove his admin role."
-            : "Admins can manage the flat. Normal members manage only their own entries."}</p>
-        </div></div>
-        {view.members.map((m: any) => (
-          <div className="list-item" key={m.id}>
-            <Avatar name={m.name} />
-            <div className="item-main">
-              <b>{m.name}</b>{m.id === view.me.id ? " (you)" : ""}{" "}
-              {m.isMainAdmin ? <span className="pill admin">Main admin</span>
-                : m.isAdmin ? <span className="pill admin">Admin</span>
-                : m.active && <span className="pill">Member</span>}{" "}
-              {!m.active && <span className="pill wait">Removed</span>}{" "}
-              {m.active && !m.hasAccount && <span className="pill wait">No account yet</span>}
-              <div className="muted"><BalanceText cents={m.balanceCents} /></div>
+      <div className="card-head members-head"><div>
+        <h2>Flatmates</h2>
+        <p className="sub">{view.me.isAdmin
+          ? "You are a manager. You can make a flatmate a manager, or remove his manager role."
+          : "Managers can manage the flat. Normal members manage only their own entries."}</p>
+      </div></div>
+      <div className="member-grid">
+        {view.members.filter((m: any) => m.active).map((m: any) => (
+          <div className="member-card" key={m.id}>
+            <div className="member-top">
+              <span className="member-avatar"><Avatar name={m.name} /></span>
+              <div className="member-id">
+                <div className="member-name">{m.name}{m.id === view.me.id ? " (you)" : ""}</div>
+                <div className="member-pills">
+                  {m.isMainAdmin ? <span className="pill admin">Main manager</span>
+                    : m.isAdmin ? <span className="pill admin">Manager</span>
+                    : <span className="pill">Member</span>}
+                  {m.hasAccount
+                    ? <span className="pill ok">Account ready</span>
+                    : <span className="pill wait">No account yet</span>}
+                </div>
+              </div>
             </div>
-            <span className="spacer" />
-            {view.me.isAdmin && m.active && !m.isAdmin && (
-              <button className="btn ghost small" disabled={busy}
-                onClick={() => confirm(
-                  `Make ${m.name} an admin?\n${m.name} will become an admin. He can do everything an admin can do: manage members, see the invite code, fix any entry, and make or remove other admins.`)
-                  && act("setAdminRole", { id: m.id, makeAdmin: true })}>
-                <Icon name="shield" size={17} />Make admin
-              </button>
-            )}
-            {view.me.isAdmin && m.active && m.isAdmin && !m.isMainAdmin && m.id !== view.me.id && (
-              <button className="btn ghost small" disabled={busy}
-                onClick={() => confirm(
-                  `Remove ${m.name}'s admin role?\n${m.name} will become a normal member. He can still use the app and manage his own entries.`)
-                  && act("setAdminRole", { id: m.id, makeAdmin: false })}>
-                Remove admin
-              </button>
-            )}
-            {view.me.isAdmin && m.active && !m.isAdmin && (
-              <button className="btn danger-ghost" disabled={busy}
-                onClick={() => confirm(
-                  `Remove ${m.name} from the flat?\n` +
-                  (m.balanceCents < 0 ? `He still has ${money(-m.balanceCents)} due.\n` : m.balanceCents > 0 ? `He will still get back ${money(m.balanceCents)}.\n` : "") +
-                  "Old purchases and payments stay with his name. He cannot log in or share new purchases.")
-                  && act("removeMember", { id: m.id })}>
-                Remove flatmate
-              </button>
+            <div className={"member-money " + (m.balanceCents < 0 ? "due" : m.balanceCents > 0 ? "back" : "clear")}>
+              <span>{m.balanceCents < 0 ? "Has due" : m.balanceCents > 0 ? "Will get back" : "All clear"}</span>
+              <b>{m.balanceCents === 0 ? "✓" : money(Math.abs(m.balanceCents))}</b>
+            </div>
+            {view.me.isAdmin && !m.isMainAdmin && m.id !== view.me.id && (
+              <div className="member-actions">
+                {!m.isAdmin ? (
+                  <button className="btn ghost small" disabled={busy}
+                    onClick={async () => { if (await askConfirm({
+                      title: `Make ${m.name} a manager?`,
+                      message: `${m.name} will become a manager. He can do everything a manager can do: manage members, see the invite code, fix any entry, and make or remove other managers.`,
+                      actionLabel: "Make manager",
+                    })) act("setAdminRole", { id: m.id, makeAdmin: true }); }}>
+                    <Icon name="shield" size={17} />Make manager
+                  </button>
+                ) : (
+                  <button className="btn ghost small" disabled={busy}
+                    onClick={async () => { if (await askConfirm({
+                      title: `Remove ${m.name}'s manager role?`,
+                      message: `${m.name} will become a normal member. He can still use the app and manage his own entries.`,
+                      actionLabel: "Remove manager", danger: true,
+                    })) act("setAdminRole", { id: m.id, makeAdmin: false }); }}>
+                    Remove manager
+                  </button>
+                )}
+                <button className="btn danger-ghost" disabled={busy}
+                  onClick={async () => { if (await askConfirm({
+                    title: `Remove ${m.name}?`,
+                    message: `All of ${m.name}'s information and calculations will be deleted. His purchases and payments will be removed and everyone's due will be calculated again. This cannot be undone.`,
+                    actionLabel: "Remove", danger: true,
+                  })) act("removeMember", { id: m.id }); }}>
+                  Remove flatmate
+                </button>
+              </div>
             )}
           </div>
         ))}
