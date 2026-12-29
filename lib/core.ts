@@ -370,6 +370,10 @@ export function applyAction(
     const t = target as Member;
     if (args.makeAdmin === true) {
       if (t.isAdmin) fail(`${t.name} is already a manager.`);
+      // Security: the acting manager must write his own login password.
+      // The entered password is only checked, never stored or logged.
+      if (!checkPassword(String(args.password ?? ""), actor.passwordHash))
+        fail("Wrong password. Write your own login password to make a manager.");
       t.isAdmin = true;
       addHistory(state, actor.id, `${actor.name} made ${t.name} a manager. ${t.name} can now do everything a manager can do.`);
       return { message: `${t.name} is now a manager.` };

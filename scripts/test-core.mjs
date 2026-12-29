@@ -191,15 +191,20 @@ ok("no-history flatmate also fully deleted");
 
 // Admin roles: main admin Shouvik can make another admin; full access; demote; main admin protected
 assert.equal(shouvik.isMainAdmin, true);
-throws(() => applyAction(s, siam.id, "setAdminRole", { id: rahim.id, makeAdmin: true }, SETUP), "Only a manager");
-applyAction(s, shouvik.id, "setAdminRole", { id: shihan.id, makeAdmin: true }, SETUP);
+throws(() => applyAction(s, siam.id, "setAdminRole", { id: rahim.id, makeAdmin: true, password: "secret1" }, SETUP), "Only a manager");
+// Making a manager needs the acting manager's own login password
+throws(() => applyAction(s, shouvik.id, "setAdminRole", { id: shihan.id, makeAdmin: true }, SETUP), "Wrong password");
+assert.equal(shihan.isAdmin, false);
+throws(() => applyAction(s, shouvik.id, "setAdminRole", { id: shihan.id, makeAdmin: true, password: "wrong-pass" }, SETUP), "Wrong password");
+assert.equal(shihan.isAdmin, false);
+applyAction(s, shouvik.id, "setAdminRole", { id: shihan.id, makeAdmin: true, password: "secret1" }, SETUP);
 assert.equal(shihan.isAdmin, true);
 assert(s.history.some((h) => h.text.includes("Shouvik made Shihan a manager.")));
 // Promoted admin can do admin actions: edit someone else's entry + see/make invite code
 const oil = s.expenses.find((e) => e.product === "Oil");
 applyAction(s, shihan.id, "editExpense", { id: oil.id, product: "Oil", price: 420, date: "2026-12-29", payerId: siam.id }, SETUP);
 applyAction(s, shihan.id, "newInviteCode", {}, SETUP);
-ok("admin makes another admin; new admin has full admin access");
+ok("admin makes another admin only with his own password; new admin has full admin access");
 // Main admin cannot be demoted or removed, even by another admin
 throws(() => applyAction(s, shihan.id, "setAdminRole", { id: shouvik.id, makeAdmin: false }, SETUP), "main manager");
 throws(() => applyAction(s, shihan.id, "removeMember", { id: shouvik.id }, SETUP), "main manager");

@@ -39,6 +39,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   shield: <><path d="M12 3 5 5.8v5.4c0 4.6 3 7.7 7 9.3 4-1.6 7-4.7 7-9.3V5.8z" /><path d="m9 11.8 2.2 2.2L15.5 9.7" /></>,
   split: <><circle cx="6" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><path d="M8.5 8.5 15.5 15.5M18 5v4h-4M6 19v-4h4" /></>,
   bell: <><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 3h-15z" /><path d="M10 21a2.2 2.2 0 0 0 4 0" /></>,
+  mail: <><rect x="3" y="5.5" width="18" height="13" rx="2.5" /><path d="m4 7.5 8 6 8-6" /></>,
   trash: <><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" /><path d="M10 11v5M14 11v5" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
@@ -195,8 +196,14 @@ export default function Page() {
 
 function ConfirmDialog({ box, onClose }: any) {
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const passRef = useRef<HTMLInputElement>(null);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [password, setPassword] = useState("");
   useEffect(() => {
-    cancelRef.current?.focus();
+    if (step === 2) passRef.current?.focus();
+    else cancelRef.current?.focus();
+  }, [step]);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(false); };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -209,14 +216,35 @@ function ConfirmDialog({ box, onClose }: any) {
         <div className={"modal-ico" + (box.danger ? " danger" : "")}>
           <Icon name={box.danger ? "trash" : "shield"} size={26} />
         </div>
-        <h2 className="modal-title">{box.title}</h2>
-        {box.message && <p className="modal-msg">{box.message}</p>}
-        <div className="modal-actions">
-          <button ref={cancelRef} className="btn ghost" onClick={() => onClose(false)}>Cancel</button>
-          <button className={"btn" + (box.danger ? " danger" : "")} onClick={() => onClose(true)}>
-            {box.actionLabel || "Yes"}
-          </button>
-        </div>
+        {step === 1 ? (
+          <>
+            <h2 className="modal-title">{box.title}</h2>
+            {box.message && <p className="modal-msg">{box.message}</p>}
+            <div className="modal-actions">
+              <button ref={cancelRef} className="btn ghost" onClick={() => onClose(false)}>Cancel</button>
+              <button className={"btn" + (box.danger ? " danger" : "")}
+                onClick={() => box.passwordPrompt ? setStep(2) : onClose(true)}>
+                {box.actionLabel || "Yes"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="modal-title">{box.passwordPrompt}</h2>
+            <p className="modal-msg">For safety, write your own login password. Only then this will be done.</p>
+            <label className="modal-label">Your password</label>
+            <input ref={passRef} type="password" value={password} autoComplete="current-password"
+              placeholder="Write your password"
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && password) onClose(password); }} />
+            <div className="modal-actions">
+              <button className="btn ghost" onClick={() => onClose(false)}>Cancel</button>
+              <button className="btn" disabled={!password} onClick={() => onClose(password)}>
+                {box.actionLabel || "Yes"}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -264,21 +292,18 @@ function Auth({ view, act, busy }: any) {
         </div>
         <h1>Flat money, <em>clear and fair</em> for everyone.</h1>
         <p className="lede">Add what you bought. The price is split equally. See who will pay whom — no confusion, no notebook.</p>
-        <div className="hero-chips">
-          <span>Equal split</span><span>Who will pay whom</span><span>Private — invite code only</span>
-        </div>
         <div className="hero-points">
           <div className="hero-point">
             <div className="hero-point-ico"><Icon name="split" size={20} /></div>
-            <div><b>Equal split, automatic</b><span>Every purchase is shared equally between all flatmates.</span></div>
+            <div><b>Equal split, automatic</b><span>Shared equally between all flatmates.</span></div>
           </div>
           <div className="hero-point">
             <div className="hero-point-ico"><Icon name="shield" size={20} /></div>
-            <div><b>Due clears with confirmation</b><span>A payment counts only when the other person says he got the money.</span></div>
+            <div><b>Due clears with confirmation</b><span>Counts only when he says he got the money.</span></div>
           </div>
           <div className="hero-point">
             <div className="hero-point-ico"><Icon name="calendar" size={20} /></div>
-            <div><b>Monthly calendar &amp; history</b><span>See every day&apos;s spending and every change, openly.</span></div>
+            <div><b>Monthly calendar &amp; history</b><span>Every day&apos;s spending and every change.</span></div>
           </div>
         </div>
         <div className="auth-hero-foot">Private for your flat. Only flatmates with the invite code can join.</div>
@@ -292,10 +317,6 @@ function Auth({ view, act, busy }: any) {
           : mode === "names"
             ? "Choose your name, then write your email and password."
             : "First write the flat invite code. Ask manager for the code."}</p>
-      <div className="tabs">
-        <button className={tab === "login" ? "on" : ""} onClick={() => setTab("login")}>Log in</button>
-        <button className={tab === "create" ? "on" : ""} onClick={() => setTab("create")}>Create account</button>
-      </div>
       <div>
         {tab === "create" && mode === "code" && (
           <>
@@ -307,6 +328,13 @@ function Auth({ view, act, busy }: any) {
             <div style={{ height: 8 }} />
             <button className="btn" style={{ width: "100%" }} disabled={busy || !code.trim()}
               onClick={checkCode}>Continue</button>
+            {!view.adminNeedsSetup && (
+              <div className="join-steps">
+                <div><span>1</span>Write the code</div>
+                <div><span>2</span>Choose your name</div>
+                <div><span>3</span>Create your password</div>
+              </div>
+            )}
             {view.adminNeedsSetup && (
               <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
                 onClick={() => setMode("manager")}>I am the main manager</button>
@@ -370,7 +398,15 @@ function Auth({ view, act, busy }: any) {
             )}
           </>
         )}
-        <p className="auth-note">Only flatmates can join. New flatmate? Ask manager for the flat invite code.</p>
+        <p className="auth-switch">
+          {tab === "login" ? (
+            <>Don&apos;t have an account?{" "}
+              <button type="button" onClick={() => setTab("create")}>Create account</button></>
+          ) : (
+            <>Already have an account?{" "}
+              <button type="button" onClick={() => setTab("login")}>Log in</button></>
+          )}
+        </p>
       </div>
       <div className="auth-foot">Meal Manager <span aria-hidden="true">·</span> Flat meal &amp; money, made easy</div>
       </section>
@@ -838,11 +874,12 @@ function Members({ view, act, busy, show, askConfirm }: any) {
               <div className="member-actions">
                 {!m.isAdmin ? (
                   <button className="btn ghost small" disabled={busy}
-                    onClick={async () => { if (await askConfirm({
+                    onClick={async () => { const pw = await askConfirm({
                       title: `Make ${m.name} a manager?`,
                       message: `${m.name} will become a manager. He can do everything a manager can do: manage members, see the invite code, fix any entry, and make or remove other managers.`,
                       actionLabel: "Make manager",
-                    })) act("setAdminRole", { id: m.id, makeAdmin: true }); }}>
+                      passwordPrompt: `Write your password to make ${m.name} a manager`,
+                    }); if (pw) act("setAdminRole", { id: m.id, makeAdmin: true, password: pw }); }}>
                     <Icon name="shield" size={17} />Make manager
                   </button>
                 ) : (
@@ -868,12 +905,26 @@ function Members({ view, act, busy, show, askConfirm }: any) {
           </div>
         ))}
       </div>
-      <div className="card">
-        <div className="card-head"><div><h2>Your account</h2></div></div>
-        <div className="row">
-          <Avatar name={view.me.name} />
-          <div className="item-main"><b>{view.me.name}</b><div className="muted">{view.me.email}</div></div>
-          <button className="btn ghost" onClick={() => act("logout")}><Icon name="logout" size={18} />Log out</button>
+      <div className="account-card">
+        <div className="account-head"><h2>Your account</h2></div>
+        <div className="account-main">
+          <span className="member-avatar"><Avatar name={view.me.name} /></span>
+          <div className="account-id">
+            <div className="member-name">{view.me.name}</div>
+            <div className="member-pills">
+              {view.me.isMainAdmin ? <span className="pill admin">Main manager</span>
+                : view.me.isAdmin ? <span className="pill admin">Manager</span>
+                : <span className="pill">Member</span>}
+              <span className="pill ok">Account ready</span>
+            </div>
+            <div className="account-email">
+              <span className="account-email-ico"><Icon name="mail" size={17} /></span>
+              <span>{view.me.email}</span>
+            </div>
+          </div>
+          <button className="btn ghost account-logout" onClick={() => act("logout")}>
+            <Icon name="logout" size={18} />Log out
+          </button>
         </div>
       </div>
     </>
