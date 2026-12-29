@@ -5,6 +5,7 @@ import {
   applyOneTimeReset, RESET_EPOCH, buildBackupCsv, buildBackupJson, parseBackup,
   migrateToGroups, GROUPS_EPOCH,
 } from "../lib/core.ts";
+import { smartItemSuggestions, suggestionFor } from "../lib/suggestions.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
 let passed = 0;
@@ -865,6 +866,56 @@ ok("history older than 2 months removed; money data stays");
   assert.equal(arif.isMainAdmin, true);
   assert.equal(balances(flatC).get(arif.id), 0);
   ok("restore as new flat: isolated, creator main manager (matched or added), records/balances correct, wrong file rejected");
+}
+
+
+// Smart item suggestions: most bought first, recent breaks ties, defaults fill
+{
+  const buy = (product, priceCents, date, createdAt) =>
+    ({ product, priceCents, date, createdAt: createdAt ?? date + "T10:00:00.000Z" });
+  // No purchases: common items, no prices
+  const empty = smartItemSuggestions([]);
+  assert.deepEqual(empty.map((x) => x.name),
+    ["Rice", "Chicken", "Oil", "Egg", "Vegetables", "Gas", "Water", "Internet"]);
+  assert(empty.every((x) => x.count === 0 && x.lastPriceCents === null));
+
+  const history = [
+    buy("Milk", 9000, "2026-12-20"),
+    buy("rice", 55000, "2026-12-01"),
+    buy("Chicken", 45000, "2026-12-10"),
+    buy("Rice", 60000, "2026-12-05"),
+    buy("chicken", 48000, "2026-12-15"),
+    buy("RICE", 62000, "2026-12-18"),
+    buy("Egg", 14000, "2026-12-19"),
+    buy("  Egg  ", 15000, "2026-12-12"),
+  ];
+  const top = smartItemSuggestions(history);
+  // Rice 3x, then Egg/Chicken 2x (Egg bought more recently), then Milk 1x,
+  // then common items that were not bought (Oil first) fill to 8.
+  assert.deepEqual(top.map((x) => x.name),
+    ["Rice", "Egg", "Chicken", "Milk", "Oil", "Vegetables", "Gas", "Water"]);
+  assert.equal(top[0].count, 3);
+  assert.equal(top[0].lastPriceCents, 62000, "last price = most recent purchase");
+  assert.equal(top[1].lastPriceCents, 14000, "newer date wins over older row order");
+  assert.equal(top[2].name, "Chicken", "most-used spelling kept");
+  assert.equal(top[2].lastPriceCents, 48000);
+  assert.equal(top[4].count, 0);
+  assert.equal(top[4].lastPriceCents, null);
+  // Same-day tie: later added time is the last price
+  const sameDay = smartItemSuggestions([
+    buy("Oil", 20000, "2026-12-20", "2026-12-20T09:00:00.000Z"),
+    buy("Oil", 21000, "2026-12-20", "2026-12-20T18:00:00.000Z"),
+  ]);
+  assert.equal(sameDay[0].lastPriceCents, 21000);
+  // Typed name in any case finds its last price; unknown/default finds none
+  assert.equal(suggestionFor(smartItemSuggestions(history, 100), "  rIcE ")?.lastPriceCents, 62000);
+  assert.equal(suggestionFor(top, "Oil"), null, "never bought: no price hint");
+  assert.equal(suggestionFor(top, "Soap"), null);
+  assert.equal(suggestionFor(top, ""), null);
+  // Limit respected, blank products ignored
+  assert.equal(smartItemSuggestions(history, 3).length, 3);
+  assert.equal(smartItemSuggestions([buy("  ", 100, "2026-12-20")])[0].name, "Rice");
+  ok("smart suggestions: frequency order, recent tie-break, spelling, last price, defaults fill");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

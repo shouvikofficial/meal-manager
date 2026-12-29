@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { smartItemSuggestions, suggestionFor } from "../lib/suggestions";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type View = any;
@@ -20,9 +21,20 @@ const NAV = [
   { id: "history", label: "History", icon: "history" },
   { id: "members", label: "Members", icon: "users" },
 ] as const;
-// Phone bottom bar order: Add purchase sits raised in the centre.
-const PHONE_ORDER = ["home", "purchases", "due", "add", "monthly", "history", "members"] as const;
-const SHORT_LABEL: Record<string, string> = { add: "Add", due: "Due" };
+// Phone bottom bar: five clean tabs only, Add raised in the centre.
+// Monthly, History and Members live in the "More" bottom sheet.
+const PHONE_TABS = [
+  { id: "home", label: "Home", icon: "home" },
+  { id: "purchases", label: "Purchases", icon: "receipt" },
+  { id: "add", label: "Add", icon: "plus" },
+  { id: "due", label: "Due", icon: "swap" },
+  { id: "more", label: "More", icon: "more" },
+] as const;
+const MORE_TABS = [
+  { id: "monthly", label: "Monthly", icon: "calendar", text: "See this month, day by day" },
+  { id: "history", label: "History", icon: "history", text: "Who did what, and when" },
+  { id: "members", label: "Members", icon: "users", text: "Flatmates, invite code and backup" },
+] as const;
 
 const ICON_PATHS: Record<string, React.ReactNode> = {
   home: <><path d="m3 10.5 9-7.5 9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M9.5 21v-6h5v6" /></>,
@@ -50,6 +62,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   download: <><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5" /><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5V17" /></>,
   upload: <><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5" /><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5V17" /></>,
   dots: <><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none" /></>,
+  more: <><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
@@ -95,6 +108,7 @@ export default function Page() {
   const [payPrefill, setPayPrefill] = useState<any>(null);
   const [splashDone, setSplashDone] = useState(false);
   const [confirmBox, setConfirmBox] = useState<any>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [resetCodeFor, setResetCodeFor] = useState<any>(null);
   const confirmResolve = useRef<((v: boolean) => void) | null>(null);
   const askConfirm = useCallback((opts: any) => new Promise<boolean>((resolve) => {
@@ -118,6 +132,12 @@ export default function Page() {
     setView(await r.json());
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMoreOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [moreOpen]);
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const t = setTimeout(() => setSplashDone(true), reduce ? 0 : 600);
@@ -145,6 +165,14 @@ export default function Page() {
     } finally { setBusy(false); }
   }, []);
 
+  const confirmLogout = useCallback(async () => {
+    if (await askConfirm({
+      title: "Log out?",
+      message: "You will need your email and password to log in again.",
+      actionLabel: "Log out", danger: true, icon: "logout",
+    })) act("logout");
+  }, [askConfirm, act]);
+
   if (!view || !splashDone) return (
     <div className="splash" role="status" aria-label="Loading Flat Manager">
       <div className="splash-inner">
@@ -163,8 +191,9 @@ export default function Page() {
   );
   if (view.me.mustChangePassword) return (
     <>
-      <SetNewPassword view={view} act={act} busy={busy} />
+      <SetNewPassword view={view} act={act} busy={busy} confirmLogout={confirmLogout} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
+      {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
     </>
   );
 
@@ -176,7 +205,9 @@ export default function Page() {
   const myDue = (view.dues ?? []).some(
     (d: any) => d.fromId === view.me.id && d.payableCents > 0);
   const navIndex = NAV.findIndex((n) => n.id === section);
-  const phoneIndex = PHONE_ORDER.indexOf(section as typeof PHONE_ORDER[number]);
+  const moreActive = MORE_TABS.some((n) => n.id === section);
+  const phoneIndex = moreActive ? 4
+    : PHONE_TABS.findIndex((n) => n.id === section);
 
   return (
     <div className="shell">
@@ -189,7 +220,7 @@ export default function Page() {
           </div>
         </div>
         <nav className="nav-list" aria-label="Main"
-          style={{ "--nav-i": navIndex, "--nav-pi": phoneIndex } as React.CSSProperties}>
+          style={{ "--nav-i": navIndex } as React.CSSProperties}>
           <span className="nav-indicator" aria-hidden="true" />
           {NAV.map((n) => (
             <button key={n.id} title={n.label} aria-label={n.label}
@@ -197,7 +228,7 @@ export default function Page() {
               className={`nav-btn nav-${n.id}` + (section === n.id ? " on" : "")}
               onClick={() => setSection(n.id)}>
               <span className="nav-ico"><Icon name={n.icon} /></span>
-              <span className="nav-label" data-short={SHORT_LABEL[n.id] ?? n.label}>{n.label}</span>
+              <span className="nav-label">{n.label}</span>
               {n.id === "due" && waitingForMe > 0 && (
                 <span className="nav-badge" aria-label={`${waitingForMe} payment${waitingForMe > 1 ? "s" : ""} waiting for you`}>
                   {waitingForMe > 9 ? "9+" : waitingForMe}
@@ -209,6 +240,36 @@ export default function Page() {
             </button>
           ))}
         </nav>
+
+        {/* Phone only: five clean tabs. Tablet/desktop use the list above. */}
+        <nav className="phone-nav" aria-label="Main"
+          style={{ "--nav-pi": phoneIndex } as React.CSSProperties}>
+          <span className="phone-nav-indicator" aria-hidden="true" />
+          {PHONE_TABS.map((n) => {
+            const isMore = n.id === "more";
+            const on = isMore ? moreActive || moreOpen : section === n.id;
+            return (
+              <button key={n.id} aria-label={isMore ? "More sections" : n.label}
+                aria-current={!isMore && section === n.id ? "page" : undefined}
+                aria-haspopup={isMore ? "dialog" : undefined}
+                aria-expanded={isMore ? moreOpen : undefined}
+                className={`phone-tab phone-tab-${n.id}` + (on ? " on" : "")}
+                onClick={() => isMore ? setMoreOpen((v) => !v)
+                  : (setSection(n.id), setMoreOpen(false))}>
+                <span className="phone-tab-ico"><Icon name={n.icon} size={22} /></span>
+                <span className="phone-tab-label">{n.label}</span>
+                {n.id === "due" && waitingForMe > 0 && (
+                  <span className="nav-badge phone-badge" aria-label={`${waitingForMe} payment${waitingForMe > 1 ? "s" : ""} waiting for you`}>
+                    {waitingForMe > 9 ? "9+" : waitingForMe}
+                  </span>
+                )}
+                {n.id === "due" && waitingForMe === 0 && myDue && (
+                  <span className="nav-badge dot phone-badge" aria-label="You have due money" />
+                )}
+              </button>
+            );
+          })}
+        </nav>
         <div className="spacer" />
         <div className="side-foot">
           <div className="who-card">
@@ -218,7 +279,7 @@ export default function Page() {
               <div className="who-role">{view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member"}</div>
             </div>
           </div>
-          <button className="nav-btn" onClick={() => act("logout")}>
+          <button className="nav-btn logout-nav" onClick={confirmLogout}>
             <span className="nav-ico"><Icon name="logout" /></span><span className="nav-label">Log out</span>
           </button>
         </div>
@@ -230,8 +291,43 @@ export default function Page() {
         {section === "due" && <DueMoney view={view} name={name} act={act} busy={busy} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
         {section === "monthly" && <Monthly view={view} name={name} />}
         {section === "history" && <History view={view} />}
-        {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
+        {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} confirmLogout={confirmLogout} />}
       </div></main>
+
+      {moreOpen && (
+        <div className="more-backdrop" onClick={() => setMoreOpen(false)}>
+          <div className="more-sheet" role="dialog" aria-modal="true" aria-label="More sections"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="more-grab" aria-hidden="true" />
+            <div className="more-head">
+              <div>
+                <h2>More</h2>
+                <p>Monthly, history and your flatmates.</p>
+              </div>
+              <button type="button" className="more-close" aria-label="Close"
+                onClick={() => setMoreOpen(false)}><Icon name="x" size={18} /></button>
+            </div>
+            {MORE_TABS.map((n) => (
+              <button key={n.id} type="button"
+                aria-current={section === n.id ? "page" : undefined}
+                className={"more-item" + (section === n.id ? " on" : "")}
+                onClick={() => { setSection(n.id); setMoreOpen(false); }}>
+                <span className="more-item-ico"><Icon name={n.icon} size={22} /></span>
+                <span className="more-item-text"><b>{n.label}</b><span>{n.text}</span></span>
+                {section === n.id
+                  ? <span className="more-item-check"><Icon name="check" size={16} /></span>
+                  : <span className="more-item-chev"><Icon name="chevR" size={17} /></span>}
+              </button>
+            ))}
+            <div className="more-sep" aria-hidden="true" />
+            <button type="button" className="more-item more-logout"
+              onClick={() => { setMoreOpen(false); confirmLogout(); }}>
+              <span className="more-item-ico"><Icon name="logout" size={22} /></span>
+              <span className="more-item-text"><b>Log out</b><span>Leave this account on this phone</span></span>
+            </button>
+          </div>
+        </div>
+      )}
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
       {resetCodeFor && (
@@ -258,7 +354,7 @@ export default function Page() {
 }
 
 /* After logging in with a one-time code: set a new password, then Home. */
-function SetNewPassword({ view, act, busy }: any) {
+function SetNewPassword({ view, act, busy, confirmLogout }: any) {
   const [password, setPassword] = useState(""); const [confirm, setConfirm] = useState("");
   return (
     <div className="auth-wrap"><div className="auth-split">
@@ -287,8 +383,8 @@ function SetNewPassword({ view, act, busy }: any) {
           <div style={{ height: 8 }} />
           <button className="btn" style={{ width: "100%" }} disabled={busy}
             onClick={() => act("setNewPassword", { password, confirm })}>Save new password</button>
-          <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
-            onClick={() => act("logout")}>Log out</button>
+          <button className="btn logout-btn" style={{ width: "100%", marginTop: 10 }} disabled={busy}
+            onClick={confirmLogout}><Icon name="logout" size={17} />Log out</button>
         </div>
         <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> Flat money, clear and fair for everyone</div>
       </section>
@@ -328,7 +424,7 @@ function ConfirmDialog({ box, onClose }: any) {
       <div className="modal-card" role="alertdialog" aria-modal="true" aria-label={box.title}
         onClick={(e) => e.stopPropagation()}>
         <div className={"modal-ico" + (box.danger ? " danger" : "")}>
-          <Icon name={box.danger ? "trash" : "shield"} size={26} />
+          <Icon name={box.icon ?? (box.danger ? "trash" : "shield")} size={26} />
         </div>
         {step === 1 ? (
           <>
@@ -809,70 +905,151 @@ function AddPurchase({ view, act, busy, done }: any) {
   const [date, setDate] = useState(todayStr()); const [payerId, setPayerId] = useState(view.me.id);
   const [splitMode, setSplitMode] = useState("all");
   const [selected, setSelected] = useState<string[]>([view.me.id]);
+  const [saved, setSaved] = useState(false);
   const active = view.members.filter((m: any) => m.active);
   const splitCount = splitMode === "all" ? active.length : Math.max(1, selected.length);
-  const each = price && Number(price) > 0 ? money(Math.round((Number(price) * 100) / splitCount)) : null;
+  const priceNum = Number(price);
+  const each = price && priceNum > 0 ? money(Math.round((priceNum * 100) / splitCount)) : null;
   const today = todayStr();
   const yesterday = new Date(Date.now() - 24 * 3600 * 1000).toLocaleDateString("en-CA");
-  const commonItems = ["Rice", "Chicken", "Oil", "Egg", "Vegetables", "Gas", "Water", "Internet"];
+  // Smart suggestions from this flat's own purchases: most bought first,
+  // common items fill the empty places in a new flat.
+  const allSuggestions = useMemo(
+    () => smartItemSuggestions(view.expenses ?? [], 10000), [view.expenses]);
+  const suggestions = allSuggestions.slice(0, 8);
+  const hasHistory = suggestions.some((s) => s.count > 0);
+  const known = suggestionFor(allSuggestions, product);
+  const lastPrice = known?.lastPriceCents ?? null;
+  const pick = (s: any) => {
+    setProduct(s.name);
+    // Last price is filled in ready to change, never forced.
+    if (s.lastPriceCents !== null) setPrice(String(s.lastPriceCents / 100));
+  };
+  const ready = product.trim().length > 0 && priceNum > 0;
+  const save = async () => {
+    if (saved) return;
+    const args: any = { product, price, date, payerId };
+    if (splitMode === "choose") args.participantIds = selected;
+    if (await act("addExpense", args)) {
+      setSaved(true);
+      setTimeout(done, 750);
+    }
+  };
   return (
     <>
       <PageHead eyebrow="Add purchase" title="Add what you bought"
-        sub={<>Write the product and price. It is split equally between everyone, or choose some people.</>} />
-      <div className="card" style={{ maxWidth: 560 }}>
-        <label>What did you buy?</label>
-        <input value={product} onChange={(e) => setProduct(e.target.value)} placeholder="Example: Rice, Chicken, Oil" />
-        <div className="chip-row" aria-label="Common items">
-          {commonItems.map((item) => (
-            <button type="button" key={item}
-              className={"item-chip" + (product.trim().toLowerCase() === item.toLowerCase() ? " on" : "")}
-              onClick={() => setProduct(item)}>{item}</button>
-          ))}
+        sub={<>Tap a suggestion or write your own. The price is split equally, or choose some people.</>} />
+      <div className="add-layout">
+        <div className="card add-card">
+          <section className="add-section">
+            <div className="add-section-head">
+              <span className="add-step" aria-hidden="true">1</span>
+              <div>
+                <label htmlFor="add-product">What did you buy?</label>
+                <p>{hasHistory ? "Most bought in your flat — tap one, or write your own." : "Tap a common item, or write your own."}</p>
+              </div>
+            </div>
+            <input id="add-product" value={product} autoComplete="off"
+              onChange={(e) => setProduct(e.target.value)} placeholder="Example: Rice, Chicken, Oil" />
+            <div className="chip-row" aria-label={hasHistory ? "Most bought in your flat" : "Common items"}>
+              {suggestions.map((s) => (
+                <button type="button" key={s.name}
+                  className={"item-chip" + (product.trim().toLowerCase() === s.name.toLowerCase() ? " on" : "")}
+                  aria-pressed={product.trim().toLowerCase() === s.name.toLowerCase()}
+                  title={s.count > 0 ? `Bought ${s.count} ${s.count === 1 ? "time" : "times"} · last time ${money(s.lastPriceCents ?? 0)}` : s.name}
+                  onClick={() => pick(s)}>
+                  <span>{s.name}</span>
+                  {s.lastPriceCents !== null && <span className="item-chip-price">{money(s.lastPriceCents)}</span>}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="add-section">
+            <div className="add-section-head">
+              <span className="add-step" aria-hidden="true">2</span>
+              <div>
+                <label htmlFor="add-price">Price</label>
+                <p>{lastPrice !== null
+                  ? <>Last time <b>{money(lastPrice)}</b> — change it if today is different.</>
+                  : "How much did it cost in total?"}</p>
+              </div>
+            </div>
+            <div className="price-wrap">
+              <span className="price-prefix" aria-hidden="true">৳</span>
+              <input id="add-price" type="number" inputMode="decimal" min="0" value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder={lastPrice !== null ? `Last time ${money(lastPrice)}` : "Example: 600"} />
+            </div>
+            {each ? (
+              <div className="split-preview" role="status">
+                <span className="split-preview-ico"><Icon name="split" size={17} /></span>
+                <span>Each person pays <b>{each}</b> · split between {splitCount} {splitCount === 1 ? "person" : "people"}</span>
+              </div>
+            ) : (
+              <p className="add-hint">Write the price and you will see each person&apos;s share here.</p>
+            )}
+          </section>
+
+          <section className="add-section">
+            <div className="add-section-head">
+              <span className="add-step" aria-hidden="true">3</span>
+              <div>
+                <label htmlFor={view.me.isAdmin ? "add-payer" : undefined}>Who paid?</label>
+                <p>{view.me.isAdmin ? "Choose who gave the money." : "This purchase is saved in your name."}</p>
+              </div>
+            </div>
+            {view.me.isAdmin ? (
+              <select id="add-payer" value={payerId} onChange={(e) => {
+                setPayerId(e.target.value);
+                if (splitMode === "choose" && !selected.includes(e.target.value))
+                  setSelected([e.target.value, ...selected]);
+              }}>
+                {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.id === view.me.id ? " (you)" : ""}</option>)}
+              </select>
+            ) : (
+              <div className="paid-by-box">
+                <Avatar name={view.me.name} small />
+                <span>Paid by you <b>({view.me.name})</b></span>
+              </div>
+            )}
+            <SplitChooser members={active} mode={splitMode} setMode={setSplitMode}
+              selected={selected} setSelected={setSelected} payerId={payerId} />
+          </section>
+
+          <section className="add-section add-section-last">
+            <div className="add-section-head">
+              <span className="add-step" aria-hidden="true">4</span>
+              <div>
+                <label htmlFor="add-date">Date</label>
+                <p>Today is already chosen. Change it only if you bought it earlier.</p>
+              </div>
+            </div>
+            <div className="date-quick" role="group" aria-label="Quick date">
+              <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>Today</button>
+              <button type="button" className={date === yesterday ? "on" : ""} onClick={() => setDate(yesterday)}>Yesterday</button>
+            </div>
+            <input id="add-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </section>
         </div>
-        <label>Price</label>
-        <div className="price-wrap">
-          <span className="price-prefix" aria-hidden="true">৳</span>
-          <input type="number" inputMode="decimal" min="0" value={price}
-            onChange={(e) => setPrice(e.target.value)} placeholder="Example: 600" />
-        </div>
-        <label>Date</label>
-        <div className="date-quick" role="group" aria-label="Quick date">
-          <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>Today</button>
-          <button type="button" className={date === yesterday ? "on" : ""} onClick={() => setDate(yesterday)}>Yesterday</button>
-        </div>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        <label>Who paid?</label>
-        {view.me.isAdmin ? (
-          <select value={payerId} onChange={(e) => {
-            setPayerId(e.target.value);
-            if (splitMode === "choose" && !selected.includes(e.target.value))
-              setSelected([e.target.value, ...selected]);
-          }}>
-            {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}{m.id === view.me.id ? " (you)" : ""}</option>)}
-          </select>
-        ) : (
-          <div className="paid-by-box">
-            <Avatar name={view.me.name} small />
-            <span>Paid by you <b>({view.me.name})</b></span>
+
+        <div className={"add-save-bar" + (saved ? " saved" : "")} role="status">
+          <div className="add-save-text">
+            {saved ? (
+              <><b>Saved.</b><span>{product.trim()} {priceNum > 0 ? money(Math.round(priceNum * 100)) : ""} added for everyone.</span></>
+            ) : ready ? (
+              <><b>{product.trim()} · {money(Math.round(priceNum * 100))}</b>
+              <span>Each pays {each} · {splitCount} {splitCount === 1 ? "person" : "people"}</span></>
+            ) : (
+              <><b>Almost ready</b><span>Write what you bought and the price.</span></>
+            )}
           </div>
-        )}
-        <SplitChooser members={active} mode={splitMode} setMode={setSplitMode}
-          selected={selected} setSelected={setSelected} payerId={payerId} />
-        {each && (
-          <div className="split-preview">
-            <span className="split-preview-ico"><Icon name="split" size={17} /></span>
-            <span>Each person pays <b>{each}</b> · split between {splitCount} {splitCount === 1 ? "person" : "people"}</span>
-          </div>
-        )}
-        <div style={{ height: 8 }} />
-        <button className="btn" style={{ width: "100%" }} disabled={busy}
-          onClick={async () => {
-            const args: any = { product, price, date, payerId };
-            if (splitMode === "choose") args.participantIds = selected;
-            if (await act("addExpense", args)) done();
-          }}>
-          Add purchase
-        </button>
+          <button className="btn add-save-btn" disabled={busy || saved} onClick={save}>
+            {saved ? <><Icon name="check" size={19} />Saved</>
+              : busy ? "Saving…"
+              : <><Icon name="plus" size={19} />Save purchase</>}
+          </button>
+        </div>
       </div>
     </>
   );
@@ -1292,7 +1469,7 @@ function History({ view }: any) {
   );
 }
 
-function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
+function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLogout }: any) {
   const [downloading, setDownloading] = useState(false);
   const [flatNameInput, setFlatNameInput] = useState(view.flatName ?? "");
   const [showChangePw, setShowChangePw] = useState(false);
@@ -1517,7 +1694,7 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
                 <Icon name="shield" size={16} />Change password
               </button>
             )}
-            <button className="btn ghost small account-logout" onClick={() => act("logout")}>
+            <button className="btn small logout-btn account-logout" disabled={busy} onClick={confirmLogout}>
               <Icon name="logout" size={16} />Log out
             </button>
           </div>
