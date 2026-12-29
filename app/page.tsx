@@ -111,7 +111,7 @@ export default function Page() {
     return () => clearTimeout(t);
   }, []);
 
-  const act = useCallback(async (action: string, args: any = {}): Promise<boolean> => {
+  const act = useCallback(async (action: string, args: any = {}): Promise<any> => {
     setBusy(true);
     try {
       const r = await fetch("/api/action", {
@@ -122,7 +122,7 @@ export default function Page() {
       if (!data.ok) { show(data.message, true); return false; }
       setView(data.view);
       show(data.message);
-      return true;
+      return data;
     } catch {
       show("No internet connection. Please try again.", true);
       return false;
@@ -244,9 +244,14 @@ function BalanceText({ cents }: { cents: number }) {
 function Auth({ view, act, busy }: any) {
   const [tab, setTab] = useState<"login" | "create">("login");
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
+  const [mode, setMode] = useState<"code" | "names" | "manager">("code");
+  const [options, setOptions] = useState<any[] | null>(null);
   const [picked, setPicked] = useState<string>(""); const [newName, setNewName] = useState("");
   const [code, setCode] = useState("");
-  const pickedMember = view.members.find((m: any) => m.id === picked);
+  const checkCode = async () => {
+    const data = await act("checkInviteCode", { code });
+    if (data) { setOptions(data.joinOptions ?? []); setMode("names"); }
+  };
   return (
     <div className="auth-wrap"><div className="auth-split">
       <section className="auth-hero">
@@ -273,32 +278,54 @@ function Auth({ view, act, busy }: any) {
             <div><b>Monthly calendar &amp; history</b><span>See every day&apos;s spending and every change, openly.</span></div>
           </div>
         </div>
-        <div className="auth-hero-foot">Made for Shouvik&apos;s flat — Shouvik, Shihan, Siam, Kamal and new flatmates.</div>
+        <div className="auth-hero-foot">Private for your flat. Only flatmates with the invite code can join.</div>
       </section>
       <section className="auth-panel">
       <h2>{tab === "login" ? "Welcome back" : "Create your account"}</h2>
-      <p className="sub">{tab === "login" ? "Log in with your email and password." : "Choose your name, then write your email and password."}</p>
+      <p className="sub">{tab === "login"
+        ? "Log in with your email and password."
+        : mode === "manager"
+          ? "Main manager account — no code needed. Use the main manager email."
+          : mode === "names"
+            ? "Choose your name, then write your email and password."
+            : "First write the flat invite code. Ask manager for the code."}</p>
       <div className="tabs">
         <button className={tab === "login" ? "on" : ""} onClick={() => setTab("login")}>Log in</button>
         <button className={tab === "create" ? "on" : ""} onClick={() => setTab("create")}>Create account</button>
       </div>
       <div>
-        {tab === "create" && (
+        {tab === "create" && mode === "code" && (
+          <>
+            <label>Flat invite code</label>
+            <input value={code} onChange={(e) => setCode(e.target.value)}
+              placeholder="Write the code here" autoCapitalize="characters"
+              onKeyDown={(e) => { if (e.key === "Enter") checkCode(); }} />
+            <p className="muted code-hint" style={{ marginTop: 7 }}>Ask manager for the flat invite code. You need it one time to join the flat.</p>
+            <div style={{ height: 8 }} />
+            <button className="btn" style={{ width: "100%" }} disabled={busy || !code.trim()}
+              onClick={checkCode}>Continue</button>
+            {view.adminNeedsSetup && (
+              <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
+                onClick={() => setMode("manager")}>I am the main manager</button>
+            )}
+          </>
+        )}
+        {tab === "create" && mode === "names" && (
           <>
             <h3>Choose your name</h3>
             <p className="sub choose-sub">Tap your name below. New flatmate? Tap “New flatmate”.</p>
             <div className="choice-grid">
-            {view.members.filter((m: any) => m.active && !m.hasAccount).map((m: any) => (
+            {(options ?? []).map((m: any) => (
               <button key={m.id}
                 className={"choice" + (picked === m.id ? " picked" : "")}
                 onClick={() => setPicked(m.id)}>
                 <Avatar name={m.name} />
-                <span>{m.name}{m.isMainAdmin ? " [Main manager]" : m.isAdmin ? " [Manager]" : ""}</span>
+                <span>{m.name}</span>
                 <span className="spacer" />
                 <span className="check">{picked === m.id && <Icon name="check" size={14} />}</span>
               </button>
             ))}
-            {view.members.filter((m: any) => m.active && !m.hasAccount).length === 0 && (
+            {(options ?? []).length === 0 && (
               <p className="sub">Everyone in the flat already has an account. New flatmate? Tap “New flatmate” below.</p>
             )}
             <button className={"choice" + (picked === "new" ? " picked" : "")} onClick={() => setPicked("new")}>
@@ -307,34 +334,38 @@ function Auth({ view, act, busy }: any) {
             </div>
             {picked === "new" && (<><label>Your name</label>
               <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Write your name" /></>)}
-            {pickedMember?.isMainAdmin ? (
-              <p style={{ marginTop: 14 }}><span className="pill admin">Main manager account — no code needed. Use the main manager email below.</span></p>
-            ) : (
-              <>
-                <label>Flat invite code (ask manager for this code)</label>
-                <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Write the code here" autoCapitalize="characters" />
-                <p className="muted code-hint" style={{ marginTop: 7 }}>You need this code one time to join the flat.</p>
-              </>
-            )}
           </>
         )}
-        <label>{tab === "create" && pickedMember?.isMainAdmin ? "Your email (main manager email)" : "Your email"}</label>
-        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Example: you@example.com" autoComplete="email" />
-        <label>{tab === "login" ? "Your password" : "Create a password"}</label>
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-          placeholder={tab === "login" ? "Write your password" : "Make a password only you know"}
-          autoComplete={tab === "login" ? "current-password" : "new-password"} />
-        <div style={{ height: 8 }} />
-        {tab === "login" ? (
-          <button className="btn" style={{ width: "100%" }} disabled={busy}
-            onClick={() => act("login", { email, password })}>Log in</button>
-        ) : (
-          <button className="btn" style={{ width: "100%" }} disabled={busy || !picked}
-            onClick={() => act("createAccount", {
-              email, password, code,
-              memberId: picked === "new" ? "" : picked,
-              name: picked === "new" ? newName : "",
-            })}>Create my account</button>
+        {(tab === "login" || (tab === "create" && mode !== "code")) && (
+          <>
+            <label>{tab === "create" && mode === "manager" ? "Your email (main manager email)" : "Your email"}</label>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Example: you@example.com" autoComplete="email" />
+            <label>{tab === "login" ? "Your password" : "Create a password"}</label>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+              placeholder={tab === "login" ? "Write your password" : "Make a password only you know"}
+              autoComplete={tab === "login" ? "current-password" : "new-password"} />
+            <div style={{ height: 8 }} />
+            {tab === "login" ? (
+              <button className="btn" style={{ width: "100%" }} disabled={busy}
+                onClick={() => act("login", { email, password })}>Log in</button>
+            ) : mode === "manager" ? (
+              <button className="btn" style={{ width: "100%" }} disabled={busy}
+                onClick={() => act("createAccount", { email, password, mainManager: true })}>Create my account</button>
+            ) : (
+              <button className="btn" style={{ width: "100%" }} disabled={busy || !picked}
+                onClick={() => act("createAccount", {
+                  email, password, code,
+                  memberId: picked === "new" ? "" : picked,
+                  name: picked === "new" ? newName : "",
+                })}>Create my account</button>
+            )}
+            {tab === "create" && (
+              <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
+                onClick={() => { setMode("code"); setOptions(null); setPicked(""); }}>
+                {mode === "manager" ? "I have a flat invite code" : "Use a different code"}
+              </button>
+            )}
+          </>
         )}
         <p className="auth-note">Only flatmates can join. New flatmate? Ask manager for the flat invite code.</p>
       </div>

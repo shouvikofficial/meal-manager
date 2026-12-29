@@ -157,14 +157,28 @@ export type AuthOptions = {
   localDev?: boolean;
 };
 
+/** Names a new flatmate may claim. Only ever sent after a correct invite code. */
+export function joinOptions(state: State): { id: string; name: string }[] {
+  return state.members
+    .filter((m) => m.active && !m.passwordHash && !isMainAdmin(m))
+    .map((m) => ({ id: m.id, name: m.name }));
+}
+
 /** All write actions. Returns { sessionToken? } for login/create. Throws AppError with easy words. */
 export function applyAction(
   state: State, actorId: string | null, action: string,
   args: Record<string, unknown>, opts: AuthOptions = {},
-): { sessionToken?: string; message: string } {
+): { sessionToken?: string; message: string; joinOptions?: { id: string; name: string }[] } {
   const adminEmail = (opts.adminEmail ?? "").trim().toLowerCase();
   pruneHistory(state);
   ensureMainAdmin(state);
+
+  if (action === "checkInviteCode") {
+    // Logged-out visitors see no names until the flat invite code is correct.
+    if (clean(args.code).toUpperCase() !== state.inviteCode.toUpperCase())
+      fail("Flat invite code is not correct. Ask manager for the code.");
+    return { message: "Code is correct. Choose your name.", joinOptions: joinOptions(state) };
+  }
 
   if (action === "createAccount") {
     const email = clean(args.email).toLowerCase();
@@ -175,7 +189,9 @@ export function applyAction(
     if (state.members.some((m) => m.email === email && m.passwordHash)) fail("This email already has an account. Please log in.");
 
     let member: Member | undefined;
-    const claimId = clean(args.memberId);
+    const claimId = args.mainManager === true
+      ? (state.members.find((m) => isMainAdmin(m))?.id ?? "")
+      : clean(args.memberId);
     const newName = clean(args.name, 40);
     if (claimId) {
       member = state.members.find((m) => m.id === claimId);
@@ -422,15 +438,17 @@ export function publicView(state: State, me: Member | null) {
   pruneHistory(state);
   ensureMainAdmin(state);
   const bal = balances(state);
+  const adminNeedsSetup = !state.members.find((m) => isMainAdmin(m))?.passwordHash;
+  // Logged-out visitors get no member names, balances or flat data at all.
+  if (!me) return { me: null, adminNeedsSetup };
   const base = {
     members: state.members.map((m) => ({
       id: m.id, name: m.name, isAdmin: m.isAdmin, isMainAdmin: isMainAdmin(m), active: m.active,
       hasAccount: !!m.passwordHash,
       balanceCents: bal.get(m.id) ?? 0,
     })),
-    adminNeedsSetup: !state.members.find((m) => isMainAdmin(m))?.passwordHash,
+    adminNeedsSetup,
   };
-  if (!me) return { ...base, me: null };
   return {
     ...base,
     me: { id: me.id, name: me.name, isAdmin: me.isAdmin, isMainAdmin: isMainAdmin(me), email: me.email },

@@ -19,7 +19,10 @@ export async function POST(req: Request) {
       const meAfter = out.sessionToken ? memberForToken(state, out.sessionToken) : me;
       return { ...out, view: publicView(state, body.action === "logout" ? null : meAfter) };
     });
-    const res = NextResponse.json({ ok: true, message: result.message, view: result.view });
+    const res = NextResponse.json({
+      ok: true, message: result.message, view: result.view,
+      ...(result.joinOptions ? { joinOptions: result.joinOptions } : {}),
+    });
     if (result.sessionToken) {
       const isHttps = req.headers.get("x-forwarded-proto") === "https" || new URL(req.url).protocol === "https:";
       res.cookies.set("mm_session", result.sessionToken, {

@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import {
   seedState, applyAction, balances, whoWillPayWhom, calendarMonth,
-  pruneHistory, memberForToken, AppError,
+  pruneHistory, memberForToken, publicView, AppError,
 } from "../lib/core.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
@@ -14,6 +14,34 @@ const throws = (fn, part) => {
   }
   assert.fail(`expected error containing "${part}"`);
 };
+
+// Privacy: logged-out visitors see no member names or flat data
+{
+  const p = seedState();
+  const out = publicView(p, null);
+  assert.equal(out.me, null);
+  assert(!("members" in out) && !("expenses" in out) && !("dues" in out));
+  for (const n of ["Shouvik", "Shihan", "Siam", "Kamal"])
+    assert(!JSON.stringify(out).includes(n), `logged-out view leaks ${n}`);
+  // Wrong invite code reveals nothing
+  throws(() => applyAction(p, null, "checkInviteCode", { code: "WRONG" }, SETUP), "invite code");
+  // Correct code shows only names still needing an account, never the main manager
+  const res = applyAction(p, null, "checkInviteCode", { code: p.inviteCode }, SETUP);
+  assert.deepEqual(res.joinOptions.map((o) => o.name), ["Shihan", "Siam", "Kamal"]);
+  // Main manager claim by email only, without exposing his name/id publicly
+  throws(() => applyAction(p, null, "createAccount",
+    { mainManager: true, email: "other@example.com", password: "secret1" }, SETUP), "main manager email");
+  const mm = applyAction(p, null, "createAccount",
+    { mainManager: true, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  assert.equal(memberForToken(p, mm.sessionToken)?.isMainAdmin, true);
+  // Flatmate claim still works after the code
+  const opt = res.joinOptions[0];
+  applyAction(p, null, "createAccount",
+    { memberId: opt.id, email: "f@example.com", password: "secret1", code: p.inviteCode }, SETUP);
+  const res2 = applyAction(p, null, "checkInviteCode", { code: p.inviteCode }, SETUP);
+  assert(!res2.joinOptions.some((o) => o.id === opt.id), "claimed name no longer listed");
+  ok("privacy: no names logged out; names only after correct invite code; manager by email");
+}
 
 const s = seedState();
 const [shouvik, shihan, siam, kamal] = s.members;
