@@ -1,0 +1,379 @@
+import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+
+export type Member = {
+  id: string; name: string; isAdmin: boolean; active: boolean;
+  email: string | null; passwordHash: string | null; createdAt: string;
+};
+export type Share = { memberId: string; shareCents: number };
+export type Expense = {
+  id: string; product: string; priceCents: number; payerId: string;
+  shares: Share[]; date: string; addedBy: string; createdAt: string; updatedAt: string;
+};
+export type Payment = {
+  id: string; fromId: string; toId: string; amountCents: number; note: string;
+  status: "waiting" | "confirmed" | "rejected"; addedBy: string;
+  createdAt: string; decidedBy: string | null; decidedAt: string | null;
+};
+export type HistoryItem = { id: string; text: string; actorId: string | null; createdAt: string };
+export type Session = { tokenHash: string; memberId: string; expiresAt: string };
+export type State = {
+  members: Member[]; expenses: Expense[]; payments: Payment[];
+  history: HistoryItem[]; sessions: Session[]; inviteCode: string;
+};
+
+export const uid = (): string => randomBytes(9).toString("hex");
+export const nowISO = (): string => new Date().toISOString();
+export const money = (cents: number): string =>
+  "৳" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
+
+export function seedState(): State {
+  const names = ["Shouvik", "Shihan", "Siam", "Kamal"];
+  return {
+    members: names.map((name, i) => ({
+      id: uid(), name, isAdmin: i === 0, active: true,
+      email: null, passwordHash: null, createdAt: nowISO(),
+    })),
+    expenses: [], payments: [], history: [], sessions: [],
+    inviteCode: randomBytes(4).toString("hex").toUpperCase(),
+  };
+}
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  return salt + ":" + scryptSync(password, salt, 64).toString("hex");
+}
+export function checkPassword(password: string, stored: string | null): boolean {
+  if (!stored) return false;
+  const [salt, hash] = stored.split(":");
+  const calc = scryptSync(password, salt, 64);
+  const orig = Buffer.from(hash, "hex");
+  return calc.length === orig.length && timingSafeEqual(calc, orig);
+}
+export const tokenHash = (token: string): string => createHash("sha256").update(token).digest("hex");
+
+export function pruneHistory(state: State, now: Date = new Date()): void {
+  const cut = new Date(now);
+  cut.setMonth(cut.getMonth() - 2);
+  state.history = state.history.filter((h) => new Date(h.createdAt) >= cut);
+  state.sessions = state.sessions.filter((s) => new Date(s.expiresAt) > now);
+}
+
+export function memberName(state: State, id: string): string {
+  return state.members.find((m) => m.id === id)?.name ?? "Removed flatmate";
+}
+function addHistory(state: State, actorId: string | null, text: string): void {
+  state.history.unshift({ id: uid(), text, actorId, createdAt: nowISO() });
+}
+
+export function splitShares(priceCents: number, memberIds: string[]): Share[] {
+  const base = Math.floor(priceCents / memberIds.length);
+  let rest = priceCents - base * memberIds.length;
+  return memberIds.map((memberId) => {
+    const extra = rest > 0 ? 1 : 0;
+    if (rest > 0) rest--;
+    return { memberId, shareCents: base + extra };
+  });
+}
+
+/** Net cents per member: positive = will get back, negative = has due. */
+export function balances(state: State): Map<string, number> {
+  const bal = new Map<string, number>();
+  for (const m of state.members) bal.set(m.id, 0);
+  for (const e of state.expenses) {
+    bal.set(e.payerId, (bal.get(e.payerId) ?? 0) + e.priceCents);
+    for (const s of e.shares) bal.set(s.memberId, (bal.get(s.memberId) ?? 0) - s.shareCents);
+  }
+  for (const p of state.payments) {
+    if (p.status !== "confirmed") continue;
+    bal.set(p.fromId, (bal.get(p.fromId) ?? 0) + p.amountCents);
+    bal.set(p.toId, (bal.get(p.toId) ?? 0) - p.amountCents);
+  }
+  return bal;
+}
+
+export type DueLine = { fromId: string; toId: string; amountCents: number };
+export function whoWillPayWhom(state: State): DueLine[] {
+  const bal = balances(state);
+  const debtors = [...bal.entries()].filter(([, v]) => v < 0).map(([id, v]) => ({ id, amt: -v })).sort((a, b) => b.amt - a.amt);
+  const creditors = [...bal.entries()].filter(([, v]) => v > 0).map(([id, v]) => ({ id, amt: v })).sort((a, b) => b.amt - a.amt);
+  const lines: DueLine[] = [];
+  let i = 0, j = 0;
+  while (i < debtors.length && j < creditors.length) {
+    const amt = Math.min(debtors[i].amt, creditors[j].amt);
+    if (amt > 0) lines.push({ fromId: debtors[i].id, toId: creditors[j].id, amountCents: amt });
+    debtors[i].amt -= amt; creditors[j].amt -= amt;
+    if (debtors[i].amt === 0) i++;
+    if (creditors[j].amt === 0) j++;
+  }
+  return lines;
+}
+
+export function calendarMonth(state: State, year: number, month: number) {
+  // month: 0-11. Returns per-day totals and purchases for that month.
+  const days: Record<number, { totalCents: number; expenses: Expense[] }> = {};
+  let monthTotalCents = 0;
+  for (const e of state.expenses) {
+    const d = new Date(e.date + "T12:00:00");
+    if (d.getFullYear() === year && d.getMonth() === month) {
+      const day = d.getDate();
+      days[day] = days[day] ?? { totalCents: 0, expenses: [] };
+      days[day].totalCents += e.priceCents;
+      days[day].expenses.push(e);
+      monthTotalCents += e.priceCents;
+    }
+  }
+  return { days, monthTotalCents };
+}
+
+export class AppError extends Error {}
+function fail(msg: string): never { throw new AppError(msg); }
+
+function requireMember(state: State, actorId: string | null): Member {
+  const m = state.members.find((x) => x.id === actorId && x.active);
+  if (!m) fail("Please log in first.");
+  return m as Member;
+}
+const clean = (v: unknown, max = 120): string => String(v ?? "").trim().slice(0, max);
+function toCents(v: unknown): number {
+  const n = Math.round(Number(v) * 100);
+  if (!Number.isFinite(n) || n <= 0) fail("Please write a correct price.");
+  return n;
+}
+
+/** All write actions. Returns { sessionToken? } for login/create. Throws AppError with easy words. */
+export function applyAction(
+  state: State, actorId: string | null, action: string,
+  args: Record<string, unknown>, setupCode: string | undefined,
+): { sessionToken?: string; message: string } {
+  pruneHistory(state);
+
+  if (action === "createAccount") {
+    const email = clean(args.email).toLowerCase();
+    const password = String(args.password ?? "");
+    const code = clean(args.code).toUpperCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail("Please write a correct email.");
+    if (password.length < 6) fail("Password must be at least 6 letters or numbers.");
+    if (state.members.some((m) => m.email === email && m.passwordHash)) fail("This email already has an account. Please log in.");
+
+    let member: Member | undefined;
+    const claimId = clean(args.memberId);
+    const newName = clean(args.name, 40);
+    if (claimId) {
+      member = state.members.find((m) => m.id === claimId);
+      if (!member) fail("This name was not found.");
+      if (member.passwordHash) fail("This person already has an account. Please log in.");
+      if (member.isAdmin) {
+        if (!setupCode || code !== setupCode.toUpperCase())
+          fail("Admin setup code is not correct. Shouvik: use the ADMIN_SETUP_CODE you set on Vercel.");
+      } else if (code !== state.inviteCode.toUpperCase()) {
+        fail("Flat invite code is not correct. Ask Shouvik for the code.");
+      }
+    } else {
+      if (!newName) fail("Please write your name.");
+      if (code !== state.inviteCode.toUpperCase()) fail("Flat invite code is not correct. Ask Shouvik for the code.");
+      const removed = state.members.find((m) => !m.active && m.name.toLowerCase() === newName.toLowerCase());
+      if (removed) { member = removed; member.active = true; }
+      else {
+        if (state.members.some((m) => m.active && m.name.toLowerCase() === newName.toLowerCase()))
+          fail("This name is already in the flat. Choose your name from the list.");
+        member = { id: uid(), name: newName, isAdmin: false, active: true, email: null, passwordHash: null, createdAt: nowISO() };
+        state.members.push(member);
+      }
+    }
+    member.email = email;
+    member.passwordHash = hashPassword(password);
+    member.active = true;
+    addHistory(state, member.id, `${member.name} created an account and joined the flat.`);
+    return { sessionToken: startSession(state, member.id), message: `Welcome, ${member.name}.` };
+  }
+
+  if (action === "login") {
+    const email = clean(args.email).toLowerCase();
+    const member = state.members.find((m) => m.email === email && m.active);
+    if (!member || !checkPassword(String(args.password ?? ""), member.passwordHash))
+      fail("Email or password is not correct.");
+    return { sessionToken: startSession(state, (member as Member).id), message: `Welcome back, ${(member as Member).name}.` };
+  }
+
+  const actor = requireMember(state, actorId);
+
+  if (action === "logout") {
+    state.sessions = state.sessions.filter((s) => s.memberId !== actor.id);
+    return { message: "You are logged out." };
+  }
+
+  if (action === "addExpense" || action === "editExpense") {
+    const product = clean(args.product, 80);
+    if (!product) fail("Please write what you bought.");
+    const priceCents = toCents(args.price);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(clean(args.date)) ? clean(args.date) : nowISO().slice(0, 10);
+    if (action === "addExpense") {
+      let payerId = actor.id; // normal member: always paid by you
+      if (actor.isAdmin && clean(args.payerId)) {
+        const p = state.members.find((m) => m.id === clean(args.payerId) && m.active);
+        if (!p) fail("Please choose who paid.");
+        payerId = (p as Member).id;
+      }
+      const splitIds = state.members.filter((m) => m.active).map((m) => m.id);
+      const e: Expense = {
+        id: uid(), product, priceCents, payerId, shares: splitShares(priceCents, splitIds),
+        date, addedBy: actor.id, createdAt: nowISO(), updatedAt: nowISO(),
+      };
+      state.expenses.unshift(e);
+      addHistory(state, actor.id, `${actor.name} added ${product} ${money(priceCents)} (paid by ${memberName(state, payerId)}). Each person pays ${money(Math.round(priceCents / splitIds.length))}.`);
+      return { message: `${product} added.` };
+    }
+    const e = state.expenses.find((x) => x.id === clean(args.id));
+    if (!e) fail("This purchase was not found.");
+    const exp = e as Expense;
+    if (!actor.isAdmin && exp.addedBy !== actor.id) fail("You can change only your own entry.");
+    const changes: string[] = [];
+    if (exp.product !== product) changes.push(`Name: ${exp.product} → ${product}`);
+    if (exp.priceCents !== priceCents) changes.push(`Price: ${money(exp.priceCents)} → ${money(priceCents)}`);
+    if (exp.date !== date) changes.push(`Date: ${exp.date} → ${date}`);
+    if (actor.isAdmin && clean(args.payerId) && clean(args.payerId) !== exp.payerId) {
+      const p = state.members.find((m) => m.id === clean(args.payerId));
+      if (!p) fail("Please choose who paid.");
+      changes.push(`Paid by: ${memberName(state, exp.payerId)} → ${(p as Member).name}`);
+      exp.payerId = (p as Member).id;
+    }
+    exp.product = product; exp.priceCents = priceCents; exp.date = date;
+    exp.shares = splitShares(priceCents, exp.shares.map((s) => s.memberId));
+    exp.updatedAt = nowISO();
+    addHistory(state, actor.id, `${actor.name} changed a purchase. ${changes.join(". ") || "No change."}`);
+    return { message: "Purchase saved." };
+  }
+
+  if (action === "deleteExpense") {
+    const idx = state.expenses.findIndex((x) => x.id === clean(args.id));
+    if (idx < 0) fail("This purchase was not found.");
+    const e = state.expenses[idx];
+    if (!actor.isAdmin && e.addedBy !== actor.id) fail("You can delete only your own entry.");
+    state.expenses.splice(idx, 1);
+    addHistory(state, actor.id, `${actor.name} deleted ${e.product} ${money(e.priceCents)} (paid by ${memberName(state, e.payerId)}).`);
+    return { message: "Purchase deleted." };
+  }
+
+  if (action === "recordPayment") {
+    const toId = clean(args.toId);
+    let fromId = actor.id; // normal member pays from own account
+    if (actor.isAdmin && clean(args.fromId)) fromId = clean(args.fromId);
+    if (fromId === toId) fail("You cannot pay yourself.");
+    const amountCents = toCents(args.amount);
+    const due = whoWillPayWhom(state).find((l) => l.fromId === fromId && l.toId === toId);
+    if (!due) fail(`${memberName(state, fromId)} has no due to ${memberName(state, toId)}.`);
+    const waiting = state.payments
+      .filter((p) => p.status === "waiting" && p.fromId === fromId && p.toId === toId)
+      .reduce((s, p) => s + p.amountCents, 0);
+    if (amountCents + waiting > (due as DueLine).amountCents)
+      fail(`This is more than the due. Due is ${money((due as DueLine).amountCents)}${waiting ? `, and ${money(waiting)} is already waiting` : ""}.`);
+    const p: Payment = {
+      id: uid(), fromId, toId, amountCents, note: clean(args.note, 80),
+      status: "waiting", addedBy: actor.id, createdAt: nowISO(), decidedBy: null, decidedAt: null,
+    };
+    state.payments.unshift(p);
+    addHistory(state, actor.id, `${memberName(state, fromId)} said: I paid ${memberName(state, toId)} ${money(amountCents)}${p.note ? ` (${p.note})` : ""}. Waiting for ${memberName(state, toId)} to confirm he got the money.`);
+    return { message: `Waiting for ${memberName(state, toId)} to confirm he got the money.` };
+  }
+
+  if (action === "decidePayment") {
+    const p = state.payments.find((x) => x.id === clean(args.id));
+    if (!p) fail("This payment was not found.");
+    const pay = p as Payment;
+    if (pay.status !== "waiting") fail("This payment is already finished. It cannot be changed.");
+    if (pay.fromId === actor.id) fail("You cannot confirm your own payment.");
+    if (pay.toId !== actor.id && !actor.isAdmin) fail("Only the person who got the money can confirm it.");
+    const ok = args.confirm === true;
+    pay.status = ok ? "confirmed" : "rejected";
+    pay.decidedBy = actor.id; pay.decidedAt = nowISO();
+    addHistory(state, actor.id, ok
+      ? `${memberName(state, pay.toId)} confirmed he got ${money(pay.amountCents)} from ${memberName(state, pay.fromId)}. This due is finished.`
+      : `${memberName(state, pay.toId)} said: I did not get ${money(pay.amountCents)} from ${memberName(state, pay.fromId)}.`);
+    return { message: ok ? "Thank you. This due is finished." : "Okay. The due is still there." };
+  }
+
+  if (action === "deletePayment") {
+    const idx = state.payments.findIndex((x) => x.id === clean(args.id));
+    if (idx < 0) fail("This payment was not found.");
+    const p = state.payments[idx];
+    if (p.status === "confirmed" && !actor.isAdmin)
+      fail("A finished payment cannot be deleted by flatmates. Only Shouvik (Admin) can delete it if needed.");
+    if (p.status !== "confirmed" && !actor.isAdmin && p.addedBy !== actor.id)
+      fail("You can delete only your own entry.");
+    state.payments.splice(idx, 1);
+    addHistory(state, actor.id, `${actor.name} deleted a payment: ${memberName(state, p.fromId)} paid ${memberName(state, p.toId)} ${money(p.amountCents)} (${p.status === "confirmed" ? "was finished, so the due came back" : p.status}).`);
+    return { message: "Payment deleted." };
+  }
+
+  if (action === "removeMember") {
+    if (!actor.isAdmin) fail("Only Shouvik (Admin) can remove a flatmate.");
+    const target = state.members.find((m) => m.id === clean(args.id));
+    if (!target) fail("This flatmate was not found.");
+    const t = target as Member;
+    if (t.id === actor.id || t.isAdmin) fail("Admin cannot be removed.");
+    const hasMoney =
+      state.expenses.some((e) => e.payerId === t.id || e.shares.some((s) => s.memberId === t.id)) ||
+      state.payments.some((p) => p.fromId === t.id || p.toId === t.id);
+    const bal = balances(state).get(t.id) ?? 0;
+    const balText = bal < 0 ? ` He still has ${money(-bal)} due.` : bal > 0 ? ` He will still get back ${money(bal)}.` : "";
+    if (!hasMoney) {
+      state.members = state.members.filter((m) => m.id !== t.id);
+      addHistory(state, actor.id, `${actor.name} (Admin) removed ${t.name} from the flat.`);
+      return { message: `${t.name} removed.` };
+    }
+    t.active = false; t.email = null; t.passwordHash = null;
+    state.sessions = state.sessions.filter((s) => s.memberId !== t.id);
+    addHistory(state, actor.id, `${actor.name} (Admin) removed ${t.name} from the flat.${balText} Old purchases and payments stay with his name.`);
+    return { message: `${t.name} removed. Old purchases stay with his name.` };
+  }
+
+  if (action === "newInviteCode") {
+    if (!actor.isAdmin) fail("Only Shouvik (Admin) can do this.");
+    state.inviteCode = randomBytes(4).toString("hex").toUpperCase();
+    addHistory(state, actor.id, `${actor.name} (Admin) made a new flat invite code.`);
+    return { message: "New invite code made." };
+  }
+
+  return fail("This action was not found.");
+}
+
+function startSession(state: State, memberId: string): string {
+  const token = randomBytes(32).toString("hex");
+  state.sessions.push({
+    tokenHash: tokenHash(token), memberId,
+    expiresAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+  });
+  return token;
+}
+
+export function memberForToken(state: State, token: string | null): Member | null {
+  if (!token) return null;
+  const s = state.sessions.find((x) => x.tokenHash === tokenHash(token) && new Date(x.expiresAt) > new Date());
+  if (!s) return null;
+  return state.members.find((m) => m.id === s.memberId && m.active) ?? null;
+}
+
+/** Safe view for the browser: never sends password hashes or other people's emails. */
+export function publicView(state: State, me: Member | null) {
+  pruneHistory(state);
+  const bal = balances(state);
+  const base = {
+    members: state.members.map((m) => ({
+      id: m.id, name: m.name, isAdmin: m.isAdmin, active: m.active,
+      hasAccount: !!m.passwordHash,
+      balanceCents: bal.get(m.id) ?? 0,
+    })),
+    adminNeedsSetup: !state.members.find((m) => m.isAdmin)?.passwordHash,
+  };
+  if (!me) return { ...base, me: null };
+  return {
+    ...base,
+    me: { id: me.id, name: me.name, isAdmin: me.isAdmin, email: me.email },
+    inviteCode: me.isAdmin ? state.inviteCode : null,
+    expenses: state.expenses,
+    payments: state.payments,
+    history: state.history,
+    dues: whoWillPayWhom(state),
+    totalSpentCents: state.expenses.reduce((s, e) => s + e.priceCents, 0),
+  };
+}

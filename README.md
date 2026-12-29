@@ -1,0 +1,91 @@
+# 🍽️ Meal Manager
+
+**Flat meal & money manager — add what you bought, split equally, see who will pay whom.**
+
+Built by **Shouvik Dhali** — Computer Science Engineer · Research & Development · AI & Machine Learning · Full-Stack Development.
+
+Meal Manager is a professional, easy-to-use web app for flatmates. When anyone buys food or anything for the flat, they add the product name and price. The app splits the cost equally, calculates due and get-back money automatically, and shows clearly **who will pay whom** — in simple, easy words everyone can understand.
+
+## Features
+
+- **Real accounts** — every flatmate creates an account with their own email and password. New flatmates join with the flat invite code (the flat is not fixed to a set number of people).
+- **Add what you bought** — product + price, split equally between current flatmates. A purchase is automatically "Paid by you"; only the Admin can choose a different payer.
+- **Who will pay whom** — clear cards like "Kamal will pay Shihan ৳100", with a Pay button that fills in the person and amount automatically. Partial payments are supported; the remaining due stays.
+- **Payment proof** — tapping "I paid" does not clear a due. It waits until the receiver confirms **"I got the money"** from their own account (optional bKash TrxID/note). Once confirmed, the payment is finished and cannot be claimed again or deleted by flatmates.
+- **Monthly calendar** — see each day's total spent, tap a day to see that day's purchases. No monthly reset; running totals keep going.
+- **Full history** — every add, change (old → new), delete, payment and member change, with who did it and when. History older than 2 months is removed automatically; purchases and dues always stay.
+- **Admin control** — Shouvik is the sole Admin: invite code, remove flatmate, correct anyone's entry. A flatmate can change or delete only their own entry, never another flatmate's.
+- **Works everywhere** — phone (bottom tabs), tablet (side rail), laptop/PC (sidebar). Fast, solid, simple interface.
+
+## Tech stack
+
+- **Next.js (App Router) + TypeScript + React**
+- **PostgreSQL** via `DATABASE_URL` (Neon, Supabase, or Vercel Postgres) — tables are created automatically on first run
+- Passwords hashed with scrypt; secure httpOnly session cookies
+- No heavy dependencies: `next`, `react`, `pg`
+
+## Run on your computer
+
+```bash
+npm install
+cp .env.example .env.local   # fill in the values below
+npm run dev                  # http://localhost:3000
+```
+
+Environment variables (see `.env.example`):
+
+| Variable | What it is |
+|---|---|
+| `DATABASE_URL` | Postgres connection string. Leave empty only for local testing — then data is kept in `data/local-db.json` on your computer. **Never leave it empty on Vercel.** |
+| `ADMIN_SETUP_CODE` | A long secret code only Shouvik knows. It is needed once, to create the Admin (Shouvik) account, so nobody else can claim the Admin name. |
+
+### First-time setup
+
+1. Open the app → **Create account** → choose **Shouvik [Admin]**.
+2. Write the `ADMIN_SETUP_CODE` you set, your email, and a password.
+3. Log in → **Members** → copy the **flat invite code** and give it to Shihan, Siam, and Kamal.
+4. Each flatmate: **Create account** → choose their name → write the invite code, email, and password.
+5. A new flatmate later chooses **+ New flatmate** and uses the same invite code.
+
+## Deploy on Vercel
+
+1. Push this project to GitHub (see below).
+2. Create a free Postgres database (for example [Neon](https://neon.tech) or Supabase) and copy its connection string.
+3. On [vercel.com](https://vercel.com): **Add New → Project → Import** the GitHub repository.
+4. In **Environment Variables**, add `DATABASE_URL` (the connection string) and `ADMIN_SETUP_CODE` (your secret code).
+5. Click **Deploy**. Your app link will be like `meal-manager-xxxx.vercel.app`.
+6. Open the link and do the first-time setup above.
+
+## Upload to GitHub
+
+```bash
+git init
+git add .
+git commit -m "Meal Manager: flat meal and money manager"
+git branch -M main
+git remote add origin https://github.com/shouvikofficial/meal-manager.git
+git push -u origin main
+```
+
+Create the empty `meal-manager` repository on GitHub first (no README/license, so the push is clean). `.gitignore` already keeps `node_modules`, `.next`, `.env` files, and local test data out of GitHub. **Never commit real secrets.**
+
+## Tests
+
+```bash
+npm test        # core money-logic checks (split, due, partial payment,
+                # receiver confirmation, locked payments, admin rules,
+                # calendar totals, history cleanup)
+npm run build   # production build check
+```
+
+## Project structure
+
+```
+app/page.tsx          All screens (Home, Add purchase, Purchases, Due money,
+                      Monthly calendar, History, Members, Login)
+app/api/state         Read app state (safe view, no password hashes)
+app/api/action        All write actions, checked on the server
+lib/core.ts           Money logic + rules (split, due, payments, history)
+lib/store.ts          Postgres storage (local file only for local testing)
+scripts/test-core.mjs Automated core-logic tests
+```

@@ -1,0 +1,134 @@
+import assert from "node:assert";
+import {
+  seedState, applyAction, balances, whoWillPayWhom, calendarMonth,
+  pruneHistory, memberForToken, AppError,
+} from "../lib/core.ts";
+
+const SETUP = "TEST-SETUP-CODE";
+let passed = 0;
+const ok = (name) => { passed++; console.log("✓", name); };
+const throws = (fn, part) => {
+  try { fn(); } catch (e) {
+    assert(e instanceof AppError && e.message.includes(part), `expected "${part}", got "${e.message}"`);
+    return;
+  }
+  assert.fail(`expected error containing "${part}"`);
+};
+
+const s = seedState();
+const [shouvik, shihan, siam, kamal] = s.members;
+assert.equal(shouvik.isAdmin, true);
+
+// Admin account needs setup code; others need invite code
+throws(() => applyAction(s, null, "createAccount",
+  { memberId: shouvik.id, email: "a@b.com", password: "secret1", code: "WRONG" }, SETUP), "setup code");
+const admin = applyAction(s, null, "createAccount",
+  { memberId: shouvik.id, email: "shouvik@example.com", password: "secret1", code: SETUP }, SETUP);
+assert(memberForToken(s, admin.sessionToken)?.id === shouvik.id);
+throws(() => applyAction(s, null, "createAccount",
+  { memberId: shihan.id, email: "s@example.com", password: "secret1", code: "NOPE" }, SETUP), "invite code");
+applyAction(s, null, "createAccount",
+  { memberId: shihan.id, email: "shihan@example.com", password: "secret1", code: s.inviteCode }, SETUP);
+applyAction(s, null, "createAccount",
+  { memberId: siam.id, email: "siam@example.com", password: "secret1", code: s.inviteCode }, SETUP);
+ok("accounts: admin setup code + invite code, hashed password login session");
+
+// Equal split: Shihan buys Rice ৳900 for 4 -> each ৳225
+applyAction(s, shihan.id, "addExpense", { product: "Rice", price: 900, date: "2026-12-29" }, SETUP);
+let bal = balances(s);
+assert.equal(bal.get(shihan.id), 67500);
+assert.equal(bal.get(shouvik.id), -22500);
+let dues = whoWillPayWhom(s);
+assert.equal(dues.length, 3);
+assert(dues.every((d) => d.toId === shihan.id && d.amountCents === 22500));
+ok("equal split + who will pay whom");
+
+// Normal member cannot choose another payer (forced to self)
+applyAction(s, siam.id, "addExpense", { product: "Oil", price: 400, date: "2026-12-29", payerId: kamal.id }, SETUP);
+assert.equal(s.expenses[0].payerId, siam.id);
+ok("normal member purchase is always paid by you");
+
+// Own-entry rule
+const rice = s.expenses.find((e) => e.product === "Rice");
+throws(() => applyAction(s, siam.id, "editExpense", { id: rice.id, product: "Rice", price: 1, date: "2026-12-29" }, SETUP), "only your own");
+throws(() => applyAction(s, siam.id, "deleteExpense", { id: rice.id }, SETUP), "only your own");
+// Admin can edit anyone, history shows old -> new
+applyAction(s, shouvik.id, "editExpense", { id: rice.id, product: "Rice", price: 990, date: "2026-12-29", payerId: shihan.id }, SETUP);
+assert(s.history.some((h) => h.text.includes("Price: ৳900 → ৳990")));
+ok("own-entry rule + admin edit with old → new in history");
+
+// Partial payment + receiver confirmation
+// Balances now: Rice 990/4=247.50 each; Oil 400/4=100 each.
+// Shouvik: -347.50, Shihan: 990-247.50-100=642.50, Siam: 400-100-247.50=52.50, Kamal: -347.50
+bal = balances(s);
+assert.equal(bal.get(shouvik.id), -34750);
+assert.equal(bal.get(shihan.id), 64250);
+throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: kamal.id, amount: 10 }, SETUP), "no due");
+throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 9999 }, SETUP), "more than the due");
+applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 100, note: "bKash TrxID TEST1" }, SETUP);
+const pay = s.payments[0];
+assert.equal(pay.status, "waiting");
+assert.equal(balances(s).get(shouvik.id), -34750, "waiting payment must not clear due");
+throws(() => applyAction(s, shouvik.id, "decidePayment", { id: pay.id, confirm: true }, SETUP), "own payment");
+throws(() => applyAction(s, siam.id, "decidePayment", { id: pay.id, confirm: true }, SETUP), "Only the person");
+applyAction(s, shihan.id, "decidePayment", { id: pay.id, confirm: true }, SETUP);
+assert.equal(balances(s).get(shouvik.id), -24750, "partial payment leaves remaining due");
+ok("partial payment waits, receiver confirms, remaining due stays");
+
+// Confirmed payment is locked: cannot claim again, cannot delete by flatmate, cannot re-decide
+throws(() => applyAction(s, shihan.id, "deletePayment", { id: pay.id }, SETUP), "cannot be deleted by flatmates");
+throws(() => applyAction(s, shihan.id, "decidePayment", { id: pay.id, confirm: true }, SETUP), "already finished");
+ok("confirmed payment locked for flatmates");
+
+// Reject path: due stays
+applyAction(s, kamal.id, "recordPayment", { toId: shihan.id, amount: 50 }, SETUP);
+const pay2 = s.payments[0];
+applyAction(s, shihan.id, "decidePayment", { id: pay2.id, confirm: false }, SETUP);
+assert.equal(balances(s).get(kamal.id), -34750);
+ok("rejected payment keeps the due");
+
+// Calendar totals for Dec 2026: Rice 990 + Oil 400 on 29th
+const cal = calendarMonth(s, 2026, 11);
+assert.equal(cal.monthTotalCents, 139000);
+assert.equal(cal.days[29].totalCents, 139000);
+assert.equal(cal.days[29].expenses.length, 2);
+ok("monthly calendar day + month totals");
+
+// New flatmate joins with invite code; split adapts, old purchases keep old split
+applyAction(s, null, "createAccount", { name: "Rahim", email: "r@example.com", password: "secret1", code: s.inviteCode }, SETUP);
+const rahim = s.members.find((m) => m.name === "Rahim");
+applyAction(s, rahim.id, "addExpense", { product: "Egg", price: 500, date: "2026-12-30" }, SETUP);
+assert.equal(s.expenses[0].shares.length, 5);
+assert.equal(rice.shares.length, 4);
+ok("new flatmate joins; split adapts; old split kept");
+
+// Remove flatmate: history/balance stay, cannot log in, no new share
+throws(() => applyAction(s, shihan.id, "removeMember", { id: kamal.id }, SETUP), "Only Shouvik");
+applyAction(s, null, "createAccount", { memberId: kamal.id, email: "k@example.com", password: "secret1", code: s.inviteCode }, SETUP);
+applyAction(s, shouvik.id, "removeMember", { id: kamal.id }, SETUP);
+const kamalAfter = s.members.find((m) => m.id === kamal.id);
+assert.equal(kamalAfter.active, false);
+assert.equal(balances(s).get(kamal.id), -34750 - 10000); // due stays (+ Egg share 100)
+throws(() => applyAction(s, null, "login", { email: "k@example.com", password: "secret1" }, SETUP), "not correct");
+applyAction(s, shihan.id, "addExpense", { product: "Milk", price: 300, date: "2026-12-30" }, SETUP);
+assert(!s.expenses[0].shares.some((x) => x.memberId === kamal.id));
+ok("admin removes flatmate; due/history stay; no login; no new share");
+
+// No-history member fully deleted
+applyAction(s, null, "createAccount", { name: "Temp", email: "t@example.com", password: "secret1", code: s.inviteCode }, SETUP);
+const temp = s.members.find((m) => m.name === "Temp");
+applyAction(s, shouvik.id, "removeMember", { id: temp.id }, SETUP);
+assert(!s.members.some((m) => m.id === temp.id));
+ok("no-history flatmate fully deleted");
+
+// History pruning: older than 2 months removed, purchases/dues stay
+s.history.push({ id: "old", text: "Very old thing", actorId: null, createdAt: "2026-09-01T00:00:00Z" });
+s.history.push({ id: "recent", text: "Recent thing", actorId: null, createdAt: "2026-12-01T00:00:00Z" });
+const totalBefore = s.expenses.reduce((a, e) => a + e.priceCents, 0);
+pruneHistory(s, new Date("2026-12-29T00:00:00Z"));
+assert(!s.history.some((h) => h.id === "old"));
+assert(s.history.some((h) => h.id === "recent"));
+assert.equal(s.expenses.reduce((a, e) => a + e.priceCents, 0), totalBefore);
+ok("history older than 2 months removed; money data stays");
+
+console.log(`\nAll ${passed} core checks passed.`);

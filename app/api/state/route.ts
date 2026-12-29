@@ -1,0 +1,12 @@
+import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
+import { loadState } from "@/lib/store";
+import { memberForToken, publicView } from "@/lib/core";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const token = (await cookies()).get("mm_session")?.value ?? null;
+  const state = await loadState();
+  return NextResponse.json(publicView(state, memberForToken(state, token)));
+}
