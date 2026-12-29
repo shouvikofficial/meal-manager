@@ -20,6 +20,9 @@ const NAV = [
   { id: "history", label: "History", icon: "history" },
   { id: "members", label: "Members", icon: "users" },
 ] as const;
+// Phone bottom bar order: Add purchase sits raised in the centre.
+const PHONE_ORDER = ["home", "purchases", "due", "add", "monthly", "history", "members"] as const;
+const SHORT_LABEL: Record<string, string> = { add: "Add", due: "Due" };
 
 const ICON_PATHS: Record<string, React.ReactNode> = {
   home: <><path d="m3 10.5 9-7.5 9 7.5" /><path d="M5 9.5V21h14V9.5" /><path d="M9.5 21v-6h5v6" /></>,
@@ -46,6 +49,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   trash: <><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" /><path d="M10 11v5M14 11v5" /></>,
   download: <><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5" /><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5V17" /></>,
   upload: <><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5" /><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5V17" /></>,
+  dots: <><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
@@ -166,6 +170,13 @@ export default function Page() {
 
   const name = (id: string) => view.members.find((m: any) => m.id === id)?.name ?? "Removed flatmate";
   const goPay = (line: any) => { setPayPrefill(line); setSection("due"); };
+  // Nav badges: payments waiting for me to confirm, and my own due.
+  const waitingForMe = (view.payments ?? []).filter(
+    (p: any) => p.status === "waiting" && p.toId === view.me.id).length;
+  const myDue = (view.dues ?? []).some(
+    (d: any) => d.fromId === view.me.id && d.payableCents > 0);
+  const navIndex = NAV.findIndex((n) => n.id === section);
+  const phoneIndex = PHONE_ORDER.indexOf(section as typeof PHONE_ORDER[number]);
 
   return (
     <div className="shell">
@@ -177,11 +188,27 @@ export default function Page() {
             <div className="brand-sub">{view.flatName ?? "Flat money, made easy"}</div>
           </div>
         </div>
-        {NAV.map((n) => (
-          <button key={n.id} className={"nav-btn" + (section === n.id ? " on" : "")} onClick={() => setSection(n.id)}>
-            <span className="nav-ico"><Icon name={n.icon} /></span><span className="nav-label">{n.label}</span>
-          </button>
-        ))}
+        <nav className="nav-list" aria-label="Main"
+          style={{ "--nav-i": navIndex, "--nav-pi": phoneIndex } as React.CSSProperties}>
+          <span className="nav-indicator" aria-hidden="true" />
+          {NAV.map((n) => (
+            <button key={n.id} title={n.label} aria-label={n.label}
+              aria-current={section === n.id ? "page" : undefined}
+              className={`nav-btn nav-${n.id}` + (section === n.id ? " on" : "")}
+              onClick={() => setSection(n.id)}>
+              <span className="nav-ico"><Icon name={n.icon} /></span>
+              <span className="nav-label" data-short={SHORT_LABEL[n.id] ?? n.label}>{n.label}</span>
+              {n.id === "due" && waitingForMe > 0 && (
+                <span className="nav-badge" aria-label={`${waitingForMe} payment${waitingForMe > 1 ? "s" : ""} waiting for you`}>
+                  {waitingForMe > 9 ? "9+" : waitingForMe}
+                </span>
+              )}
+              {n.id === "due" && waitingForMe === 0 && myDue && (
+                <span className="nav-badge dot" aria-label="You have due money" />
+              )}
+            </button>
+          ))}
+        </nav>
         <div className="spacer" />
         <div className="side-foot">
           <div className="who-card">
@@ -436,10 +463,10 @@ function Auth({ view, act, busy }: any) {
               </span>
               <Icon name="chevR" size={19} />
             </button>
-            <button type="button" className="flat-choice" disabled={busy} onClick={() => setMode("code")}>
+            <button type="button" className="flat-choice primary" disabled={busy} onClick={() => setMode("code")}>
               <span className="flat-choice-ico"><Icon name="users" size={22} /></span>
               <span className="flat-choice-text">
-                <b>Join a flat with invite code</b>
+                <b>Join a flat with invite code <span className="flat-choice-badge">Most used</span></b>
                 <span>Your flat is already here. Ask manager for the code.</span>
               </span>
               <Icon name="chevR" size={19} />
@@ -1088,99 +1115,157 @@ function Monthly({ view, name }: any) {
   const first = new Date(ym.y, ym.m, 1);
   const daysInMonth = new Date(ym.y, ym.m + 1, 0).getDate();
   const startBlank = (first.getDay() + 6) % 7; // Monday first
+  const monthExpenses = useMemo(() => view.expenses.filter((e: any) => {
+    const d = new Date(e.date + "T12:00:00");
+    return d.getFullYear() === ym.y && d.getMonth() === ym.m;
+  }), [view.expenses, ym]);
   const byDay = useMemo(() => {
     const map: Record<number, { total: number; items: any[] }> = {};
-    for (const e of view.expenses) {
-      const d = new Date(e.date + "T12:00:00");
-      if (d.getFullYear() === ym.y && d.getMonth() === ym.m) {
-        const day = d.getDate();
-        map[day] = map[day] ?? { total: 0, items: [] };
-        map[day].total += e.priceCents; map[day].items.push(e);
-      }
+    for (const e of monthExpenses) {
+      const day = new Date(e.date + "T12:00:00").getDate();
+      map[day] = map[day] ?? { total: 0, items: [] };
+      map[day].total += e.priceCents; map[day].items.push(e);
     }
     return map;
-  }, [view.expenses, ym]);
-  const monthTotal = Object.values(byDay).reduce((s, d) => s + d.total, 0);
+  }, [monthExpenses]);
+  const monthTotal = monthExpenses.reduce((s: number, e: any) => s + e.priceCents, 0);
+  const activeMembers = view.members.filter((m: any) => m.active);
+  const eachShare = activeMembers.length ? Math.round(monthTotal / activeMembers.length) : 0;
+  const paidBy = activeMembers.map((m: any) => ({
+    member: m,
+    paid: monthExpenses.filter((e: any) => e.payerId === m.id)
+      .reduce((s: number, e: any) => s + e.priceCents, 0),
+  })).sort((x: any, y: any) => y.paid - x.paid);
+  const maxPaid = Math.max(1, ...paidBy.map((x: any) => x.paid));
+  const topItems = useMemo(() => {
+    const map = new Map<string, { label: string; count: number; total: number }>();
+    for (const e of monthExpenses) {
+      const key = String(e.product).trim().toLowerCase();
+      const cur = map.get(key) ?? { label: e.product, count: 0, total: 0 };
+      cur.count += 1; cur.total += e.priceCents; map.set(key, cur);
+    }
+    return [...map.values()].sort((x, y) => y.total - x.total).slice(0, 5);
+  }, [monthExpenses]);
   const move = (dir: number) => {
     const d = new Date(ym.y, ym.m + dir, 1);
     setYm({ y: d.getFullYear(), m: d.getMonth() }); setPickedDay(null);
   };
   const picked = pickedDay ? byDay[pickedDay] : null;
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth();
+  const monthLabel = first.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
   return (
     <>
       <PageHead eyebrow="Monthly" title="Monthly"
         sub="No monthly reset. Totals keep going. Tap a day to see that day's purchases." />
-      <div className="grid">
-        <div className="card stat hero">
-          <div className="stat-top"><span className="stat-ico"><Icon name="calendar" size={19} /></span><span className="muted">Spent this month</span></div>
-          <div className="big">{money(monthTotal)}</div>
-          <div className="stat-note">{first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</div>
-        </div>
-        <div className="card stat">
-          <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">Total spent (all time)</span></div>
-          <div className="big">{money(view.totalSpentCents)}</div>
-          <div className="stat-note">From the first purchase until today.</div>
-        </div>
-      </div>
-      <div className="card">
+      <div className="month-summary">
         <div className="month-nav">
-          <h2>{first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2>
-          <span className="spacer" />
-          <button className="btn ghost small" onClick={() => move(-1)}>Before</button>
-          <button className="btn ghost small" onClick={() => move(1)}>Next</button>
-        </div>
-        <div className="cal">
-          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div className="cal-head" key={d}>{d}</div>)}
-          {Array.from({ length: startBlank }).map((_, i) => <div className="cal-day empty" key={"b" + i} />)}
-          {Array.from({ length: daysInMonth }).map((_, i) => {
-            const day = i + 1;
-            const info = byDay[day];
-            return (
-              <button key={day} onClick={() => setPickedDay(day)}
-                className={"cal-day" + (isThisMonth && day === now.getDate() ? " today" : "") + (pickedDay === day ? " picked" : "")}>
-                <span className="cal-num">{day}</span>
-                {info && <><span className="cal-total">{money(info.total)}</span><span className="cal-dot" /></>}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      {pickedDay && (
-        <div className="card">
-          <div className="card-head"><div><h2>{pickedDay} {first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2></div></div>
-          {!picked && <Empty icon="receipt" title="Nothing bought this day" text="No purchase on this day." />}
-          {picked && (
-            <>
-              <p className="sub">Day total: <b>{money(picked.total)}</b></p>
-              {picked.items.map((e: any) => (
-                <div className="list-item" key={e.id}>
-                  <Avatar name={name(e.payerId)} />
-                  <div><b>{e.product}</b> · {money(e.priceCents)}
-                    <div className="muted">Paid by {name(e.payerId)}</div></div>
-                </div>
-              ))}
-            </>
+          <button className="icon-btn" aria-label="Month before" onClick={() => move(-1)}>
+            <Icon name="chevL" size={19} />
+          </button>
+          <h2>{monthLabel}</h2>
+          <button className="icon-btn" aria-label="Next month" onClick={() => move(1)}>
+            <Icon name="chevR" size={19} />
+          </button>
+          {!isThisMonth && (
+            <button className="btn ghost small month-today-btn"
+              onClick={() => { setYm({ y: now.getFullYear(), m: now.getMonth() }); setPickedDay(now.getDate()); }}>
+              This month
+            </button>
           )}
         </div>
-      )}
-      <div className="card">
-        <div className="card-head"><div><h2>This month, person by person</h2>
-        <p className="sub">How much each flatmate paid this month.</p></div></div>
-        {view.members.filter((m: any) => m.active).map((m: any) => {
-          const paid = view.expenses
-            .filter((e: any) => { const d = new Date(e.date + "T12:00:00"); return e.payerId === m.id && d.getFullYear() === ym.y && d.getMonth() === ym.m; })
-            .reduce((s: number, e: any) => s + e.priceCents, 0);
-          return (
-            <div className="member-row" key={m.id}>
-              <Avatar name={m.name} />
-              <div className="member-row-id"><b className="member-row-name">{m.name}</b></div>
-              <div className="member-row-money">
-                <span className="muted">Paid this month</span> <b>{money(paid)}</b>
-              </div>
+        <div className="month-stats">
+          <div className="month-stat hero">
+            <span>Spent this month</span><b>{money(monthTotal)}</b>
+          </div>
+          <div className="month-stat">
+            <span>Each person share</span><b>{money(eachShare)}</b>
+          </div>
+          <div className="month-stat">
+            <span>Purchases</span><b>{monthExpenses.length}</b>
+          </div>
+        </div>
+        <p className="month-alltime">Total spent all time: <b>{money(view.totalSpentCents)}</b></p>
+      </div>
+      <div className="month-layout">
+        <div className="month-col">
+          <div className="card month-card">
+            <div className="cal">
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div className="cal-head" key={d}>{d}</div>)}
+              {Array.from({ length: startBlank }).map((_, i) => <div className="cal-day empty" key={"b" + i} />)}
+              {Array.from({ length: daysInMonth }).map((_, i) => {
+                const day = i + 1;
+                const info = byDay[day];
+                return (
+                  <button key={day} onClick={() => setPickedDay(day)}
+                    aria-label={`${day} ${monthLabel}${info ? `, spent ${money(info.total)}` : ""}`}
+                    className={"cal-day" + (isThisMonth && day === now.getDate() ? " today" : "") + (pickedDay === day ? " picked" : "")}>
+                    <span className="cal-num">{day}</span>
+                    {info && <><span className="cal-total">{info.total >= 100000
+                      ? `৳${(info.total / 100000).toFixed(1).replace(/\.0$/, "")}k`
+                      : money(info.total)}</span><span className="cal-dot" /></>}
+                  </button>
+                );
+              })}
             </div>
-          );
-        })}
+          </div>
+          {pickedDay && (
+            <div className="card month-card">
+              <div className="month-day-head">
+                <h2>{pickedDay} {monthLabel}</h2>
+                {picked && <b>{money(picked.total)}</b>}
+              </div>
+              {!picked && <p className="month-empty">Nothing bought this day.</p>}
+              {picked?.items.map((e: any) => (
+                <div className="month-item-row" key={e.id}>
+                  <Avatar name={name(e.payerId)} />
+                  <div className="month-item-id">
+                    <b>{e.product}</b>
+                    <span>Paid by {name(e.payerId)}</span>
+                  </div>
+                  <b className="month-item-amount">{money(e.priceCents)}</b>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="month-col">
+          <div className="card month-card">
+            <div className="card-head"><div><h2>This month, person by person</h2>
+            <p className="sub">How much each flatmate paid this month.</p></div></div>
+            {paidBy.map(({ member: m, paid }: any) => (
+              <div className="month-person" key={m.id}>
+                <Avatar name={m.name} />
+                <div className="month-person-id">
+                  <div className="month-person-top">
+                    <b>{m.name}</b>
+                    <span className="month-person-money">
+                      <span>Paid this month</span> <b>{money(paid)}</b>
+                    </span>
+                  </div>
+                  <div className="month-bar" role="img"
+                    aria-label={`${m.name} paid ${monthTotal ? Math.round(paid / monthTotal * 100) : 0}% of this month`}>
+                    <span style={{ width: `${Math.round(paid / maxPaid * 100)}%` }} />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="card month-card">
+            <div className="card-head"><div><h2>Top items this month</h2>
+            <p className="sub">Where the money went most.</p></div></div>
+            {topItems.length === 0 && <p className="month-empty">No purchase this month yet.</p>}
+            {topItems.map((item, i) => (
+              <div className="month-top-row" key={item.label + i}>
+                <span className="month-rank">{i + 1}</span>
+                <div className="month-item-id">
+                  <b>{item.label}</b>
+                  <span>{item.count} time{item.count > 1 ? "s" : ""}</span>
+                </div>
+                <b className="month-item-amount">{money(item.total)}</b>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </>
   );
@@ -1213,6 +1298,7 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
   const [showChangePw, setShowChangePw] = useState(false);
   const [curPw, setCurPw] = useState(""); const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
   const copyCode = async () => {
     try { await navigator.clipboard.writeText(view.inviteCode); show("Invite code copied."); }
     catch { show("Long-press the code to copy it.", true); }
@@ -1268,27 +1354,12 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
   return (
     <>
       <PageHead eyebrow="Members" title={view.flatName ?? "Members"}
-        sub="The main manager can never be removed. A manager can manage members, see the invite code, and fix any entry." />
-      {view.me.isMainAdmin && (
-        <div className="backup-card">
-          <span className="backup-ico"><Icon name="home" size={24} /></span>
-          <div className="backup-text">
-            <h2>Flat name</h2>
-            <p>Only you, the main manager, can change the flat name.</p>
-          </div>
-          <div className="rename-row" style={{ flex: "1 1 260px" }}>
-            <input value={flatNameInput} onChange={(e) => setFlatNameInput(e.target.value)}
-              placeholder="Write the flat name" aria-label="Flat name" />
-            <button className="btn" disabled={busy || !flatNameInput.trim() || flatNameInput.trim() === view.flatName}
-              onClick={() => act("renameFlat", { name: flatNameInput })}>Save name</button>
-          </div>
-        </div>
-      )}
+        sub="Managers manage the flat. The main manager can never be removed." />
       {view.me.isAdmin && view.inviteCode && (
         <div className="invite-card">
           <div className="invite-text">
             <h2>Flat invite code</h2>
-            <p>Give this code to a new flatmate. One code works for one flatmate only. After they join, a new code comes automatically.</p>
+            <p>One code works for one flatmate only. After they join, a new code comes automatically.</p>
           </div>
           <div className="invite-code">{view.inviteCode}</div>
           <div className="invite-actions">
@@ -1298,30 +1369,124 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
               Make new code
             </button>
           </div>
+          {view.me.isMainAdmin && (
+            <div className="rename-row">
+              <label htmlFor="flat-name-input">Flat name</label>
+              <input id="flat-name-input" value={flatNameInput} onChange={(e) => setFlatNameInput(e.target.value)}
+                placeholder="Write the flat name" />
+              <button className="btn invite-ghost" disabled={busy || !flatNameInput.trim() || flatNameInput.trim() === view.flatName}
+                onClick={() => act("renameFlat", { name: flatNameInput })}>Save name</button>
+            </div>
+          )}
         </div>
       )}
+      <div className="card-head members-head"><div>
+        <h2>Flatmates</h2>
+        <p className="sub">{view.me.isAdmin
+          ? "Tap the dots button to manage a flatmate."
+          : "Normal members manage only their own entries."}</p>
+      </div></div>
+      <div className="member-list">
+        {view.members.filter((m: any) => m.active).map((m: any) => (
+          <div className="member-item" key={m.id}>
+            <span className="member-avatar"><Avatar name={m.name} /></span>
+            <div className="member-id">
+              <div className="member-name">{m.name}{m.id === view.me.id ? " (you)" : ""}</div>
+              <div className="member-pills">
+                {m.isMainAdmin ? <span className="pill admin">Main manager</span>
+                  : m.isAdmin ? <span className="pill admin">Manager</span>
+                  : <span className="pill">Member</span>}
+                {!m.hasAccount && <span className="pill wait">No account yet</span>}
+              </div>
+            </div>
+            <div className={"member-money " + (m.balanceCents < 0 ? "due" : m.balanceCents > 0 ? "back" : "clear")}>
+              <span>{m.balanceCents < 0 ? "Has due" : m.balanceCents > 0 ? "Will get back" : "All clear"}</span>
+              <b>{m.balanceCents === 0 ? "✓" : money(Math.abs(m.balanceCents))}</b>
+            </div>
+            {view.me.isAdmin && !m.isMainAdmin && m.id !== view.me.id && (
+              <div className="member-menu-wrap">
+                <button type="button" className="member-menu-btn" disabled={busy}
+                  aria-label={`Manage ${m.name}`} aria-haspopup="menu" aria-expanded={openMenu === m.id}
+                  onClick={() => setOpenMenu(openMenu === m.id ? null : m.id)}>
+                  <Icon name="dots" size={20} />
+                </button>
+                {openMenu === m.id && (
+                  <>
+                    <button type="button" className="menu-catcher" aria-label="Close menu"
+                      onClick={() => setOpenMenu(null)} />
+                    <div className="member-menu" role="menu">
+                      {!m.isAdmin ? (
+                        <button type="button" role="menuitem" disabled={busy}
+                          onClick={async () => { setOpenMenu(null); const pw = await askConfirm({
+                            title: `Make ${m.name} a manager?`,
+                            message: `${m.name} will become a manager. He can do everything a manager can do: manage members, see the invite code, fix any entry, and make or remove other managers.`,
+                            actionLabel: "Make manager",
+                            passwordPrompt: `Write your password to make ${m.name} a manager`,
+                          }); if (pw) act("setAdminRole", { id: m.id, makeAdmin: true, password: pw }); }}>
+                          <Icon name="shield" size={17} />Make manager
+                        </button>
+                      ) : (
+                        <button type="button" role="menuitem" disabled={busy}
+                          onClick={async () => { setOpenMenu(null); if (await askConfirm({
+                            title: `Remove ${m.name}'s manager role?`,
+                            message: `${m.name} will become a normal member. He can still use the app and manage his own entries.`,
+                            actionLabel: "Remove manager", danger: true,
+                          })) act("setAdminRole", { id: m.id, makeAdmin: false }); }}>
+                          <Icon name="shield" size={17} />Remove manager
+                        </button>
+                      )}
+                      {m.hasAccount && (
+                        <button type="button" role="menuitem" disabled={busy}
+                          onClick={async () => { setOpenMenu(null);
+                            if (await askConfirm({
+                              title: `Reset ${m.name}'s password?`,
+                              message: `${m.name} will get a one-time code from you. He logs in with his email and the code, then sets a new password. The code works one time only, for 24 hours.`,
+                              actionLabel: "Make one-time code",
+                            })) {
+                              const data = await act("resetPassword", { id: m.id });
+                              if (data?.resetCode) setResetCodeFor({ name: m.name, code: data.resetCode });
+                            }
+                          }}>
+                          <Icon name="mail" size={17} />Reset password
+                        </button>
+                      )}
+                      <div className="member-menu-sep" />
+                      <button type="button" role="menuitem" className="danger" disabled={busy}
+                        onClick={async () => { setOpenMenu(null); if (await askConfirm({
+                          title: `Remove ${m.name}?`,
+                          message: `All of ${m.name}'s information and calculations will be deleted. His purchases and payments will be removed and everyone's due will be calculated again. This cannot be undone.`,
+                          actionLabel: "Remove", danger: true,
+                        })) act("removeMember", { id: m.id }); }}>
+                        <Icon name="trash" size={17} />Remove flatmate
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
       {view.me.isAdmin && (
         <div className="backup-card">
-          <span className="backup-ico"><Icon name="download" size={24} /></span>
+          <span className="backup-ico"><Icon name="download" size={22} /></span>
           <div className="backup-text">
             <h2>Backup</h2>
-            <p>Download all flat records in one file. Keep it safe. You can restore it here later.</p>
+            <p>All flat records in one file. Keep it safe, restore it here later.</p>
           </div>
           <div className="backup-actions">
             <button className="btn backup-btn" disabled={busy || downloading}
               onClick={() => downloadBackup("json")}>
-              <Icon name="download" size={18} />{downloading ? "Downloading…" : "Download backup"}
+              <Icon name="download" size={17} />{downloading ? "Downloading…" : "Download backup"}
             </button>
-            <div className="backup-actions-row">
-              <button className="btn ghost small" disabled={busy || downloading}
-                onClick={() => downloadBackup("excel")}>
-                <Icon name="download" size={16} />Download Excel file
-              </button>
-              <button className="btn ghost small" disabled={busy || downloading}
-                onClick={() => backupFileRef.current?.click()}>
-                <Icon name="upload" size={16} />Restore from backup
-              </button>
-            </div>
+            <button className="btn ghost small" disabled={busy || downloading}
+              onClick={() => downloadBackup("excel")}>
+              <Icon name="download" size={15} />Excel file
+            </button>
+            <button className="btn ghost small" disabled={busy || downloading}
+              onClick={() => backupFileRef.current?.click()}>
+              <Icon name="upload" size={15} />Restore
+            </button>
             <input ref={backupFileRef} type="file" accept=".json,application/json"
               aria-label="Choose backup file" style={{ display: "none" }}
               onChange={(e) => {
@@ -1332,107 +1497,32 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
           </div>
         </div>
       )}
-      <div className="card-head members-head"><div>
-        <h2>Flatmates</h2>
-        <p className="sub">{view.me.isAdmin
-          ? "You are a manager. You can make a flatmate a manager, or remove his manager role."
-          : "Managers can manage the flat. Normal members manage only their own entries."}</p>
-      </div></div>
-      <div className="member-grid">
-        {view.members.filter((m: any) => m.active).map((m: any) => (
-          <div className="member-card" key={m.id}>
-            <div className="member-top">
-              <span className="member-avatar"><Avatar name={m.name} /></span>
-              <div className="member-id">
-                <div className="member-name">{m.name}{m.id === view.me.id ? " (you)" : ""}</div>
-                <div className="member-pills">
-                  {m.isMainAdmin ? <span className="pill admin">Main manager</span>
-                    : m.isAdmin ? <span className="pill admin">Manager</span>
-                    : <span className="pill">Member</span>}
-                  {!m.hasAccount && <span className="pill wait">No account yet</span>}
-                </div>
-              </div>
-            </div>
-            <div className={"member-money " + (m.balanceCents < 0 ? "due" : m.balanceCents > 0 ? "back" : "clear")}>
-              <span>{m.balanceCents < 0 ? "Has due" : m.balanceCents > 0 ? "Will get back" : "All clear"}</span>
-              <b>{m.balanceCents === 0 ? "✓" : money(Math.abs(m.balanceCents))}</b>
-            </div>
-            {view.me.isAdmin && !m.isMainAdmin && m.id !== view.me.id && (
-              <div className="member-actions">
-                {!m.isAdmin ? (
-                  <button className="btn ghost small" disabled={busy}
-                    onClick={async () => { const pw = await askConfirm({
-                      title: `Make ${m.name} a manager?`,
-                      message: `${m.name} will become a manager. He can do everything a manager can do: manage members, see the invite code, fix any entry, and make or remove other managers.`,
-                      actionLabel: "Make manager",
-                      passwordPrompt: `Write your password to make ${m.name} a manager`,
-                    }); if (pw) act("setAdminRole", { id: m.id, makeAdmin: true, password: pw }); }}>
-                    <Icon name="shield" size={17} />Make manager
-                  </button>
-                ) : (
-                  <button className="btn ghost small" disabled={busy}
-                    onClick={async () => { if (await askConfirm({
-                      title: `Remove ${m.name}'s manager role?`,
-                      message: `${m.name} will become a normal member. He can still use the app and manage his own entries.`,
-                      actionLabel: "Remove manager", danger: true,
-                    })) act("setAdminRole", { id: m.id, makeAdmin: false }); }}>
-                    Remove manager
-                  </button>
-                )}
-                <button className="btn danger-ghost" disabled={busy}
-                  onClick={async () => { if (await askConfirm({
-                    title: `Remove ${m.name}?`,
-                    message: `All of ${m.name}'s information and calculations will be deleted. His purchases and payments will be removed and everyone's due will be calculated again. This cannot be undone.`,
-                    actionLabel: "Remove", danger: true,
-                  })) act("removeMember", { id: m.id }); }}>
-                  Remove flatmate
-                </button>
-                {m.hasAccount && (
-                  <button className="btn ghost small reset-pw-btn" disabled={busy}
-                    onClick={async () => {
-                      if (await askConfirm({
-                        title: `Reset ${m.name}'s password?`,
-                        message: `${m.name} will get a one-time code from you. He logs in with his email and the code, then sets a new password. The code works one time only, for 24 hours.`,
-                        actionLabel: "Make one-time code",
-                      })) {
-                        const data = await act("resetPassword", { id: m.id });
-                        if (data?.resetCode) setResetCodeFor({ name: m.name, code: data.resetCode });
-                      }
-                    }}>
-                    <Icon name="shield" size={17} />Reset password
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
       <div className="account-card">
-        <div className="account-head"><h2>Your account</h2></div>
         <div className="account-main">
           <span className="member-avatar account-avatar"><Avatar name={view.me.name} /></span>
           <div className="account-id">
+            <div className="account-eyebrow">Your account</div>
             <div className="member-name">{view.me.name}</div>
-            <div className="member-pills">
+            <div className="account-meta">
               {view.me.isMainAdmin ? <span className="pill admin">Main manager</span>
                 : view.me.isAdmin ? <span className="pill admin">Manager</span>
                 : <span className="pill">Member</span>}
+              <span className="account-email"><Icon name="mail" size={15} />{view.me.email}</span>
             </div>
           </div>
-          <div className="account-email">
-            <span className="account-email-ico"><Icon name="mail" size={17} /></span>
-            <span>{view.me.email}</span>
+          <div className="account-actions">
+            {!showChangePw && (
+              <button className="btn ghost small" disabled={busy}
+                onClick={() => setShowChangePw(true)}>
+                <Icon name="shield" size={16} />Change password
+              </button>
+            )}
+            <button className="btn ghost small account-logout" onClick={() => act("logout")}>
+              <Icon name="logout" size={16} />Log out
+            </button>
           </div>
-          <button className="btn ghost account-logout" onClick={() => act("logout")}>
-            <Icon name="logout" size={18} />Log out
-          </button>
         </div>
-        {!showChangePw ? (
-          <button className="btn ghost" style={{ marginTop: 16 }} disabled={busy}
-            onClick={() => setShowChangePw(true)}>
-            <Icon name="shield" size={17} />Change password
-          </button>
-        ) : (
+        {showChangePw && (
           <div className="change-pw">
             <label>Current password</label>
             <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)}
@@ -1457,6 +1547,6 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
           </div>
         )}
       </div>
-          </>
+    </>
   );
 }
