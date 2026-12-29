@@ -297,6 +297,7 @@ export function applyAction(
   args: Record<string, unknown>, opts: AuthOptions = {},
 ): { sessionToken?: string; message: string;
      joinOptions?: { id: string; name: string }[]; flatName?: string; resetCode?: string;
+     backupPreview?: BackupPreview;
 } {
   const adminEmail = (opts.adminEmail ?? "").trim().toLowerCase();
   migrateToGroups(root);
@@ -321,6 +322,55 @@ export function applyAction(
     return {
       message: "Code is correct. Choose your name.",
       joinOptions: joinOptions(flat), flatName: flat.name,
+    };
+  }
+
+
+  if (action === "checkBackupFile") {
+    // Logged-out preview for "Restore from backup" in Create account.
+    // Only the file the visitor chose is read; no flat data is shown.
+    const backup = parseBackup(args.backup);
+    return { message: "Backup file is correct.", backupPreview: backupPreview(backup) };
+  }
+
+  if (action === "restoreAsNewFlat") {
+    const yourName = clean(args.name, 40);
+    const email = clean(args.email).toLowerCase();
+    const password = String(args.password ?? "");
+    if (!yourName) fail("Please write your name.");
+    checkEmailPassword(email, password);
+    const backup = parseBackup(args.backup);
+    // A brand-new flat from the backup. No existing flat is touched,
+    // and no account or password comes from the backup file.
+    const flat: Flat = {
+      id: uid(), name: backup.flatName,
+      members: backup.members.map((m) => ({
+        id: uid(), name: m.name, isAdmin: false, active: true,
+        email: null, passwordHash: null, createdAt: nowISO(),
+      })),
+      expenses: [], payments: [], history: [],
+      inviteCode: freshInviteCode(root),
+    };
+    let creator = flat.members.find(
+      (m) => m.name.toLowerCase() === yourName.toLowerCase());
+    if (!creator) {
+      creator = {
+        id: uid(), name: yourName, isAdmin: false, active: true,
+        email: null, passwordHash: null, createdAt: nowISO(),
+      };
+      flat.members.push(creator);
+    }
+    creator.isAdmin = true;
+    creator.isMainAdmin = true;
+    creator.email = email;
+    creator.passwordHash = hashPassword(password);
+    restoreBackupInto(flat, creator, backup);
+    addHistory(flat, creator.id,
+      `${creator.name} restored this flat from a backup and is the main manager.`);
+    root.groups.push(flat);
+    return {
+      sessionToken: startSession(root, creator.id, flat.id),
+      message: `Welcome, ${creator.name}. Your flat is restored.`,
     };
   }
 
@@ -514,6 +564,20 @@ export function applyAction(
       resetCode: code,
       message: `One-time code made for ${t.name}.`,
     };
+  }
+
+
+  if (action === "checkBackup" || action === "restoreBackup") {
+    if (!actor.isAdmin) fail("Only a manager can restore a backup.");
+    // Fully checked on the server before anything changes.
+    const backup = parseBackup(args.backup);
+    if (action === "checkBackup") {
+      return { message: "Backup file is correct.", backupPreview: backupPreview(backup) };
+    }
+    if (!checkPassword(String(args.password ?? ""), actor.passwordHash))
+      fail("Wrong password. Write your own login password to restore the backup.");
+    restoreBackupInto(state, actor, backup);
+    return { message: "Backup restored. Purchases, payments and history are back." };
   }
 
   if (action === "renameFlat") {
@@ -758,6 +822,274 @@ export function memberForToken(root: State, token: string | null): Member | null
   if (!s) return null;
   const flat = flatOfMember(root, s.memberId);
   return flat?.members.find((m) => m.id === s.memberId && m.active) ?? null;
+}
+
+
+/**
+ * Restorable backup (manager / main manager only): one JSON file with
+ * the flat's members (name + role only), purchases, payments and
+ * history. Never includes passwords/hashes, sessions, the invite code,
+ * emails or reset codes. Restore replaces purchases/payments/history
+ * in the manager's own flat only; members and accounts stay.
+ */
+export const BACKUP_SIGNATURE = "flat-manager-backup";
+export const BACKUP_VERSION = 1;
+const BACKUP_MAX_CHARS = 2_000_000;
+const BAD_BACKUP = "This is not a correct Flat Manager backup file. Please choose the backup file you downloaded from this app.";
+
+export type BackupPreview = {
+  flatName: string; exportedAt: string;
+  members: number; memberNames: string[];
+  purchases: number; payments: number; history: number;
+};
+type BackupFile = {
+  signature: string; version: number; flatName: string; exportedAt: string;
+  members: { name: string; role: string }[];
+  purchases: {
+    product: string; priceCents: number; payerName: string;
+    participants: string[]; shares: { name: string; shareCents: number }[];
+    date: string; addedByName: string; createdAt: string; updatedAt: string;
+  }[];
+  payments: {
+    fromName: string; toName: string; amountCents: number; note: string;
+    status: "waiting" | "confirmed" | "rejected"; addedByName: string;
+    createdAt: string; decidedByName: string | null; decidedAt: string | null;
+  }[];
+  history: { text: string; actorName: string | null; createdAt: string }[];
+};
+
+function managerFlat(root: State, actorId: string | null): Flat {
+  migrateToGroups(root);
+  const flat = flatOfMember(root, actorId);
+  if (!flat) fail("Please log in first.");
+  const state = flat as Flat;
+  const actor = requireMember(state, actorId);
+  if (!actor.isAdmin) fail("Only a manager can download the backup.");
+  pruneHistory(root);
+  ensureMainAdmin(state);
+  return state;
+}
+
+export function buildBackupJson(root: State, actorId: string | null): string {
+  const state = managerFlat(root, actorId);
+  const nameOf = (id: string | null) => id ? memberName(state, id) : null;
+  const backup: BackupFile & { app: string } = {
+    app: "Flat Manager",
+    signature: BACKUP_SIGNATURE,
+    version: BACKUP_VERSION,
+    flatName: state.name,
+    exportedAt: nowISO(),
+    members: state.members.filter((m) => m.active).map((m) => ({
+      name: m.name,
+      role: isMainAdmin(m) ? "Main manager" : m.isAdmin ? "Manager" : "Member",
+    })),
+    purchases: state.expenses.map((e) => ({
+      product: e.product, priceCents: e.priceCents,
+      payerName: memberName(state, e.payerId),
+      participants: (e.participants ?? e.shares.map((x) => x.memberId))
+        .map((id) => memberName(state, id)),
+      shares: e.shares.map((x) => ({
+        name: memberName(state, x.memberId), shareCents: x.shareCents,
+      })),
+      date: e.date, addedByName: memberName(state, e.addedBy),
+      createdAt: e.createdAt, updatedAt: e.updatedAt,
+    })),
+    payments: state.payments.map((p) => ({
+      fromName: memberName(state, p.fromId), toName: memberName(state, p.toId),
+      amountCents: p.amountCents, note: p.note, status: p.status,
+      addedByName: memberName(state, p.addedBy), createdAt: p.createdAt,
+      decidedByName: nameOf(p.decidedBy), decidedAt: p.decidedAt,
+    })),
+    history: state.history.map((h) => ({
+      text: h.text, actorName: nameOf(h.actorId), createdAt: h.createdAt,
+    })),
+  };
+  return JSON.stringify(backup, null, 2) + "\n";
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+function backupName(v: unknown): string {
+  const n = clean(v, 40);
+  if (!n || typeof v !== "string") fail(BAD_BACKUP);
+  return n;
+}
+function backupDate(v: unknown): string {
+  const d = clean(v, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) ||
+      Number.isNaN(new Date(d + "T12:00:00").getTime())) fail(BAD_BACKUP);
+  return d;
+}
+function backupTime(v: unknown): string {
+  if (typeof v !== "string" || Number.isNaN(new Date(v).getTime())) fail(BAD_BACKUP);
+  return new Date(v).toISOString();
+}
+function backupCents(v: unknown, allowZero = false): number {
+  if (typeof v !== "number" || !Number.isInteger(v) ||
+      v < (allowZero ? 0 : 1) || v > 100_000_000) fail(BAD_BACKUP);
+  return v;
+}
+function backupArray(v: unknown, max: number): unknown[] {
+  if (!Array.isArray(v) || v.length > max) fail(BAD_BACKUP);
+  return v;
+}
+
+/** Check a backup file fully. Throws easy words; changes nothing. */
+export function parseBackup(raw: unknown): BackupFile {
+  let data: unknown = raw;
+  if (typeof raw === "string") {
+    if (raw.length > BACKUP_MAX_CHARS)
+      fail("This backup file is too big. Please choose a correct Flat Manager backup file.");
+    try { data = JSON.parse(raw); } catch { fail(BAD_BACKUP); }
+  } else if (JSON.stringify(raw ?? "").length > BACKUP_MAX_CHARS) {
+    fail("This backup file is too big. Please choose a correct Flat Manager backup file.");
+  }
+  if (!isObj(data)) fail(BAD_BACKUP);
+  const b = data as Record<string, unknown>;
+  if (b.signature !== BACKUP_SIGNATURE || b.version !== BACKUP_VERSION)
+    fail(BAD_BACKUP);
+
+  const seenNames = new Set<string>();
+  const members = backupArray(b.members, 500).map((m) => {
+    if (!isObj(m)) fail(BAD_BACKUP);
+    const name = backupName((m as Record<string, unknown>).name);
+    const key = name.toLowerCase();
+    if (seenNames.has(key)) fail(BAD_BACKUP);
+    seenNames.add(key);
+    return { name, role: clean((m as Record<string, unknown>).role, 20) || "Member" };
+  });
+
+  const purchases = backupArray(b.purchases, 10000).map((e) => {
+    if (!isObj(e)) fail(BAD_BACKUP);
+    const x = e as Record<string, unknown>;
+    const product = clean(x.product, 80);
+    if (!product || typeof x.product !== "string") fail(BAD_BACKUP);
+    const priceCents = backupCents(x.priceCents);
+    const shares = backupArray(x.shares, 500).map((sh) => {
+      if (!isObj(sh)) fail(BAD_BACKUP);
+      const s2 = sh as Record<string, unknown>;
+      return { name: backupName(s2.name), shareCents: backupCents(s2.shareCents, true) };
+    });
+    if (shares.length === 0 ||
+        shares.reduce((sum, sh) => sum + sh.shareCents, 0) !== priceCents)
+      fail(BAD_BACKUP);
+    const shareNames = shares.map((sh) => sh.name.toLowerCase());
+    if (new Set(shareNames).size !== shareNames.length) fail(BAD_BACKUP);
+    const participants = x.participants === undefined
+      ? shares.map((sh) => sh.name)
+      : backupArray(x.participants, 500).map((n) => backupName(n));
+    const partNames = participants.map((n) => n.toLowerCase());
+    if (partNames.length !== shareNames.length ||
+        !partNames.every((n) => shareNames.includes(n)))
+      fail(BAD_BACKUP);
+    return {
+      product, priceCents, payerName: backupName(x.payerName),
+      participants, shares, date: backupDate(x.date),
+      addedByName: backupName(x.addedByName),
+      createdAt: backupTime(x.createdAt), updatedAt: backupTime(x.updatedAt),
+    };
+  });
+
+  const payments = backupArray(b.payments, 10000).map((p) => {
+    if (!isObj(p)) fail(BAD_BACKUP);
+    const x = p as Record<string, unknown>;
+    const fromName = backupName(x.fromName);
+    const toName = backupName(x.toName);
+    if (fromName.toLowerCase() === toName.toLowerCase()) fail(BAD_BACKUP);
+    if (x.status !== "waiting" && x.status !== "confirmed" && x.status !== "rejected")
+      fail(BAD_BACKUP);
+    return {
+      fromName, toName, amountCents: backupCents(x.amountCents),
+      note: clean(x.note, 80),
+      status: x.status as Payment["status"],
+      addedByName: backupName(x.addedByName),
+      createdAt: backupTime(x.createdAt),
+      decidedByName: x.decidedByName == null ? null : backupName(x.decidedByName),
+      decidedAt: x.decidedAt == null ? null : backupTime(x.decidedAt),
+    };
+  });
+
+  const history = backupArray(b.history, 20000).map((h) => {
+    if (!isObj(h)) fail(BAD_BACKUP);
+    const x = h as Record<string, unknown>;
+    const text = clean(x.text, 500);
+    if (!text || typeof x.text !== "string") fail(BAD_BACKUP);
+    return {
+      text,
+      actorName: x.actorName == null ? null : backupName(x.actorName),
+      createdAt: backupTime(x.createdAt),
+    };
+  });
+
+  return {
+    signature: BACKUP_SIGNATURE, version: BACKUP_VERSION,
+    flatName: backupName(b.flatName), exportedAt: backupTime(b.exportedAt),
+    members, purchases, payments, history,
+  };
+}
+
+export function backupPreview(backup: BackupFile): BackupPreview {
+  return {
+    flatName: backup.flatName, exportedAt: backup.exportedAt,
+    members: backup.members.length,
+    memberNames: backup.members.map((m) => m.name),
+    purchases: backup.purchases.length,
+    payments: backup.payments.length, history: backup.history.length,
+  };
+}
+
+/**
+ * Replace this flat's purchases/payments/history from a checked backup.
+ * Members are matched by name (big/small letters do not matter). A name
+ * that is not in the flat becomes a normal Member with no account.
+ * Existing accounts, roles, sessions and the invite code never change.
+ */
+function restoreBackupInto(state: Flat, actor: Member, backup: BackupFile): void {
+  const byName = new Map<string, Member>();
+  for (const m of state.members) byName.set(m.name.toLowerCase(), m);
+  const memberFor = (name: string): Member => {
+    const key = name.toLowerCase();
+    let m = byName.get(key);
+    if (!m) {
+      m = {
+        id: uid(), name, isAdmin: false, active: true,
+        email: null, passwordHash: null, createdAt: nowISO(),
+      };
+      state.members.push(m);
+      byName.set(key, m);
+    }
+    m.active = true;
+    return m;
+  };
+  // Make every named person first, so nothing half-restores.
+  for (const m of backup.members) memberFor(m.name);
+  const expenses: Expense[] = backup.purchases.map((e) => ({
+    id: uid(), product: e.product, priceCents: e.priceCents,
+    payerId: memberFor(e.payerName).id,
+    participants: e.participants.map((n) => memberFor(n).id),
+    shares: e.shares.map((sh) => ({
+      memberId: memberFor(sh.name).id, shareCents: sh.shareCents,
+    })),
+    date: e.date, addedBy: memberFor(e.addedByName).id,
+    createdAt: e.createdAt, updatedAt: e.updatedAt,
+  }));
+  const payments: Payment[] = backup.payments.map((p) => ({
+    id: uid(), fromId: memberFor(p.fromName).id, toId: memberFor(p.toName).id,
+    amountCents: p.amountCents, note: p.note, status: p.status,
+    addedBy: memberFor(p.addedByName).id, createdAt: p.createdAt,
+    decidedBy: p.decidedByName ? memberFor(p.decidedByName).id : null,
+    decidedAt: p.decidedAt,
+  }));
+  const history: HistoryItem[] = backup.history.map((h) => ({
+    id: uid(), text: h.text,
+    actorId: h.actorName ? memberFor(h.actorName).id : null,
+    createdAt: h.createdAt,
+  }));
+  state.expenses = expenses;
+  state.payments = payments;
+  state.history = history;
+  addHistory(state, actor.id,
+    `${actor.name} (manager) restored a backup from ${backup.exportedAt.slice(0, 10)} (${backup.purchases.length} purchases, ${backup.payments.length} payments). Members and accounts stayed the same.`);
 }
 
 /**

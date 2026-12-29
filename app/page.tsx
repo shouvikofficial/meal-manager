@@ -45,6 +45,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 8v5M12 16.5h.01" /></>,
   trash: <><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" /><path d="M10 11v5M14 11v5" /></>,
   download: <><path d="M12 4v11m0 0 4.5-4.5M12 15 7.5 10.5" /><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5V17" /></>,
+  upload: <><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5" /><path d="M4 17v1.5A2.5 2.5 0 0 0 6.5 21h11A2.5 2.5 0 0 0 20 18.5V17" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
@@ -130,7 +131,7 @@ export default function Page() {
       if (!data.ok) { show(data.message, true); return false; }
       // After login / account creation always land on Home, whatever
       // section was open before logout.
-      if (action === "login" || action === "createAccount" || action === "createFlat" || action === "logout") setSection("home");
+      if (action === "login" || action === "createAccount" || action === "createFlat" || action === "restoreAsNewFlat" || action === "logout") setSection("home");
       setView(data.view);
       show(data.message);
       return data;
@@ -358,7 +359,7 @@ function BalanceText({ cents }: { cents: number }) {
 function Auth({ view, act, busy }: any) {
   const [tab, setTab] = useState<"login" | "create">("login");
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
-  const [mode, setMode] = useState<"choice" | "createFlat" | "code" | "names" | "manager" | "forgot">("choice");
+  const [mode, setMode] = useState<"choice" | "createFlat" | "code" | "names" | "manager" | "forgot" | "restore">("choice");
   const [options, setOptions] = useState<any[] | null>(null);
   const [picked, setPicked] = useState<string>(""); const [newName, setNewName] = useState("");
   const [code, setCode] = useState("");
@@ -367,8 +368,21 @@ function Auth({ view, act, busy }: any) {
     const data = await act("checkInviteCode", { code });
     if (data) { setOptions(data.joinOptions ?? []); setJoinFlatName(data.flatName ?? ""); setMode("names"); }
   };
-  const backToChoice = () => { setMode("choice"); setOptions(null); setPicked(""); };
-  const tall = tab === "create" && (mode === "names" || mode === "createFlat");
+  const [restoreText, setRestoreText] = useState("");
+  const [restorePreview, setRestorePreview] = useState<any>(null);
+  const restoreFileRef = useRef<HTMLInputElement>(null);
+  const pickRestoreFile = async (file: File) => {
+    if (file.size > 2_000_000) return;
+    const text = await file.text().catch(() => "");
+    if (!text) return;
+    const data = await act("checkBackupFile", { backup: text });
+    if (data?.backupPreview) { setRestoreText(text); setRestorePreview(data.backupPreview); }
+  };
+  const backToChoice = () => {
+    setMode("choice"); setOptions(null); setPicked("");
+    setRestoreText(""); setRestorePreview(null);
+  };
+  const tall = tab === "create" && (mode === "names" || mode === "createFlat" || (mode === "restore" && !!restorePreview));
   return (
     <div className={"auth-wrap" + (tall ? " auth-tall" : "")}><div className="auth-split">
       <section className="auth-hero">
@@ -387,6 +401,7 @@ function Auth({ view, act, busy }: any) {
       <h2>{tab === "login" && mode === "forgot" ? "Forgot password?"
         : tab === "login" ? "Welcome back"
         : mode === "createFlat" ? "Create a new flat"
+        : mode === "restore" ? "Restore from backup"
         : mode === "names" && joinFlatName ? `Join ${joinFlatName}`
         : "Create your account"}</h2>
       <p className="sub">{tab === "login" && mode === "forgot"
@@ -394,9 +409,11 @@ function Auth({ view, act, busy }: any) {
         : tab === "login"
         ? "Log in with your email and password."
         : mode === "choice"
-          ? "Start your own flat, or join your flatmates with an invite code."
+          ? "Start your own flat, join with an invite code, or restore a backup."
           : mode === "createFlat"
             ? "You will be the main manager. Then invite your flatmates with a code."
+            : mode === "restore"
+              ? "Your backup becomes a new flat. You will be the main manager."
             : mode === "manager"
               ? "Main manager account — no code needed. Use the main manager email."
               : mode === "names"
@@ -427,6 +444,14 @@ function Auth({ view, act, busy }: any) {
               </span>
               <Icon name="chevR" size={19} />
             </button>
+            <button type="button" className="flat-choice" disabled={busy} onClick={() => setMode("restore")}>
+              <span className="flat-choice-ico"><Icon name="upload" size={22} /></span>
+              <span className="flat-choice-text">
+                <b>Restore from backup</b>
+                <span>Start a new flat from your backup file.</span>
+              </span>
+              <Icon name="chevR" size={19} />
+            </button>
             {view.adminNeedsSetup && (
               <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
                 onClick={() => setMode("manager")}>I am the main manager</button>
@@ -440,6 +465,41 @@ function Auth({ view, act, busy }: any) {
               placeholder="Example: Dhaka Flat, Sunrise Mess" />
             <label>Your name</label>
             <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Write your name" />
+          </>
+        )}
+        {tab === "create" && mode === "restore" && (
+          <>
+            <input ref={restoreFileRef} type="file" accept=".json,application/json"
+              aria-label="Choose backup file" style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) pickRestoreFile(f);
+              }} />
+            {!restorePreview ? (
+              <>
+                <div className="forgot-box">
+                  <span className="backup-ico"><Icon name="upload" size={24} /></span>
+                  <p>Choose the backup file you downloaded from Flat Manager.</p>
+                  <p>It becomes a new flat. No other flat will change.</p>
+                </div>
+                <button className="btn" style={{ width: "100%" }} disabled={busy}
+                  onClick={() => restoreFileRef.current?.click()}>Choose backup file</button>
+                <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
+                  onClick={backToChoice}>Back</button>
+              </>
+            ) : (
+              <>
+                <div className="restore-preview">
+                  <b>{restorePreview.flatName}</b>
+                  <span>Backup from {fmtDate(restorePreview.exportedAt)} · {restorePreview.purchases} purchases · {restorePreview.payments} payments</span>
+                  <span>Members: {restorePreview.memberNames.join(", ") || "none"}</span>
+                </div>
+                <label>Your name</label>
+                <input value={newName} onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Write your name" />
+              </>
+            )}
           </>
         )}
         {tab === "create" && mode === "code" && (
@@ -493,7 +553,7 @@ function Auth({ view, act, busy }: any) {
               onClick={() => setMode("choice")}>Back to log in</button>
           </>
         )}
-        {((tab === "login" && mode !== "forgot") || (tab === "create" && mode !== "code" && mode !== "choice")) && (
+        {((tab === "login" && mode !== "forgot") || (tab === "create" && mode !== "code" && mode !== "choice" && !(mode === "restore" && !restorePreview))) && (
           <>
             <label>{tab === "create" && mode === "manager" ? "Your email (main manager email)" : "Your email"}</label>
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Example: you@example.com" autoComplete="email" />
@@ -513,6 +573,11 @@ function Auth({ view, act, busy }: any) {
             ) : mode === "createFlat" ? (
               <button className="btn" style={{ width: "100%" }} disabled={busy}
                 onClick={() => act("createFlat", { flatName, name: newName, email, password })}>Create my flat</button>
+            ) : mode === "restore" ? (
+              <button className="btn" style={{ width: "100%" }} disabled={busy}
+                onClick={() => act("restoreAsNewFlat",
+                  { backup: restoreText, name: newName, email, password })}>
+                Create my flat from backup</button>
             ) : mode === "manager" ? (
               <button className="btn" style={{ width: "100%" }} disabled={busy}
                 onClick={() => act("createAccount", { email, password, mainManager: true })}>Create my account</button>
@@ -1152,10 +1217,12 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
     try { await navigator.clipboard.writeText(view.inviteCode); show("Invite code copied."); }
     catch { show("Long-press the code to copy it.", true); }
   };
-  const downloadBackup = async () => {
+  const backupFileRef = useRef<HTMLInputElement>(null);
+  const downloadBackup = async (kind: "json" | "excel") => {
     setDownloading(true);
     try {
-      const r = await fetch("/api/backup", { cache: "no-store" });
+      const r = await fetch(kind === "excel" ? "/api/backup?format=excel" : "/api/backup",
+        { cache: "no-store" });
       if (!r.ok) {
         const data = await r.json().catch(() => null);
         show(data?.message ?? "Backup could not be downloaded. Please try again.", true);
@@ -1165,15 +1232,38 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `flat-manager-backup-${todayStr()}.csv`;
+      a.download = `flat-manager-backup-${todayStr()}.${kind === "excel" ? "csv" : "json"}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      show("Backup downloaded. Keep it safe.");
+      show(kind === "excel" ? "Excel file downloaded." : "Backup downloaded. Keep it safe.");
     } catch {
       show("No internet connection. Please try again.", true);
     } finally { setDownloading(false); }
+  };
+  const restoreFromFile = async (file: File) => {
+    if (file.size > 2_000_000) {
+      show("This backup file is too big. Please choose a correct Flat Manager backup file.", true);
+      return;
+    }
+    let text = "";
+    try { text = await file.text(); }
+    catch { show("This file could not be read. Please choose the backup file again.", true); return; }
+    // The server checks the file first; nothing changes yet.
+    const checked = await act("checkBackup", { backup: text });
+    if (!checked?.backupPreview) return;
+    const pv = checked.backupPreview;
+    const pw = await askConfirm({
+      title: "Restore this backup?",
+      message: `Backup of ${pv.flatName}, downloaded on ${fmtDate(pv.exportedAt)}. `
+        + `It has ${pv.purchases} purchases and ${pv.payments} payments. `
+        + "This will replace the purchases, payments and history in this flat. "
+        + "Members and accounts will stay.",
+      actionLabel: "Restore backup", danger: true,
+      passwordPrompt: "Write your password to restore the backup",
+    });
+    if (pw) act("restoreBackup", { backup: text, password: pw });
   };
   return (
     <>
@@ -1215,11 +1305,31 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
           <span className="backup-ico"><Icon name="download" size={24} /></span>
           <div className="backup-text">
             <h2>Backup</h2>
-            <p>Download all flat records in one file. Keep it safe.</p>
+            <p>Download all flat records in one file. Keep it safe. You can restore it here later.</p>
           </div>
-          <button className="btn backup-btn" disabled={busy || downloading} onClick={downloadBackup}>
-            <Icon name="download" size={18} />{downloading ? "Downloading…" : "Download backup"}
-          </button>
+          <div className="backup-actions">
+            <button className="btn backup-btn" disabled={busy || downloading}
+              onClick={() => downloadBackup("json")}>
+              <Icon name="download" size={18} />{downloading ? "Downloading…" : "Download backup"}
+            </button>
+            <div className="backup-actions-row">
+              <button className="btn ghost small" disabled={busy || downloading}
+                onClick={() => downloadBackup("excel")}>
+                <Icon name="download" size={16} />Download Excel file
+              </button>
+              <button className="btn ghost small" disabled={busy || downloading}
+                onClick={() => backupFileRef.current?.click()}>
+                <Icon name="upload" size={16} />Restore from backup
+              </button>
+            </div>
+            <input ref={backupFileRef} type="file" accept=".json,application/json"
+              aria-label="Choose backup file" style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) restoreFromFile(f);
+              }} />
+          </div>
         </div>
       )}
       <div className="card-head members-head"><div>

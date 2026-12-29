@@ -1,27 +1,37 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { loadState } from "@/lib/store";
-import { buildBackupCsv, memberForToken, AppError } from "@/lib/core";
+import { buildBackupCsv, buildBackupJson, memberForToken, AppError } from "@/lib/core";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Backup download. Manager / main manager only — buildBackupCsv checks
+ * Backup download. Manager / main manager only — the builders check
  * the role on the server, so a normal member or a logged-out visitor
  * who calls this address directly is refused.
+ * Default: restorable JSON backup. ?format=excel: Excel-openable CSV.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const token = (await cookies()).get("mm_session")?.value ?? null;
   const state = await loadState();
   const me = memberForToken(state, token);
+  const excel = new URL(req.url).searchParams.get("format") === "excel";
   try {
-    const csv = buildBackupCsv(state, me?.id ?? null);
     const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" })
       .format(new Date());
-    return new NextResponse(csv, {
+    if (excel) {
+      return new NextResponse(buildBackupCsv(state, me?.id ?? null), {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="flat-manager-backup-${date}.csv"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    return new NextResponse(buildBackupJson(state, me?.id ?? null), {
       headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="flat-manager-backup-${date}.csv"`,
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": `attachment; filename="flat-manager-backup-${date}.json"`,
         "Cache-Control": "no-store",
       },
     });

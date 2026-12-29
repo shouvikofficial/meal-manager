@@ -2,7 +2,8 @@ import assert from "node:assert";
 import {
   seedState, applyAction, balances, whoWillPayWhom, calendarMonth,
   pruneHistory, memberForToken, publicView, AppError,
-  applyOneTimeReset, RESET_EPOCH, buildBackupCsv, migrateToGroups, GROUPS_EPOCH,
+  applyOneTimeReset, RESET_EPOCH, buildBackupCsv, buildBackupJson, parseBackup,
+  migrateToGroups, GROUPS_EPOCH,
 } from "../lib/core.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
@@ -705,6 +706,165 @@ ok("history older than 2 months removed; money data stays");
     { email: "shihan-pw@example.com", password: "finalpass1" }, SETUP).sessionToken);
   assert(!JSON.stringify(f.groups[0].history).includes("finalpass1"), "history has no password");
   ok("forgot password: code once + forced set, reuse/expired fail, main manager protected, change password");
+}
+
+
+// Restore backup: JSON round-trip, split kept, protections, missing member
+{
+  const r = seedState();
+  const [rShouvik, rShihan, rSiam, rKamal] = r.groups[0].members;
+  applyAction(r, null, "createAccount",
+    { memberId: rShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(r, null, "createAccount",
+    { memberId: rShihan.id, email: "shihan-restore@example.com", password: "secret1", code: r.groups[0].inviteCode }, SETUP);
+  // Split with some people + a confirmed payment
+  applyAction(r, rShouvik.id, "addExpense",
+    { product: "Chicken", price: 600, date: "2026-12-30", participantIds: [rShouvik.id, rSiam.id] }, SETUP);
+  applyAction(r, rShihan.id, "addExpense", { product: "Rice", price: 400, date: "2026-12-30" }, SETUP);
+  applyAction(r, rSiam.id, "recordPayment", { toId: rShouvik.id, amount: 100, note: "bKash" }, SETUP);
+  applyAction(r, rShouvik.id, "decidePayment", { id: r.groups[0].payments[0].id, confirm: true }, SETUP);
+
+  // JSON backup: manager only, signature/version, no secrets
+  throws(() => buildBackupJson(r, null), "log in");
+  throws(() => buildBackupJson(r, rShihan.id), "Only a manager");
+  const json = buildBackupJson(r, rShouvik.id);
+  const parsed = JSON.parse(json);
+  assert.equal(parsed.signature, "flat-manager-backup");
+  assert.equal(parsed.version, 1);
+  assert.equal(parsed.flatName, "Shouvik's flat");
+  assert.deepEqual(parsed.members.map((m) => m.name), ["Shouvik", "Shihan", "Siam", "Kamal"]);
+  assert.deepEqual(Object.keys(parsed.members[0]).sort(), ["name", "role"]);
+  for (const secret of [r.groups[0].inviteCode, "main-admin@example.com",
+    "shihan-restore@example.com", "secret1", rShouvik.passwordHash,
+    ...r.sessions.map((x) => x.tokenHash)])
+    assert(secret && !json.includes(secret), `JSON backup leaks: ${secret}`);
+  assert(!json.includes("@example.com") && !json.includes("passwordHash"));
+
+  // Preview on the server
+  const preview = applyAction(r, rShouvik.id, "checkBackup", { backup: json }, SETUP);
+  assert.equal(preview.backupPreview.purchases, 2);
+  assert.equal(preview.backupPreview.payments, 1);
+  throws(() => applyAction(r, rShihan.id, "checkBackup", { backup: json }, SETUP), "Only a manager");
+
+  const balBefore = [...balances(r.groups[0]).entries()]
+    .map(([id, v]) => [r.groups[0].members.find((m) => m.id === id).name, v]).sort();
+  const duesBefore = whoWillPayWhom(r.groups[0]).map((d) => d.amountCents).sort();
+  const accountsBefore = r.groups[0].members.map((m) => [m.name, m.email, m.passwordHash, m.isAdmin, m.isMainAdmin]);
+  const inviteBefore = r.groups[0].inviteCode;
+  const sessionsBefore = JSON.stringify(r.sessions);
+
+  // Clear records, then wrong file / wrong password / member: nothing changes
+  r.groups[0].expenses = []; r.groups[0].payments = []; r.groups[0].history = [];
+  throws(() => applyAction(r, rShouvik.id, "restoreBackup",
+    { backup: "{not json", password: "secret1" }, SETUP), "not a correct");
+  throws(() => applyAction(r, rShouvik.id, "restoreBackup",
+    { backup: JSON.stringify({ app: "Other", signature: "x", version: 9 }), password: "secret1" }, SETUP),
+    "not a correct");
+  const corrupt = JSON.parse(json); corrupt.purchases[0].shares[0].shareCents += 1;
+  throws(() => applyAction(r, rShouvik.id, "restoreBackup",
+    { backup: JSON.stringify(corrupt), password: "secret1" }, SETUP), "not a correct");
+  throws(() => applyAction(r, rShouvik.id, "restoreBackup",
+    { backup: json, password: "wrong-password" }, SETUP), "Wrong password");
+  throws(() => applyAction(r, rShihan.id, "restoreBackup",
+    { backup: json, password: "secret1" }, SETUP), "Only a manager");
+  throws(() => applyAction(r, null, "restoreBackup",
+    { backup: json, password: "secret1" }, SETUP), "log in");
+  assert.equal(r.groups[0].expenses.length, 0, "failed restore changes nothing");
+
+  // Remove Kamal first: restore recreates him as Member with no account
+  r.groups[0].members = r.groups[0].members.filter((m) => m.name !== "Kamal");
+  applyAction(r, rShouvik.id, "restoreBackup", { backup: json, password: "secret1" }, SETUP);
+  const kamalBack = r.groups[0].members.find((m) => m.name === "Kamal");
+  assert(kamalBack && !kamalBack.isAdmin && !kamalBack.passwordHash && !kamalBack.email);
+  const balAfter = [...balances(r.groups[0]).entries()]
+    .map(([id, v]) => [r.groups[0].members.find((m) => m.id === id).name, v]).sort();
+  assert.deepEqual(balAfter, balBefore, "balances identical after round-trip");
+  assert.deepEqual(whoWillPayWhom(r.groups[0]).map((d) => d.amountCents).sort(), duesBefore);
+  const chicken = r.groups[0].expenses.find((e) => e.product === "Chicken");
+  assert.deepEqual(chicken.participants.map((id) =>
+    r.groups[0].members.find((m) => m.id === id).name).sort(), ["Shouvik", "Siam"],
+    "split participants preserved");
+  assert(r.groups[0].history[0].text.includes("restored a backup"));
+  // Accounts, roles, invite code, sessions untouched
+  for (const [name, email, hash, isAdmin, isMain] of accountsBefore) {
+    if (name === "Kamal") continue;
+    const m = r.groups[0].members.find((x) => x.name === name);
+    assert.deepEqual([m.email, m.passwordHash, m.isAdmin, m.isMainAdmin], [email, hash, isAdmin, isMain]);
+  }
+  assert.equal(r.groups[0].inviteCode, inviteBefore);
+  assert.equal(JSON.stringify(r.sessions), sessionsBefore);
+  ok("restore backup: JSON round-trip balances/dues/split identical; wrong file/password/member refused; missing member recreated; accounts kept");
+}
+
+// Restore from backup in Create account: new isolated flat, creator main manager
+{
+  const r = seedState();
+  const [rShouvik, rShihan, rSiam] = r.groups[0].members;
+  applyAction(r, null, "createAccount",
+    { memberId: rShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(r, rShouvik.id, "addExpense",
+    { product: "Chicken", price: 600, date: "2026-12-30", participantIds: [rShouvik.id, rSiam.id] }, SETUP);
+  applyAction(r, rShihan.id, "addExpense", { product: "Rice", price: 400, date: "2026-12-30" }, SETUP);
+  const json = buildBackupJson(r, rShouvik.id);
+  const flatABefore = JSON.stringify(r.groups[0]);
+
+  // Logged-out preview shows only the chosen file
+  const pv = applyAction(r, null, "checkBackupFile", { backup: json }, SETUP);
+  assert.equal(pv.backupPreview.flatName, "Shouvik's flat");
+  assert.deepEqual(pv.backupPreview.memberNames, ["Shouvik", "Shihan", "Siam", "Kamal"]);
+  throws(() => applyAction(r, null, "checkBackupFile", { backup: "hello" }, SETUP), "not a correct");
+  throws(() => applyAction(r, null, "restoreAsNewFlat",
+    { backup: "hello", name: "Shihan", email: "new@example.com", password: "secret1" }, SETUP),
+    "not a correct");
+  assert.equal(r.groups.length, 1, "wrong file creates no flat");
+  // Email already used cannot restore
+  throws(() => applyAction(r, null, "restoreAsNewFlat",
+    { backup: json, name: "Shihan", email: "main-admin@example.com", password: "secret1" }, SETUP),
+    "already has an account");
+
+  // Creator name matches a backup member (case-insensitive): he is main manager
+  const made = applyAction(r, null, "restoreAsNewFlat",
+    { backup: json, name: "shihan", email: "shihan-new@example.com", password: "newpass1" }, SETUP);
+  assert.equal(r.groups.length, 2);
+  const flatB = r.groups[1];
+  assert.equal(flatB.name, "Shouvik's flat");
+  assert.notEqual(flatB.inviteCode, r.groups[0].inviteCode, "own invite code");
+  const creator = memberForToken(r, made.sessionToken);
+  assert.equal(creator.name, "Shihan");
+  assert.equal(creator.isMainAdmin, true);
+  assert.equal(creator.isAdmin, true);
+  assert.equal(flatB.members.length, 4, "no duplicate creator");
+  for (const m of flatB.members.filter((x) => x.id !== creator.id))
+    assert(!m.passwordHash && !m.email && !m.isAdmin, "others: no account, normal member");
+  // Records and balances correct in the new flat
+  assert.equal(flatB.expenses.length, 2);
+  const balB = balances(flatB);
+  const byName = (n) => balB.get(flatB.members.find((m) => m.name === n).id);
+  assert.equal(byName("Shouvik"), 60000 - 30000 - 10000);
+  assert.equal(byName("Shihan"), 40000 - 10000);
+  assert.equal(byName("Siam"), -30000 - 10000);
+  assert.equal(byName("Kamal"), -10000);
+  const chickenB = flatB.expenses.find((e) => e.product === "Chicken");
+  assert.deepEqual(chickenB.participants.map((id) =>
+    flatB.members.find((m) => m.id === id).name).sort(), ["Shouvik", "Siam"]);
+  assert(flatB.history.some((h) => h.text.includes("restored this flat from a backup")));
+  // Existing flat untouched; login lands in new flat
+  assert.equal(JSON.stringify(r.groups[0]), flatABefore, "existing flat untouched");
+  const login = applyAction(r, null, "login",
+    { email: "shihan-new@example.com", password: "newpass1" }, SETUP);
+  assert.equal(publicView(r, memberForToken(r, login.sessionToken)).flatName, "Shouvik's flat");
+  assert.equal(publicView(r, creator).members.length, 4);
+
+  // Creator name not in backup: added as main manager, members kept
+  const made2 = applyAction(r, null, "restoreAsNewFlat",
+    { backup: json, name: "Arif", email: "arif-restore@example.com", password: "secret1" }, SETUP);
+  const flatC = r.groups[2];
+  assert.equal(flatC.members.length, 5);
+  const arif = memberForToken(r, made2.sessionToken);
+  assert.equal(arif.name, "Arif");
+  assert.equal(arif.isMainAdmin, true);
+  assert.equal(balances(flatC).get(arif.id), 0);
+  ok("restore as new flat: isolated, creator main manager (matched or added), records/balances correct, wrong file rejected");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);
