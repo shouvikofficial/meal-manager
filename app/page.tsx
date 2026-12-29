@@ -7,9 +7,10 @@ import { translate, translateServerMessage, type Lang } from "../lib/i18n";
 type View = any;
 const money = (c: number) =>
   "৳" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
-/* Current language (en default, bn = Bangla). Page owns the state and
-   keeps this in step; every component reads strings through t(). */
-let LANG: Lang = "en";
+/* Current language (Bangla is the default for new visitors; a saved
+   choice on the device wins). Page owns the state and keeps this in
+   step; every component reads strings through t(). */
+let LANG: Lang = "bn";
 const t = (en: string, vars?: Record<string, string | number>) => translate(LANG, en, vars);
 const dateLocale = () => (LANG === "bn" ? "bn-BD" : "en-GB");
 const fmtDate = (iso: string) =>
@@ -125,7 +126,7 @@ export default function Page() {
   const [section, setSection] = useState("home");
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [lang, setLangState] = useState<Lang>("en");
+  const [lang, setLangState] = useState<Lang>("bn");
   LANG = lang;
   const setLang = useCallback((v: Lang) => {
     LANG = v;
@@ -255,7 +256,7 @@ export default function Page() {
         </div>
         <nav className="nav-list" aria-label={t("Main")}
           style={{ "--nav-i": navIndex } as React.CSSProperties}>
-          <span className="nav-indicator" aria-hidden="true" />
+          <span className="nav-indicator" aria-hidden="true" style={{ opacity: navIndex < 0 ? 0 : 1 }} />
           {NAV.map((n) => (
             <button key={n.id} title={t(n.label)} aria-label={t(n.label)}
               aria-current={section === n.id ? "page" : undefined}

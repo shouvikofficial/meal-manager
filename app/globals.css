@@ -1205,3 +1205,94 @@ p{margin:0}
 }
 
 .due-name-arrow{color:var(--faint);font-weight:700}
+
+/* ---------- Waiting pill: readable, never clipped ----------
+   The yellow pill sat in the narrow names column with overflow:hidden and
+   line-height:1, so "Waiting ৳…" was cut off / faint on phones. Darker text
+   on a slightly deeper soft yellow, a smaller clear font with real line
+   height and padding, no clipping — and on phones the avatars overlap and
+   Pay/amount narrow a little so the pill gets the width it needs. */
+:root{--warn:#5c3f00;--warn-soft:#ffecb3}
+.pill.wait{background:linear-gradient(180deg,#fff3cf,#ffe9a8);color:#543c00;
+  border-color:#e0bc5e}
+.due-names-sub{overflow:visible;max-width:none}
+.pill.due-wait-pill{font-size:10.5px;font-weight:800;line-height:1.5;letter-spacing:.01em;
+  min-height:22px;padding:2px 8px 3px;gap:4px;align-self:flex-start;
+  overflow:visible;text-overflow:clip;max-width:none;
+  font-variant-numeric:tabular-nums}
+.pill.due-wait-pill svg{flex:none}
+.payment-status{font-size:11px;line-height:1.45;padding:2px 8px 3px}
+.due-stat.wait b{color:#6b4a00}
+.due-status-title,.due-status-amount,.due-status-text b,
+.wait-tag,.pay-all-waiting{color:#543c00}
+.due-status,.wait-tag,.pay-all-waiting{border-color:#e0bc5e}
+@media(max-width:767px){
+  .due-card{padding:14px 13px}
+  .due-row.compact{grid-template-columns:minmax(0,1fr) auto 64px;column-gap:7px}
+  .due-row.compact .due-pay,.due-pay-spacer{width:64px;padding:8px 6px;font-size:13px}
+  .due-row.compact .due-amount{font-size:14.5px}
+  .due-row.compact .due-people{gap:7px}
+  .due-avatars{gap:0}
+  .due-avatars .avatar{width:29px;height:29px;font-size:12.5px;
+    border:2px solid #fff;box-shadow:0 2px 6px -2px rgba(13,43,34,.35)}
+  .due-avatars .avatar:last-child{margin-left:-8px}
+  .due-avatars .due-arrow{width:16px;height:16px;margin:0 -4px;z-index:1;
+    border:1.5px solid #fff}
+}
+@media(max-width:767px){
+  .due-avatars .avatar:last-child{margin-left:-11px}
+  .due-names b{font-size:12.5px;letter-spacing:-.015em}
+}
+/* Bangla waiting pill: "অপেক্ষায় ৳amount" always one line; names truncate */
+.pill.due-wait-pill{white-space:nowrap;flex:none}
+.due-names{min-width:0}
+.due-names b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- Bangla layout polish + navbar centering ---------- */
+/* .side is the sidebar; the language toggle also carries class "side",
+   which made it a full-height column. Reset it to a normal toggle. */
+.lang-toggle.side{flex-direction:row;height:38px;position:static;top:auto;
+  padding:3px;gap:2px;box-shadow:none;flex:none;align-items:stretch}
+.lang-toggle.side button{display:flex;align-items:center;justify-content:center;
+  padding:0 10px;line-height:1.3}
+/* Bangla: wide letter-spacing breaks conjuncts in small caps labels */
+html[lang="bn"] .eyebrow,html[lang="bn"] .due-stat span,
+html[lang="bn"] .payment-group-head h3,html[lang="bn"] .more-group-label{
+  letter-spacing:.01em;text-transform:none}
+.due-stat small{font-size:10.5px;white-space:normal;line-height:1.35}
+@media(max-width:767px){
+  .stat .big{font-size:22.5px}
+  .btn.more-small-btn{font-size:12px;line-height:1.35;min-height:52px}
+  .invite-actions .btn{font-size:13.5px;padding:10px 12px;line-height:1.35}
+}
+/* 360px phones: pill + amount + Pay all fit, names truncate instead */
+@media(max-width:380px){
+  .due-row.compact{grid-template-columns:minmax(0,1fr) auto 58px;column-gap:5px}
+  .due-row.compact .due-pay,.due-pay-spacer{width:58px;padding:8px 4px;font-size:12.5px}
+  .due-row.compact .due-amount{font-size:13.5px}
+  .due-avatars .avatar{width:27px;height:27px;font-size:12px}
+  .due-avatars .avatar:last-child{margin-left:-12px}
+  .pill.due-wait-pill{font-size:10px;padding:2px 7px 3px}
+}
+/* Navbar: slightly smaller text, active pill perfectly centered.
+   Hover no longer shifts the button sideways inside the pill. */
+.nav-btn{font-size:14px;min-height:46px;padding:10px 12px}
+.nav-btn:hover{transform:none}
+.nav-indicator{height:46px;transform:translateY(calc(var(--nav-i,0) * 49px))}
+.nav-label{line-height:1.3;white-space:nowrap}
+@media(max-width:1023px) and (min-width:768px){
+  .nav-btn{padding:11px 0;justify-content:center}
+  .nav-ico{margin:0 auto}
+}
+@media(max-width:767px){
+  .phone-tab{font-size:10.5px;gap:2px;padding:6px 2px;min-height:56px}
+  .phone-tab-label{line-height:1.3}
+  .phone-tab-ico{height:24px}
+  .phone-tab.on .phone-tab-ico{transform:scale(1.08)}
+  .phone-nav-indicator{top:2px;height:calc(100% - 4px);border-radius:19px}
+}
+@media(max-width:1023px) and (min-width:768px){
+  .side-foot{width:100%}
+  .lang-toggle.side button{padding:0 2px;font-size:11px}
+  .who-card{justify-content:center}
+}
