@@ -2320,6 +2320,21 @@ function useCountdown(view: any, until?: string) {
   return { cooling: remainMs > 0, text };
 }
 
+/* Cooling Remind button content: label says what the countdown is
+   for ("আবার মনে করান / Remind again"), time below it — a bare
+   ৫৯:০৯ alone left users guessing. Two compact lines fit the
+   action column; aria/title carry the full sentence. */
+function RemindAgainContent({ text }: any) {
+  return (
+    <>
+      <span className="remind-again-label">{t("Remind again")}</span>
+      <span className="remind-countdown-time">
+        <Icon name="clock" size={12} />{text}
+      </span>
+    </>
+  );
+}
+
 /* Payer's Remind on a waiting payment: receiver gets a push to
    confirm. Same 1-hour countdown as the due Remind. */
 function ConfirmRemindButton({ view, payment, receiverName, act, busy, className }: any) {
@@ -2334,8 +2349,8 @@ function ConfirmRemindButton({ view, payment, receiverName, act, busy, className
       className={(className ?? "btn small due-pay due-remind") + (cooling ? " cooling" : "")}
       disabled={busy || cooling} aria-label={label} title={label}
       onClick={() => act("remindConfirm", { paymentId: payment.id })}>
-      <Icon name={cooling ? "clock" : "bell"} size={15} />
-      <span>{cooling ? text : t("Remind")}</span>
+      {cooling ? <RemindAgainContent text={text} />
+        : <><Icon name="bell" size={15} /><span>{t("Remind")}</span></>}
     </button>
   );
 }
@@ -2404,8 +2419,8 @@ function DueRow({ view, name, line, goPay, act, busy }: any) {
               ? t("You can remind {name} again in {time}", { name: from, time: countdown })
               : t("Remind {name} about the due money", { name: from })}
             onClick={() => act("remindDue", { targetId: line.fromId })}>
-            <Icon name={cooling ? "clock" : "bell"} size={15} />
-            <span>{cooling ? countdown : t("Remind")}</span>
+            {cooling ? <RemindAgainContent text={countdown} />
+              : <><Icon name="bell" size={15} /><span>{t("Remind")}</span></>}
           </button>
         : canPay
         ? (payable > 0

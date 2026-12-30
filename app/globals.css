@@ -3071,3 +3071,25 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .more-page .more2-info-text b{white-space:nowrap;font-size:12px}
   .more-page .more2-info-row{gap:6px;padding:4px 5px}
 }
+
+/* Remind countdown clarity: two-line cooling button — small
+   "আবার মনে করান / Remind again" label over the ticking time, so
+   users know what the countdown is for. Fits the due action
+   column (78px BN / 72px EN phone) and the wider confirm buttons. */
+.btn.due-remind.cooling{flex-direction:column;align-items:center;justify-content:center;
+  gap:1px;padding:5px 3px;line-height:1.18;min-height:46px}
+.btn.due-remind.cooling .remind-again-label{max-width:100%;overflow:visible;
+  text-overflow:clip;white-space:nowrap;font-size:9.5px;font-weight:700;
+  letter-spacing:.01em;color:#8a948e}
+.btn.due-remind.cooling .remind-countdown-time{display:inline-flex;align-items:center;
+  gap:3px;max-width:100%;overflow:visible;white-space:nowrap;
+  font-size:13px;font-weight:850;color:var(--ink);
+  font-variant-numeric:tabular-nums}
+.btn.due-remind.cooling .remind-countdown-time svg{width:12px;height:12px;flex:none;color:#8a948e}
+.btn.due-remind.confirm-remind.cooling{min-height:46px;padding:5px 12px}
+.btn.due-remind.confirm-remind.cooling .remind-again-label{font-size:10px}
+.btn.due-remind.confirm-remind.cooling .remind-countdown-time{font-size:13.5px}
+@media(max-width:380px){
+  .btn.due-remind.cooling .remind-again-label{font-size:9px}
+  .btn.due-remind.cooling .remind-countdown-time{font-size:12.5px}
+}

@@ -692,6 +692,7 @@ export const BN: Record<string, string> = {
   "Notifications could not be turned on. Please try again.":
     "নোটিফিকেশন চালু করা যায়নি। আবার চেষ্টা করুন।",
   "Remind": "মনে করান",
+  "Remind again": "আবার মনে করান",
   "You can remind {name} again in {time}": "{time} পরে আবার {name}-কে মনে করাতে পারবেন",
   "Remind {name} to confirm the payment": "{name}-কে পেমেন্ট নিশ্চিত করতে মনে করান",
   "You paid {to} {amount}": "আপনি {to}-কে {amount} দিয়েছেন",
