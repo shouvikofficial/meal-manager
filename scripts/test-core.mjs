@@ -33,8 +33,9 @@ import {
   mergeOcrPrices, ocrPriceCheck, priceCropBox,
   inkThreshold, scanCropBox, scanLevelsLut,
   unsharpGray, mergeVisionItems, combineVisionData,
+  visionReadingsAgree,
   dedupeGarbledDuplicates, assessPhotoQuality,
-  receiptItemsGarbled, shouldWarnCloserPhoto,
+  receiptItemsGarbled, closerPhotoWarning,
 } from "../lib/receipt-photo.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
@@ -2534,6 +2535,30 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.deepEqual(mergeVisionItems(
     [{ product: "ডিম", price: 50 }], []),
     [{ product: "ডিম", price: 50 }], "original-only reading kept");
+  // Original is primary for names: a slightly cleaner scan
+  // spelling does not replace it (scan price still wins);
+  // only a clearly garbled original name is replaced (below).
+  assert.deepEqual(mergeVisionItems(
+    [{ product: "পেয়াজ আলু", price: 200 }, { product: "ডিম", price: 50 }],
+    [{ product: "পেঁয়াজ, আলু", price: 100 }, { product: "ডিম", price: 50 }]),
+    [{ product: "পেয়াজ আলু", price: 100 }, { product: "ডিম", price: 50 }],
+    "original name primary, scan price wins");
+  // Reading agreement: both found items, matched prices equal.
+  assert.equal(visionReadingsAgree(
+    [{ product: "পেঁয়াজ, আলু", price: 100 }, { product: "ডিম", price: 50 }],
+    [{ product: "পেয়াজ আলু", price: 100 }, { product: "ডিম", price: 50 }]),
+    true, "both readings agree on prices");
+  assert.equal(visionReadingsAgree(
+    [{ product: "পেঁয়াজ, আলু", price: 200 }],
+    [{ product: "পেয়াজ আলু", price: 100 }]),
+    false, "price disagreement -> not agreed (verify may run)");
+  assert.equal(visionReadingsAgree(
+    [{ product: "ডিম", price: 50 }], []),
+    false, "single reading -> not agreed");
+  assert.equal(visionReadingsAgree(
+    [{ product: "ডিম", price: 50 }],
+    [{ product: "চাল", price: 500 }]),
+    false, "no matched item -> not agreed");
 
   // Duplicate collapse (2026-12-31 HEIC note: "পেঁয়াজাল" beside
   // "পেঁয়াজ আলু ১০০" — garbled squash + clean row, same line).
@@ -2626,9 +2651,10 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
     [{ conf: 60, items: [{ product: "ডিম", price: 50 }] }],
   ).length, 2, "OCR merge keeps identical lines");
 
-  // Photo quality: far / dark / blurred photos warn instead of
-  // showing garbled items, but only when the reading is
-  // untrusted; a confident reading is always shown.
+  // Photo quality: far / dark / blurred photos get a
+  // check-carefully NOTE under any items read — items are
+  // never hidden behind the warning (that was the
+  // regression); it stands alone only with zero items.
   assert.equal(assessPhotoQuality({ bandFraction: 0.22,
     bandHeightFraction: 0.34, contrast: 106, sharpness: 0.05 }).poor,
     false, "raw-camera note that reads fine is not poor");
@@ -2650,20 +2676,30 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.equal(receiptItemsGarbled(
     [{ product: "TI SU 100", price: 100 }]), true,
     "digits in name = garbled");
-  assert.equal(shouldWarnCloserPhoto({ poor: true,
-    confident: false, disagreed: true }), true,
-    "poor + readings disagree -> warn closer");
-  assert.equal(shouldWarnCloserPhoto({ poor: true,
-    confident: false, garbled: true }), true,
-    "poor + garbled items -> warn closer");
-  assert.equal(shouldWarnCloserPhoto({ poor: true,
-    confident: false, failed: true }), true,
-    "poor + reading failed -> warn closer");
-  assert.equal(shouldWarnCloserPhoto({ poor: true,
-    confident: true, disagreed: true }), false,
-    "poor but confident -> show editable items");
-  assert.equal(shouldWarnCloserPhoto({ poor: false,
-    confident: false, garbled: true }), false,
+  assert.equal(closerPhotoWarning({ poor: true,
+    confident: false, disagreed: true, itemCount: 2 }), "note",
+    "poor + readings disagree + items -> note under items, items shown");
+  assert.equal(closerPhotoWarning({ poor: true,
+    confident: false, garbled: true, itemCount: 1 }), "note",
+    "poor + garbled single item -> note, item still filled");
+  assert.equal(closerPhotoWarning({ poor: true,
+    confident: false, disagreed: true, itemCount: 0,
+    hasTotal: true }), "note",
+    "poor + total only -> note with the total");
+  assert.equal(closerPhotoWarning({ poor: true,
+    confident: false, failed: true, itemCount: 0 }), "alone",
+    "poor + zero items -> warning stands alone");
+  assert.equal(closerPhotoWarning({ poor: true,
+    confident: false, disagreed: true, itemCount: 0 }), "alone",
+    "poor + disagreement + zero items -> alone");
+  assert.equal(closerPhotoWarning({ poor: true,
+    confident: true, disagreed: true, itemCount: 2 }), "none",
+    "poor but confident -> items, no note");
+  assert.equal(closerPhotoWarning({ poor: true,
+    confident: false, itemCount: 2 }), "none",
+    "poor but nothing untrusted -> items, no note");
+  assert.equal(closerPhotoWarning({ poor: false,
+    confident: false, garbled: true, itemCount: 2 }), "none",
     "good photo -> existing flow, no closer warning");
 
   // Raw photo "not a list" must not veto the scan reading;
@@ -2673,6 +2709,12 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
     items: [{ product: "পেঁয়াজ, আলু", price: 100 }, { product: "ডিম", price: 50 }] };
   assert.deepEqual(combineVisionData(notList, scanItems).items,
     scanItems.items, "scan reading rescues raw-camera not-a-list");
+  assert.deepEqual(combineVisionData(
+    { ok: true, isList: true, items: [
+      { product: "পেয়াজ আলু", price: 200 }, { product: "ডিম", price: 50 }] },
+    scanItems).items,
+    [{ product: "পেয়াজ আলু", price: 100 }, { product: "ডিম", price: 50 }],
+    "both readings merge: original names, scan prices");
   assert.equal(visionOutcome(combineVisionData(notList, notList)),
     "not-list", "certificate in both readings stays not-a-list");
   assert.equal(combineVisionData(

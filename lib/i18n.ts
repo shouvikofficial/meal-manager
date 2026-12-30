@@ -345,6 +345,8 @@ export const BN: Record<string, string> = {
     "এই ছবি পড়া যায়নি। পরিষ্কার, সোজা করে ছবি তুলুন, অথবা লিখে দিন।",
   "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it.":
     "এই ছবিতে লেখা খুব ছোট বা অস্পষ্ট। কাছে থেকে, সোজা করে, ভালো আলোতে ছবি তুলুন — অথবা লিখে দিন।",
+  "The photo was a little unclear, so please check the items and prices carefully. A closer, straight photo in good light reads better.":
+    "ছবিটি একটু অস্পষ্ট ছিল, তাই জিনিস ও দাম ভালো করে দেখে নিন। কাছে থেকে, সোজা করে, ভালো আলোতে ছবি তুললে আরও ভালো পড়া যায়।",
   "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it.":
     "এটা কেনাকাটার রসিদ/তালিকা মনে হচ্ছে না। রসিদের ছবি তুলুন, অথবা লিখে দিন।",
   "Could not read the receipt. First time needs internet. Please try again or write it.":

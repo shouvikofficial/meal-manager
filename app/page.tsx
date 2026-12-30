@@ -14,10 +14,10 @@ import {
   visionOutcome,
   mergeOcrPrices, ocrPriceCheck, mergeVerifiedPrices, priceCropBox,
   dedupeGarbledDuplicates, assessPhotoQuality,
-  receiptItemsGarbled, shouldWarnCloserPhoto, fuzzySameName,
+  receiptItemsGarbled, closerPhotoWarning, fuzzySameName,
   type PhotoQuality,
   inkThreshold, scanCropBox, scanLevelsLut, unsharpGray,
-  combineVisionData,
+  combineVisionData, visionReadingsAgree,
 } from "../lib/receipt-photo";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
@@ -2985,9 +2985,10 @@ type Preprocessed = {
      reading or found nothing to cross-check. */
   makePriceCrop: () => Promise<Blob>;
   /* Writing-band size / contrast / sharpness of the original
-     photo: a far, dark or blurred photo still gets its scan
-     reading tried, but an untrusted result then asks for a
-     closer photo instead of showing garbled items. */
+     photo: a far, dark or blurred photo still gets both
+     readings tried and any items shown editable, with a
+     check-carefully note under them; the closer-photo
+     warning stands alone only when zero items were found. */
   quality: PhotoQuality;
   dispose: () => void;
 };
@@ -3224,6 +3225,9 @@ function AddPurchase({ view, act, busy, done }: any) {
   const [voiceItems, setVoiceItems] = useState<VoiceItem[] | null>(null);
   const [itemsSource, setItemsSource] = useState<"voice" | "receipt">("voice");
   const [receiptTotal, setReceiptTotal] = useState<number | null>(null);
+  /* Poor-photo check-carefully note shown UNDER the receipt
+     items — never instead of them. */
+  const [receiptCloserNote, setReceiptCloserNote] = useState(false);
   const active = view.members.filter((m: any) => m.active);
   const splitCount = splitMode === "all" ? active.length : Math.max(1, selected.length);
   const priceNum = Number(price);
@@ -3642,6 +3646,7 @@ function AddPurchase({ view, act, busy, done }: any) {
     ocrAbortRef.current.forEach((c) => { try { c.abort(); } catch { /* noop */ } });
     try { ocrWorkerRef.current?.terminate(); } catch { /* noop */ }
     setOcr("idle"); setOcrNote(""); setOcrPhoto("");
+    setReceiptCloserNote(false);
   };
   const [ocrStage, setOcrStage] =
     useState<"shrink" | "convert" | "download" | "read">("shrink");
@@ -3721,19 +3726,30 @@ function AddPurchase({ view, act, busy, done }: any) {
           items: dedupeGarbledDuplicates(raw.items) };
         setOcrPct(100); setOcr("idle");
         /* Poor photo (writing tiny / low contrast / blurred)
-           whose reading could not be trusted — readings
+           whose reading could not be fully trusted — readings
            disagreed, names garbled, or OCR confidence low:
-           ask for a closer photo instead of showing garbled
-           items. A confident reading is shown editable. */
-        if ((parsed.items.length > 0 || parsed.total)
-            && shouldWarnCloserPhoto({
-              poor: Boolean((pre as Preprocessed | null)?.quality.poor),
-              confident: opts?.confident ?? (raw.conf ?? 0) >= 55,
-              disagreed: opts?.disagreed,
-              garbled: receiptItemsGarbled(parsed.items)
-                || (raw.conf != null && raw.conf < 40
-                  && parsed.items.length > 0),
-            })) {
+           the items are STILL shown editable, with a
+           check-carefully note under them. Hiding usable
+           items behind the warning was the regression. The
+           warning stands alone only when zero items (and no
+           total) were found. */
+        const warning = closerPhotoWarning({
+          poor: Boolean((pre as Preprocessed | null)?.quality.poor),
+          confident: opts?.confident ?? (raw.conf ?? 0) >= 55,
+          disagreed: opts?.disagreed,
+          garbled: receiptItemsGarbled(parsed.items)
+            || (raw.conf != null && raw.conf < 40
+              && parsed.items.length > 0),
+          failed: parsed.items.length === 0 && !parsed.total,
+          itemCount: parsed.items.length,
+          hasTotal: Boolean(parsed.total),
+        });
+        setReceiptCloserNote(warning === "note"
+          && parsed.items.length >= 2);
+        const closerNote = warning === "note"
+          ? " " + t("The photo was a little unclear, so please check the items and prices carefully. A closer, straight photo in good light reads better.")
+          : "";
+        if (warning === "alone") {
           setVoiceItems(null);
           showOcrNote(t("The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."), "error");
           return;
@@ -3747,10 +3763,12 @@ function AddPurchase({ view, act, busy, done }: any) {
           setProduct(parsed.items[0].product);
           setPrice(String(parsed.items[0].price));
           setVoiceItems(null);
-          showOcrNote(t("Filled from the receipt. Please check, then tap Add."));
+          showOcrNote(t("Filled from the receipt. Please check, then tap Add.")
+            + closerNote);
         } else if (parsed.total) {
           setPrice(String(parsed.total)); setVoiceItems(null);
-          showOcrNote(t("Only the total was found. Write the item name, check, then tap Add."));
+          showOcrNote(t("Only the total was found. Write the item name, check, then tap Add.")
+            + closerNote);
         } else {
           showOcrNote(t("This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."), "error");
         }
@@ -3916,25 +3934,36 @@ function AddPurchase({ view, act, busy, done }: any) {
           if (ocrCancelledRef.current) return;
           const scanOk = scan && scan.size <= VISION_MAX_BYTES ? scan : null;
           setOcrPct(35);
-          /* Scan FIRST, original only if scan fails/not-list:
-             halves Groq calls (dual+verify hit rate limits). */
+          /* BOTH readings, in parallel (600ms stagger past the
+             route's 500ms per-member gap): the original photo
+             is primary for item names, the scan crop gives
+             clearer digits. Scan-first-only regressed detail
+             — names/details that read fine before went
+             missing — so neither reading is skipped when the
+             other succeeds; they merge in combineVisionData. */
           const diag: string[] = [];
           const codeOf = (d: any) => !d ? "net"
             : d.ok ? (d.isList === false ? "notlist"
               : d.items?.length ? "items" : "empty")
             : String(d.code || "fail");
-          let data: any = null;
-          if (scanOk) {
-            data = await tryVision(scanOk);
-            diag.push("scan:" + codeOf(data));
-          }
+          const origPromise = tryVision(image);
+          const scanPromise = scanOk
+            ? (async () => {
+                await new Promise((r) => setTimeout(r, 600));
+                return ocrCancelledRef.current
+                  ? null : tryVision(scanOk);
+              })()
+            : Promise.resolve(null);
+          const [orig, scanData] = await Promise.all(
+            [origPromise, scanPromise]);
+          diag.push("orig:" + codeOf(orig));
+          if (scanOk) diag.push("scan:" + codeOf(scanData));
           if (ocrCancelledRef.current) return;
-          if (visionOutcome(data) !== "items") {
-            const orig = await tryVision(image);
-            diag.push("orig:" + codeOf(orig));
-            data = combineVisionData(orig, data);
-          }
-          if (ocrCancelledRef.current) return;
+          const data: any = combineVisionData(orig, scanData);
+          const readingsAgree = visionReadingsAgree(
+            orig?.ok && Array.isArray(orig.items) ? orig.items : [],
+            scanData?.ok && Array.isArray(scanData.items)
+              ? scanData.items : []);
           const outcome = visionOutcome(data);
           if (outcome === "items" && data?.items) {
             let items = data.items;
@@ -3949,16 +3978,21 @@ function AddPurchase({ view, act, busy, done }: any) {
               : { items, disagreements: [], hasEvidence: false };
             items = check.items;
             /* OCR disagreed but could not settle it, or OCR
-               found nothing to cross-check (timed out / no
-               matched line — the raw-camera JPG that kept
-               showing পেঁয়াজ আলু ২০০ for ১০০): ask vision
-               once more on a zoomed price-region crop, where
-               the digits fill the frame. Its price wins a
-               match; clear OCR evidence is re-applied on top,
-               so a settled OCR correction still stands. When
-               OCR agrees with vision, no extra call is made. */
+               found nothing to cross-check AND the original /
+               scan readings do not already agree on prices
+               (timed out / no matched line — the raw-camera
+               JPG that kept showing পেঁয়াজ আলু ২০০ for ১০০):
+               ask vision once more on a zoomed price-region
+               crop, where the digits fill the frame. Its
+               price wins a match; clear OCR evidence is
+               re-applied on top, so a settled OCR correction
+               still stands. When OCR agrees with vision, or
+               both vision readings agree with each other, no
+               extra call is made — the crop pass must not
+               overwrite a price two readings already settled. */
             let verifyConfirmed = false;
-            if (check.disagreements.length > 0 || !check.hasEvidence) {
+            if (check.disagreements.length > 0
+                || (!check.hasEvidence && !readingsAgree)) {
               setOcrPct(85);
               const crop = pre
                 ? await (pre as Preprocessed).makePriceCrop()
@@ -3978,7 +4012,7 @@ function AddPurchase({ view, act, busy, done }: any) {
               }
             }
             showReceiptResult({ items, total: null }, {
-              confident: verifyConfirmed
+              confident: verifyConfirmed || readingsAgree
                 || (check.hasEvidence
                   && check.disagreements.length === 0),
               disagreed: check.disagreements.length > 0
@@ -4041,7 +4075,7 @@ function AddPurchase({ view, act, busy, done }: any) {
     /* Immediate visible state; thumbnail waits for the shrunk
        copy so the full-size photo is never decoded for display. */
     setOcr("reading"); setOcrStage("shrink"); setOcrPct(2);
-    setOcrNote(""); setVoiceNote("");
+    setOcrNote(""); setVoiceNote(""); setReceiptCloserNote(false);
     readReceipt(file).catch(() => {
       if (ocrCancelledRef.current) return;
       setOcr("idle"); setPhotoThumb(null);
@@ -4250,6 +4284,11 @@ function AddPurchase({ view, act, busy, done }: any) {
                 </button>
               </div>
             ))}
+            {itemsSource === "receipt" && receiptCloserNote && (
+              <p className="voice-items-warn">
+                {t("The photo was a little unclear, so please check the items and prices carefully. A closer, straight photo in good light reads better.")}
+              </p>
+            )}
             {itemsSource === "receipt" && receiptTotal != null && receiptTotal !== voiceTotal && (
               <p className="voice-items-warn">
                 {t("Receipt total is {amount}. Please check the list.",

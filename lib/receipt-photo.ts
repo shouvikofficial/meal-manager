@@ -12,11 +12,15 @@
    fine, at a few hundred KB. It is not the MB: we already
    shrink. So the client now bakes EXIF orientation into the
    pixels, compresses to <=1600px JPEG q0.85 (~300-500 KB),
-   AND always sends a second CamScanner-like version in
-   parallel: auto-cropped to the writing band, grayscale
-   (colour cast gone, paper white), levels-stretched and
-   sharpened. The two readings merge; on-device OCR still
-   cross-checks prices and is the offline fallback.
+   AND always sends BOTH readings in parallel: the original
+   photo (primary for item names — it read details well) and
+   a CamScanner-like version: auto-cropped to the writing
+   band, grayscale (colour cast gone, paper white),
+   levels-stretched and sharpened (clearer digits, so its
+   price wins a match). Scan-only reading regressed name
+   detail (2026-12-31), so neither reading is skipped when
+   the other succeeds. The two readings merge; on-device
+   OCR still cross-checks prices and is the offline fallback.
    Everything here is pure so scripts/test-core.mjs can
    unit-test it. */
 
@@ -251,14 +255,17 @@ export function dedupeGarbledDuplicates<T extends { product: string; price: numb
   return out;
 }
 
-/* Photo-quality gate (2026-12-31): a photo taken too far away
+/* Photo-quality note (2026-12-31): a photo taken too far away
    (writing a tiny patch of the frame), in low light (ink and
    paper nearly the same grey), or blurred cannot be read
-   reliably — the scan crop is still tried first, but when the
-   readings then disagree, come back garbled, or fail, the app
-   asks for a closer, straight photo in good light instead of
-   showing garbled items. A confident, agreeing reading is
-   always shown editable, poor photo or not. Metrics come from
+   reliably. Both readings are still tried, and any items
+   found are ALWAYS shown editable — hiding them behind a
+   "take it closer" error regressed photos that used to read
+   fine. The warning is only a note under the items asking
+   the user to check carefully (closer/straight/good light
+   next time); it stands alone only when zero items were
+   found. A confident, agreeing reading needs no note.
+   Metrics come from
    preparePhoto: writing-band area/height as a fraction of the
    frame, ink-vs-paper contrast (0-255), and a Laplacian
    sharpness estimate normalised by contrast. Thresholds are
@@ -297,16 +304,21 @@ export function receiptItemsGarbled(
       && !/[aeiou]/.test(t));
   });
 }
-/** Warn "take it closer" only when the photo itself is poor
-    AND the reading could not be trusted: readings disagreed,
-    names came back garbled, or reading failed outright. A
-    confident reading from a poor photo is still shown. */
-export function shouldWarnCloserPhoto(opts: {
-  poor: boolean; confident: boolean;
+/** How the "take it closer" warning may appear. It must
+    NEVER hide items that were read (that was the regression:
+    usable lists vanished behind the warning): with items (or
+    a total) it is only a check-carefully note under them;
+    it stands alone only when zero items were found. No
+    warning for a good photo or a confident reading. */
+export type CloserPhotoWarning = "none" | "note" | "alone";
+export function closerPhotoWarning(opts: {
+  poor: boolean; confident?: boolean;
   disagreed?: boolean; garbled?: boolean; failed?: boolean;
-}): boolean {
-  return opts.poor && !opts.confident
-    && Boolean(opts.disagreed || opts.garbled || opts.failed);
+  itemCount: number; hasTotal?: boolean;
+}): CloserPhotoWarning {
+  if (!opts.poor || opts.confident) return "none";
+  if (!opts.disagreed && !opts.garbled && !opts.failed) return "none";
+  return opts.itemCount > 0 || opts.hasTotal ? "note" : "alone";
 }
 
 /** Merge a price-verification pass (price-region crop) into
@@ -579,11 +591,15 @@ export function unsharpGray(
 type VisionItem = { product: string; price: number };
 
 /** Merge the two parallel vision readings (original photo +
-    CamScanner-like scan crop). The scan crop is the clearer
-    look at the digits, so its price wins for a matching item;
-    an item only one reading found is kept (a line at the page
-    edge can be cropped out, a faint line can be missed in the
-    full photo). Order follows the original reading first. */
+    CamScanner-like scan crop). The ORIGINAL is primary for
+    item names (it sees the whole page and read details well;
+    the crop can clip or squash names) — the scan name only
+    replaces a clearly garbled original name. The scan crop
+    is the clearer look at the digits, so its price wins for
+    a matching item; an item only one reading found is kept
+    (a line at the page edge can be cropped out, a faint line
+    can be missed in the full photo). Order follows the
+    original reading first. */
 export function mergeVisionItems(
   original: VisionItem[], scan: VisionItem[],
 ): VisionItem[] {
@@ -604,12 +620,35 @@ export function mergeVisionItems(
     if (i < 0) return it;
     used.add(i);
     const hit = scan[i];
+    /* Original name wins unless it is clearly the garbled
+       squash of the scan name (clean-score gap >= 4, the
+       same bar as dedupeGarbledDuplicates). */
     const product = cleanNameScore(hit.product)
-      > cleanNameScore(it.product) ? hit.product : it.product;
+      - cleanNameScore(it.product) >= 4 ? hit.product : it.product;
     return { product, price: hit.price };
   });
   scan.forEach((s, si) => { if (!used.has(si)) out.push(s); });
   return dedupeGarbledDuplicates(out);
+}
+
+/** Do the original and scan readings agree on prices? Both
+    must have found items and every matched pair must carry
+    the same price. Agreement is strong evidence on its own,
+    so the caller can skip the zoomed price-crop verify call
+    (which could itself misread and overwrite a good price)
+    when OCR found nothing to cross-check. */
+export function visionReadingsAgree(
+  original: VisionItem[], scan: VisionItem[],
+): boolean {
+  if (!original.length || !scan.length) return false;
+  let matched = 0;
+  for (const it of original) {
+    const hit = scan.find((s) => fuzzySameName(it.product, s.product));
+    if (!hit) continue;
+    if (hit.price !== it.price) return false;
+    matched++;
+  }
+  return matched > 0;
 }
 
 export type VisionData = {

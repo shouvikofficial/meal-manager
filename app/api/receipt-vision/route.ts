@@ -20,10 +20,12 @@ export const maxDuration = 60;
    successful answer with no items — the client shows the
    not-a-list message instead of falling back. */
 
-/* 20 per 10 min: one photo legitimately uses two calls
-   (original + CamScanner-like scan crop, sent in parallel
-   with a client stagger past the 500ms minimum gap). */
-const limiter = new TranscribeRateLimiter(20, 10 * 60 * 1000, 500);
+/* 30 per 10 min: one photo legitimately uses two calls
+   (original + CamScanner-like scan crop, always both, sent
+   in parallel with a client stagger past the 500ms minimum
+   gap) and sometimes a third price-crop verify — so about
+   ten photos per 10 minutes per member. */
+const limiter = new TranscribeRateLimiter(30, 10 * 60 * 1000, 500);
 
 function answer(body: Record<string, unknown>, status = 200) {
   return NextResponse.json(body, {
