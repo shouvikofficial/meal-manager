@@ -78,6 +78,9 @@ export async function POST(req: Request) {
     if (result.code === "rate_limited")
       return answer({ ok: false, code: "rate_limited",
         message: "Too many receipt tries. Please wait a little, or write it." }, 429);
+    if (result.code === "auth" || result.code === "model")
+      return answer({ ok: false, code: result.code,
+        message: "Receipt reading is not working right now. Please write it, or try again later." }, 502);
     return answer({ ok: false, code: "failed",
       message: "Could not read the receipt. Please try again or write it." }, 502);
   }

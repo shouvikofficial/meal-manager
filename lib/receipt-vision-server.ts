@@ -201,9 +201,26 @@ export function parseVisionContent(content: unknown): VisionParse | null {
   return { isList: true, items, priceChecked };
 }
 
+export type VisionErrorCode =
+  | "not_configured" | "rate_limited" | "auth" | "model" | "failed";
 export type VisionResult =
   | { ok: true; isList: boolean; items: ReceiptItem[]; priceChecked: boolean }
-  | { ok: false; code: "not_configured" | "rate_limited" | "failed" };
+  | { ok: false; code: VisionErrorCode };
+
+/** Distinct Groq failure codes so the UI can say the real
+    cause instead of a generic "could not read": 429 = quota /
+    rate limit (wait), 401/403 = key problem, 400/404 with a
+    model error = the configured model is gone/renamed.
+    Everything else stays "failed". Pure, unit-tested. */
+export function groqVisionErrorCode(
+  status: number, bodyText = "",
+): VisionErrorCode {
+  if (status === 429) return "rate_limited";
+  if (status === 401 || status === 403) return "auth";
+  if ((status === 400 || status === 404)
+      && /model/i.test(bodyText)) return "model";
+  return "failed";
+}
 
 /** Call Groq Vision. fetch is injectable for tests. The key is
     passed in by the route from process.env and is only ever sent
@@ -237,8 +254,12 @@ export async function readReceiptWithGroq(opts: {
   } catch {
     return { ok: false, code: "failed" };
   }
-  if (res.status === 429) return { ok: false, code: "rate_limited" };
-  if (!res.ok) return { ok: false, code: "failed" };
+  if (!res.ok) {
+    // Body is only scanned for the word "model" — never logged
+    // or returned (it can echo request details).
+    const bodyText = await res.text().catch(() => "");
+    return { ok: false, code: groqVisionErrorCode(res.status, bodyText) };
+  }
   const data = await res.json().catch(() => null) as
     { choices?: { message?: { content?: unknown } }[] } | null;
   const parsed = parseVisionContent(data?.choices?.[0]?.message?.content);

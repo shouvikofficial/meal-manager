@@ -6,7 +6,7 @@ import {
   shouldRetryVoiceCommand, mergeVoiceCommand,
   type VoiceLang, type VoiceCommand, type VoiceItem,
 } from "../lib/voice-parse";
-import { parseReceiptText, receiptAttemptScore, receiptItemKnown } from "../lib/receipt-parse";
+import { parseReceiptText, receiptAttemptScore, receiptItemKnown, cleanOcrRescue } from "../lib/receipt-parse";
 import {
   VISION_MAX_PX, VISION_MAX_BYTES, VISION_TARGET_BYTES,
   VISION_QUALITY_LADDER,
@@ -4029,18 +4029,32 @@ function AddPurchase({ view, act, busy, done }: any) {
             .catch(() => null);
           if (ocrCancelledRef.current) return;
           const ocrBest = ocrDone && "r" in ocrDone ? ocrDone.r?.best : null;
-          if (ocrBest && (ocrBest.items.length > 0 || ocrBest.total)) {
-            showReceiptResult(ocrBest);
+          /* OCR rescue only when clean + grocery-like at decent
+             confidence (2026-12-31: vision quota exhausted, OCR
+             filled one garbled "Ari X 84" for Peyaj 50/Alu 20).
+             Garbage must never fill the form — the real vision
+             error below is shown instead. */
+          const rescue = cleanOcrRescue(ocrBest,
+            ocrDone && "r" in ocrDone ? ocrDone.r?.attempts ?? [] : []);
+          if (rescue) {
+            showReceiptResult(rescue);
             return;
           }
           diag.push("ocr:0");
           setOcr("idle");
-          showOcrNote(t(outcome === "not-list"
-            ? "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."
-            : (pre as Preprocessed | null)?.quality.poor
-              ? "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."
-              : "Could not read this photo. Take a clear, straight photo, or write it.")
-            + ` (${diag.join(" ")})`, "error");
+          /* Say the real cause prominently, diagnostic code
+             kept at the end for reporting back. */
+          const diagText = diag.join(" ");
+          showOcrNote(t(/rate_limited/.test(diagText)
+            ? "Too many receipt tries just now. Please wait a few minutes, then try again — or write it."
+            : /:(auth|model|not_configured)\b/.test(diagText)
+              ? "Receipt reading is not working right now. Please write it, or try again later."
+              : outcome === "not-list"
+                ? "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."
+                : (pre as Preprocessed | null)?.quality.poor
+                  ? "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."
+                  : "Could not read this photo. Take a clear, straight photo, or write it.")
+            + ` (${diagText})`, "error");
           return;
         } catch {
           if (ocrCancelledRef.current) return;
@@ -4056,7 +4070,15 @@ function AddPurchase({ view, act, busy, done }: any) {
          reading (prepare may not have run on the fast path). */
       if (!pre && (ocrDone.r.best.conf ?? 0) < 55)
         await getPre().catch(() => null);
-      showReceiptResult(ocrDone.r.best);
+      /* Same clean-rescue gate offline / vision unavailable:
+         garbled OCR never fills the form. */
+      const rescue = cleanOcrRescue(ocrDone.r.best, ocrDone.r.attempts);
+      if (rescue) { showReceiptResult(rescue); return; }
+      setOcr("idle");
+      showOcrNote(t(navigator.onLine === false
+        ? "No internet, and this photo could not be read on the phone. Please connect and try again, or write it."
+        : "Could not read this photo. Take a clear, straight photo, or write it.")
+        + " (ocr:0)", "error");
     } catch (e: any) {
       if (ocrCancelledRef.current) return;
       setOcr("idle");

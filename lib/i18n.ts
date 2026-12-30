@@ -343,6 +343,12 @@ export const BN: Record<string, string> = {
     "এই ছবি HEIC, এই ব্রাউজার খুলতে পারছে না। JPG হিসেবে ছবি তুলুন, অথবা লিখে দিন।",
   "Could not read this photo. Take a clear, straight photo, or write it.":
     "এই ছবি পড়া যায়নি। পরিষ্কার, সোজা করে ছবি তুলুন, অথবা লিখে দিন।",
+  "Too many receipt tries just now. Please wait a few minutes, then try again — or write it.":
+    "এখন অনেকবার রসিদ পড়ার চেষ্টা হয়েছে। কয়েক মিনিট অপেক্ষা করে আবার চেষ্টা করুন — অথবা লিখে দিন।",
+  "Receipt reading is not working right now. Please write it, or try again later.":
+    "রসিদ পড়া এখন কাজ করছে না। লিখে দিন, অথবা পরে আবার চেষ্টা করুন।",
+  "No internet, and this photo could not be read on the phone. Please connect and try again, or write it.":
+    "ইন্টারনেট নেই, আর এই ছবি ফোনে পড়া যায়নি। ইন্টারনেট চালু করে আবার চেষ্টা করুন, অথবা লিখে দিন।",
   "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it.":
     "এই ছবিতে লেখা খুব ছোট বা অস্পষ্ট। কাছে থেকে, সোজা করে, ভালো আলোতে ছবি তুলুন — অথবা লিখে দিন।",
   "The photo was a little unclear, so please check the items and prices carefully. A closer, straight photo in good light reads better.":

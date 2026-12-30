@@ -16,7 +16,7 @@ import {
   shouldRetryVoice, mergeVoiceParse,
   parseVoiceCommand, shouldRetryVoiceCommand, mergeVoiceCommand,
 } from "../lib/voice-parse.ts";
-import { parseReceiptText } from "../lib/receipt-parse.ts";
+import { parseReceiptText, cleanOcrRescue } from "../lib/receipt-parse.ts";
 import {
   cleanTranscribeLang, audioFileProblem, buildGroqForm,
   transcribeWithGroq, TranscribeRateLimiter, GROQ_WHISPER_MODEL,
@@ -24,6 +24,7 @@ import {
 } from "../lib/transcribe-server.ts";
 import {
   imageFileProblem, imageMime, buildGroqVisionBody, parseVisionContent,
+  groqVisionErrorCode,
   readReceiptWithGroq, GROQ_VISION_MODEL, MAX_IMAGE_BYTES,
 } from "../lib/receipt-vision-server.ts";
 import {
@@ -2264,6 +2265,58 @@ ok("receipt parse: handwritten English Peyaj/Alu, tk misreads, fuzzy Roman names
     fetchFn: async () => new Response("{}", { status: 429 }),
   });
   assert.deepEqual(limited, { ok: false, code: "rate_limited" });
+  // Distinct Groq error codes: quota vs key vs model.
+  assert.equal(groqVisionErrorCode(429, ""), "rate_limited");
+  assert.equal(groqVisionErrorCode(401, ""), "auth");
+  assert.equal(groqVisionErrorCode(403, ""), "auth");
+  assert.equal(groqVisionErrorCode(404, "model not found"), "model");
+  assert.equal(groqVisionErrorCode(400, "invalid model"), "model");
+  assert.equal(groqVisionErrorCode(400, "bad image"), "failed");
+  assert.equal(groqVisionErrorCode(500, ""), "failed");
+  const authRes = await readReceiptWithGroq({
+    apiKey: "test-key", image: img, mime: "image/jpeg",
+    fetchFn: async () => new Response("{}", { status: 401 }),
+  });
+  assert.deepEqual(authRes, { ok: false, code: "auth" });
+  const modelRes = await readReceiptWithGroq({
+    apiKey: "test-key", image: img, mime: "image/jpeg",
+    fetchFn: async () => new Response(
+      JSON.stringify({ error: { message: "model decommissioned" } }),
+      { status: 400 }),
+  });
+  assert.deepEqual(modelRes, { ok: false, code: "model" });
+
+  // OCR rescue gate: garble never fills the form.
+  assert.equal(cleanOcrRescue(
+    { items: [{ product: "Ari X", price: 84 }], total: null, conf: 60 }),
+    null, "garbled single OCR line rejected even at conf 60");
+  assert.equal(cleanOcrRescue(
+    { items: [{ product: "Peyaj", price: 50 }], total: null, conf: 20 }),
+    null, "low-confidence rescue rejected");
+  assert.deepEqual(cleanOcrRescue(
+    { items: [{ product: "Peyaj", price: 50 },
+      { product: "Alu", price: 20 }], total: null, conf: 45 })
+    .items.map((it) => [it.product, it.price]),
+    [["Peyaj", 50], ["Alu", 20]], "clean known rescue kept");
+  assert.deepEqual(cleanOcrRescue(
+    { items: [{ product: "পেঁয়াজ আলু", price: 100 },
+      { product: "ডিম", price: 50 }], total: null, conf: 37 })
+    .items.map((it) => [it.product, it.price]),
+    [["পেঁয়াজ আলু", 100], ["ডিম", 50]], "Bangla handwriting rescue kept");
+  assert.equal(cleanOcrRescue(
+    { items: [{ product: "Detergent", price: 250 }], total: null, conf: 80 }),
+    null, "single unknown item not rescued");
+  assert.deepEqual(cleanOcrRescue(
+    { items: [{ product: "Detergent", price: 250 },
+      { product: "Shampoo", price: 180 }], total: null, conf: 80 })
+    .items.length, 2, "two clean printed lines rescued");
+  assert.equal(cleanOcrRescue(
+    { items: [], total: 750, conf: 40 }), null,
+    "weak total-only rescue rejected");
+  assert.deepEqual(cleanOcrRescue(
+    { items: [], total: 750, conf: 70 }),
+    { items: [], total: 750, conf: 70 }, "strong total rescue kept");
+
   const badJson = await readReceiptWithGroq({
     apiKey: "k", image: img, mime: "image/jpeg",
     fetchFn: async () => new Response(JSON.stringify(

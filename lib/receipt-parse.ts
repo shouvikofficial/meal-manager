@@ -340,3 +340,74 @@ export function receiptAttemptScore(items: ReceiptItem[], conf: number): number 
   }
   return score;
 }
+
+/* OCR rescue gate (2026-12-31): when vision fails (Groq quota
+   exhausted after heavy testing), the on-device OCR best pass
+   used to fill the form with ANY gated line — the Peyaj 50 /
+   Alu 20 note came back as one garbled item "Ari X 84". A
+   rescue reading is only shown when its names are clean and
+   grocery-like at decent confidence; otherwise the caller
+   shows the real vision error (wait / try again) instead of
+   garbage the user might save. Vision stays primary; this
+   only governs the OCR-only fallback. */
+function cleanRescueName(product: string): boolean {
+  const name = String(product ?? "").trim();
+  if (name.length < 2 || name.length > 40) return false;
+  if (/[0-9০-৯]/.test(name)) return false;
+  if (/[^\p{L}\p{M}\s,()\-/]/u.test(name)) return false;
+  const tokens = name.split(/[\s,]+/).filter(Boolean);
+  if (tokens.length === 0 || tokens.length > 4) return false;
+  for (const tok of tokens) {
+    if (/^[a-zA-Z]+$/.test(tok)) {
+      // "Ari X": a 1-2 letter Latin fragment is a misread, not
+      // an item (known short names like "Cha"/"Gas" are 3+).
+      if (tok.length < 3) return false;
+      if (tok.length >= 4 && !/[aeiou]/i.test(tok)) return false;
+    } else if (tok.length < 2) return false;
+  }
+  return true;
+}
+export type OcrRescue = {
+  items: ReceiptItem[]; total: number | null; conf: number;
+};
+/** Filter an OCR-only result down to a trustworthy rescue, or
+    null when nothing clean remains. A single rescued item must
+    be a known grocery (one unknown line is exactly how garble
+    slipped in); with 2+ clean lines, clean unknown names are
+    kept (printed receipts). Confidence must be decent, unless
+    2+ known items corroborate across passes. A total alone
+    needs strong confidence. Identical lines are kept. */
+export function cleanOcrRescue(
+  best: { items: ReceiptItem[]; total: number | null; conf?: number }
+    | null | undefined,
+  attempts: { items: ReceiptItem[]; conf: number }[] = [],
+): OcrRescue | null {
+  if (!best) return null;
+  const conf = best.conf ?? 0;
+  const clean = (best.items ?? []).filter((it) =>
+    it.price >= 10 && it.price <= 100000 && cleanRescueName(it.product));
+  const known = clean.filter((it) => receiptItemKnown(it.product));
+  const corroborated = new Set<string>();
+  for (const a of attempts) for (const it of a.items) {
+    const key = it.product.replace(/[\s,]+/g, " ").trim().toLowerCase();
+    if (attempts.filter((x) => x.items.some((y) =>
+      y.product.replace(/[\s,]+/g, " ").trim().toLowerCase() === key
+      && y.price === it.price)).length >= 2)
+      corroborated.add(key);
+  }
+  const decent = conf >= 40
+    || (conf >= 35 && known.length >= 1)
+    || corroborated.size >= 2;
+  if (!decent) return null;
+  let items = clean;
+  if (items.length === 1 && !receiptItemKnown(items[0].product))
+    items = [];
+  if (items.length === 0) {
+    // Total alone only on a strong reading.
+    return best.total && conf >= 55
+      ? { items: [], total: best.total, conf } : null;
+  }
+  return { items,
+    total: items.length === (best.items ?? []).length ? best.total : null,
+    conf };
+}
