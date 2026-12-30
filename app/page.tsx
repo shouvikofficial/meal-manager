@@ -3093,6 +3093,8 @@ function AddPurchase({ view, act, busy, done }: any) {
   const [voiceLang, setVoiceLang] = useState<VoiceLang>(LANG === "bn" ? "bn" : "en");
   const [listenLang, setListenLang] = useState<VoiceLang>(voiceLang);
   const [retrying, setRetrying] = useState(false);
+  /* Seconds left to keep talking during a pause (null = speaking). */
+  const [voiceCountdown, setVoiceCountdown] = useState<number | null>(null);
   const recRef = useRef<any>(null);
   const stoppedRef = useRef(false);
   /* iPhone fallback recording (no SpeechRecognition in Safari):
@@ -3179,27 +3181,86 @@ function AddPurchase({ view, act, busy, done }: any) {
     const rec = new SR();
     recRef.current = rec;
     rec.lang = voiceRecognizerLang(lang);
+    /* Slow speakers pause between items ("পেঁয়াজ বিশ টাকা … রসুন
+       পঞ্চাশ টাকা"): continuous + interim keeps listening through
+       pauses, auto-restart survives the browser ending the session
+       (onend / no-speech), and we only finish on Stop or ~5 seconds
+       of silence after the last speech. Transcript accumulates. */
+    rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     let finalText = "";
     let micBlocked = false;
+    let done = false;
+    let heard = false;
+    let expired = false;
+    let stoppedSeenAt = 0;
+    let lastRestartAt = 0;
+    const startedAt = Date.now();
+    let lastSpeechAt = startedAt;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.clearInterval(timer);
+      setVoiceCountdown(null);
+      applyVoiceTranscript(finalText.trim(), lang, attempt, first, micBlocked,
+        (other, f) => listen(other, 1, f));
+    };
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      if (stoppedRef.current) {
+        if (!stoppedSeenAt) stoppedSeenAt = now;
+        else if (now - stoppedSeenAt >= 1_200) finish();
+        return;
+      }
+      const quietFor = now - lastSpeechAt;
+      if (heard && quietFor >= 5_000) {
+        expired = true;
+        try { rec.stop(); } catch { finish(); }
+        window.setTimeout(finish, 900); // if onend never comes
+      } else if (!heard && now - startedAt >= 12_000) {
+        expired = true;
+        try { rec.stop(); } catch { finish(); }
+        window.setTimeout(finish, 900);
+      } else if (heard && quietFor >= 1_500) {
+        setVoiceCountdown(Math.max(1, Math.ceil((5_000 - quietFor) / 1_000)));
+      }
+    }, 250);
     rec.onresult = (e: any) => {
       let interim = "";
-      for (const r of e.results) {
-        if (r.isFinal) finalText += r[0].transcript;
+      for (let i = e.resultIndex ?? 0; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText += (finalText ? " " : "") + r[0].transcript.trim();
         else interim += r[0].transcript;
       }
-      setTranscript((finalText + interim).trim());
+      if ((finalText + interim).trim()) {
+        heard = true;
+        lastSpeechAt = Date.now();
+        setVoiceCountdown(null);
+      }
+      setTranscript((finalText + (interim ? " " + interim : "")).trim());
     };
     rec.onerror = (e: any) => {
       micBlocked = e?.error === "not-allowed" || e?.error === "service-not-allowed";
+      /* no-speech / aborted / network: onend follows and we restart. */
     };
-    rec.onend = () =>
-      applyVoiceTranscript(finalText.trim(), lang, attempt, first, micBlocked,
-        (other, f) => listen(other, 1, f));
+    rec.onend = () => {
+      if (done) return;
+      if (stoppedRef.current || micBlocked || expired) { finish(); return; }
+      const wait = Math.max(0, 300 - (Date.now() - lastRestartAt));
+      window.setTimeout(() => {
+        if (done || stoppedRef.current || expired) return;
+        lastRestartAt = Date.now();
+        try { rec.start(); } catch { /* timer will finish it */ }
+      }, wait);
+    };
     setListenLang(lang);
     try { rec.start(); setVoice("listening"); }
-    catch { setVoice("error"); setVoiceNote(t("Could not hear clearly. Please try again or write it.")); }
+    catch {
+      window.clearInterval(timer);
+      setVoice("error");
+      setVoiceNote(t("Could not hear clearly. Please try again or write it."));
+    }
   };
   /* Send one recorded clip to our server, which writes it down
      (Groq Whisper, key stays on the server). Returns the text, or
@@ -3243,8 +3304,9 @@ function AddPurchase({ view, act, busy, done }: any) {
   };
   /* iPhone path: same tap → listening bar → Stop/auto-stop UX, but
      the clip is recorded and written down by the server. Auto-stop
-     after a short silence once speech was heard; hard stop at
-     15 seconds; nothing heard in 7 seconds ends without uploading. */
+     after ~4 seconds of silence once speech was heard (slow
+     speakers pause between items); hard stop at 30 seconds;
+     nothing heard in 7 seconds ends without uploading. */
   const recordVoice = async (
     lang: VoiceLang, attempt: number, first: VoiceCommand | null,
   ) => {
@@ -3292,6 +3354,7 @@ function AddPurchase({ view, act, busy, done }: any) {
     let lastLoudAt = startedAt;
     const cleanup = () => {
       window.clearInterval(watcher);
+      setVoiceCountdown(null);
       try { audioCtx?.close(); } catch { /* noop */ }
       stream.getTracks().forEach((tr: any) => tr.stop());
       if (mediaRecRef.current === recorder) mediaRecRef.current = null;
@@ -3349,17 +3412,22 @@ function AddPurchase({ view, act, busy, done }: any) {
           let peak = 0;
           for (const v of buf) peak = Math.max(peak, Math.abs(v - 128) / 128);
           const now = Date.now();
-          if (peak > 0.07) { heardSpeech = true; lastLoudAt = now; }
-          if (now - startedAt >= 15_000) finish();
-          else if (heardSpeech && now - lastLoudAt >= 1_800
+          if (peak > 0.07) {
+            heardSpeech = true; lastLoudAt = now; setVoiceCountdown(null);
+          }
+          if (now - startedAt >= 30_000) finish();
+          else if (heardSpeech && now - lastLoudAt >= 4_000
               && now - startedAt >= 1_200) finish();
           else if (!heardSpeech && now - startedAt >= 7_000) finish();
+          else if (heardSpeech && now - lastLoudAt >= 1_500)
+            setVoiceCountdown(Math.max(1,
+              Math.ceil((4_000 - (now - lastLoudAt)) / 1_000)));
         }, 120);
       } else {
-        watcher = window.setTimeout(finish, 15_000);
+        watcher = window.setTimeout(finish, 30_000);
       }
     } catch {
-      watcher = window.setTimeout(finish, 15_000);
+      watcher = window.setTimeout(finish, 30_000);
     }
     try {
       recorder.start(250);
@@ -3373,6 +3441,7 @@ function AddPurchase({ view, act, busy, done }: any) {
   const startVoice = () => {
     stoppedRef.current = false;
     setRetrying(false); setTranscript(""); setVoiceNote("");
+    setVoiceCountdown(null);
     listen(voiceLang, 0, null);
   };
   /* Receipt photo: vision AI first when online (shrunk photo to
@@ -3802,6 +3871,8 @@ function AddPurchase({ view, act, busy, done }: any) {
               <span className="voice-text">
                 <b>{voice === "transcribing"
                   ? t("Writing down what you said…")
+                  : voiceCountdown != null
+                  ? t("Say more… {seconds}", { seconds: voiceCountdown })
                   : retrying
                   ? t(listenLang === "bn"
                     ? "Again in Bangla… say it"

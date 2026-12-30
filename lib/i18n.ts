@@ -285,6 +285,7 @@ export const BN: Record<string, string> = {
   "Say it to add": "বলে যোগ করুন",
   "Say item and price, like “Rice 500 taka”": "জিনিস আর দাম বলুন, যেমন “চাল ৫০০ টাকা”",
   "Listening… say item and price": "শুনছি… জিনিস আর দাম বলুন",
+  "Say more… {seconds}": "আরও বলুন… {seconds}",
   "Stop": "থামুন",
   "Voice language": "ভয়েসের ভাষা",
   "Again in Bangla… say it": "বাংলায় আবার বলুন",
