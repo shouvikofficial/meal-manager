@@ -18,7 +18,7 @@ import {
   dedupeGarbledDuplicates, assessPhotoQuality,
   receiptItemsGarbled, closerPhotoWarning, fuzzySameName,
   type PhotoQuality,
-  inkThreshold, scanCropBox, scanLevelsLut, unsharpGray,
+  inkThreshold, writingBand, scanCropBox, scanLevelsLut, unsharpGray,
   combineVisionData, visionReadingsAgree,
 } from "../lib/receipt-photo";
 import {
@@ -2986,8 +2986,9 @@ type Preprocessed = {
   makeGray: () => Promise<Blob>;
   makeThresh: () => Promise<Blob>;
   makeBig: () => Promise<Blob>;
-  /* CamScanner-like version sent to Groq Vision IN PARALLEL
-     with the original: auto-cropped to the writing band,
+  /* CamScanner-like version for Groq Vision (the best single
+     image when writing is small in the page): auto-cropped
+     to the writing band,
      grayscale (colour cast gone), levels-stretched so paper
      is white, sharpened, JPEG q0.85 ~300-500 KB. Raw camera
      photos are shadowed/low-contrast with the writing small
@@ -3055,10 +3056,10 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
         else groups.push({ top: y, bottom: y, ink: rowInk[y] });
       }
     }
-    const usable = groups.filter((g) => g.bottom - g.top > H * 0.02);
-    const band = usable
-      .filter((g) => g.top > H * 0.1 || usable.length === 1)
-      .sort((a, b) => b.ink - a.ink)[0] ?? usable[0];
+    /* Span every usable group below a separated top header —
+       densest-group-only cropped long receipts / far-apart
+       lines down to one group and lost the rest. */
+    const band = writingBand(groups, H);
     if (band) { minY = band.top; maxY = band.bottom; }
     /* Column bounds from the writing band ONLY: the printed
        Day/Date header lines span the full page width and used
@@ -3785,7 +3786,7 @@ function AddPurchase({ view, act, busy, done }: any) {
           ? " " + t("The photo was a little unclear, so please check the items and prices carefully. A closer, straight photo in good light reads better.")
           : "";
         if (warning === "alone") {
-          setVoiceItems(null);
+          setVoiceItems(null); setReceiptTotal(null);
           showOcrNote(t("The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."), "error");
           return;
         }
@@ -3797,7 +3798,7 @@ function AddPurchase({ view, act, busy, done }: any) {
         } else if (parsed.items.length === 1) {
           setProduct(parsed.items[0].product);
           setPrice(String(parsed.items[0].price));
-          setVoiceItems(null);
+          setVoiceItems(null); setReceiptTotal(null);
           showOcrNote(t("Filled from the receipt. Please check, then tap Add.")
             + closerNote);
         } else if (parsed.total) {
@@ -3935,17 +3936,13 @@ function AddPurchase({ view, act, busy, done }: any) {
       const ocrPromise = runOcr().then(
         (r) => ({ r }), (e) => ({ e }));
       /* 2) Vision AI first when online: handwritten Bangla/English
-         reads far better than on-device OCR. TWO readings in
-         parallel — the original shrunk photo AND a CamScanner-
-         like scan crop (writing band cropped, paper white,
-         sharpened). A raw camera photo alone kept coming back
-         unreadable / "not a list" (tiny grey writing in a big
-         page) while its CamScanner version read fine; the scan
-         crop is that version, made here. Items from either
-         reading win and merge (scan price wins a match); a
-         certificate says not-a-list in both, so it still never
-         becomes items. No key / limit / network on both falls
-         through to the on-device OCR passes. */
+         reads far better than on-device OCR. ONE call on the
+         best image (scan crop when writing is small in the
+         page, else the original); the other image is tried
+         once only if the first finds no items. A certificate
+         says not-a-list and stays that way — no OCR rescue.
+         No key / limit / network falls through to the clean
+         on-device OCR rescue below. */
       if (typeof navigator === "undefined" || navigator.onLine !== false) {
         const tryVision = async (blob: Blob): Promise<any> => {
           const form = new FormData();
@@ -4050,24 +4047,28 @@ function AddPurchase({ view, act, busy, done }: any) {
             });
             return;
           }
-          /* Both vision readings failed / said not-a-list, but
-             on-device OCR (strict gate: certificates yield no
-             items) found a list — show it instead of erroring.
-             This was the raw-camera dead end. */
-          const ocrDone = await withTimeout(ocrPromise, 60000, "ocr")
-            .catch(() => null);
-          if (ocrCancelledRef.current) return;
-          const ocrBest = ocrDone && "r" in ocrDone ? ocrDone.r?.best : null;
-          /* OCR rescue only when clean + grocery-like at decent
-             confidence (2026-12-31: vision quota exhausted, OCR
-             filled one garbled "Ari X 84" for Peyaj 50/Alu 20).
-             Garbage must never fill the form — the real vision
-             error below is shown instead. */
-          const rescue = cleanOcrRescue(ocrBest,
-            ocrDone && "r" in ocrDone ? ocrDone.r?.attempts ?? [] : []);
-          if (rescue) {
-            showReceiptResult(rescue);
-            return;
+          /* Vision failed (limit / network / empty), but
+             on-device OCR found a clean list — show it instead
+             of erroring. NOT when vision said not-a-list: that
+             is authoritative (certificate etc. must never
+             become items through OCR, and the user should not
+             wait up to 60s for OCR to agree). */
+          if (outcome !== "not-list") {
+            const ocrDone = await withTimeout(ocrPromise, 60000, "ocr")
+              .catch(() => null);
+            if (ocrCancelledRef.current) return;
+            const ocrBest = ocrDone && "r" in ocrDone ? ocrDone.r?.best : null;
+            /* OCR rescue only when clean + grocery-like at decent
+               confidence (2026-12-31: vision quota exhausted, OCR
+               filled one garbled "Ari X 84" for Peyaj 50/Alu 20).
+               Garbage must never fill the form — the real vision
+               error below is shown instead. */
+            const rescue = cleanOcrRescue(ocrBest,
+              ocrDone && "r" in ocrDone ? ocrDone.r?.attempts ?? [] : []);
+            if (rescue) {
+              showReceiptResult(rescue);
+              return;
+            }
           }
           diag.push("ocr:0");
           setOcr("idle");
@@ -4076,13 +4077,19 @@ function AddPurchase({ view, act, busy, done }: any) {
           const diagText = diag.join(" ");
           showOcrNote(t(/rate_limited/.test(diagText)
             ? "Too many receipt tries just now. Please wait a few minutes, then try again — or write it."
-            : /:(auth|model|not_configured)\b/.test(diagText)
-              ? "Receipt reading is not working right now. Please write it, or try again later."
-              : outcome === "not-list"
-                ? "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."
-                : (pre as Preprocessed | null)?.quality.poor
-                  ? "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."
-                  : "Could not read this photo. Take a clear, straight photo, or write it.")
+            : /:signed_out\b/.test(diagText)
+              ? "Please log in first."
+              : /:too_big\b/.test(diagText)
+                ? "This photo is too big. Please choose a smaller photo."
+                : /:bad_image\b/.test(diagText)
+                  ? "Please choose a photo of the receipt."
+                  : /:(auth|model|not_configured)\b/.test(diagText)
+                    ? "Receipt reading is not working right now. Please write it, or try again later."
+                    : outcome === "not-list"
+                      ? "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."
+                      : (pre as Preprocessed | null)?.quality.poor
+                        ? "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."
+                        : "Could not read this photo. Take a clear, straight photo, or write it.")
             + ` (${diagText})`, "error");
           return;
         } catch {

@@ -35,7 +35,7 @@ import {
   heicCodedSize, heicExifOrientation, heicIrotOrientation,
   heicEffectiveOrientation,
   mergeOcrPrices, ocrPriceCheck, priceCropBox,
-  inkThreshold, scanCropBox, scanLevelsLut,
+  inkThreshold, writingBand, scanCropBox, scanLevelsLut,
   unsharpGray, mergeVisionItems, combineVisionData,
   visionReadingsAgree,
   dedupeGarbledDuplicates, assessPhotoQuality,
@@ -2617,6 +2617,40 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   cameraHist[60] = 20000; cameraHist[80] = 10000;
   assert.ok(inkThreshold(cameraHist) <= 115,
     "grey-paper camera photo: ink cut below paper mode");
+  // Writing band spans all groups below a separated header:
+  // densest-group-only lost lines on long receipts / far-apart
+  // handwritten lines (full receipt check, 2026-12-31).
+  assert.deepEqual(writingBand([
+    { top: 100, bottom: 220, ink: 5000 },   // Day/Date header
+    { top: 630, bottom: 760, ink: 9000 },   // পেঁয়াজ, আলু line
+    { top: 820, bottom: 950, ink: 4000 },   // ডিম line
+  ], 1600), { top: 630, bottom: 950 },
+    "separated top header dropped, both lines kept");
+  assert.deepEqual(writingBand([
+    { top: 80, bottom: 180, ink: 3000 },
+    { top: 300, bottom: 500, ink: 9000 },
+    { top: 700, bottom: 900, ink: 8000 },
+    { top: 1100, bottom: 1450, ink: 7000 },
+  ], 1600), { top: 80, bottom: 1450 },
+    "long receipt: every group spans, nothing cropped away");
+  assert.deepEqual(writingBand([
+    { top: 480, bottom: 580, ink: 5000 },
+    { top: 1000, bottom: 1100, ink: 3000 },
+  ], 1600), { top: 480, bottom: 1100 },
+    "far-apart handwritten lines both in band");
+  assert.deepEqual(writingBand([
+    { top: 208, bottom: 248, ink: 131 },    // stray mark above
+    { top: 320, bottom: 700, ink: 22881 },  // the list (98 scan)
+  ], 1051), { top: 320, bottom: 700 },
+    "tiny separated edge group above list dropped");
+  assert.deepEqual(writingBand([
+    { top: 671, bottom: 976, ink: 17640 },  // Peyaj/Alu (54 scan)
+    { top: 1162, bottom: 1273, ink: 437 },  // scribble below
+  ], 1600), { top: 671, bottom: 976 },
+    "tiny separated scribble below list dropped");
+  assert.equal(writingBand([{ top: 10, bottom: 30, ink: 10 }], 1600),
+    null, "tiny stray group -> no band");
+  assert.equal(writingBand([], 1600), null, "no groups -> no band");
   // Writing small in a big page -> tight crop with margin.
   const crop = scanCropBox(1200, 1600,
     { minX: 200, minY: 600, maxX: 850, maxY: 950 });

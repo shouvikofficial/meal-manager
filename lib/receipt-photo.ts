@@ -12,15 +12,15 @@
    fine, at a few hundred KB. It is not the MB: we already
    shrink. So the client now bakes EXIF orientation into the
    pixels, compresses to <=1600px JPEG q0.85 (~300-500 KB),
-   AND always sends BOTH readings in parallel: the original
-   photo (primary for item names — it read details well) and
-   a CamScanner-like version: auto-cropped to the writing
-   band, grayscale (colour cast gone, paper white),
-   levels-stretched and sharpened (clearer digits, so its
-   price wins a match). Scan-only reading regressed name
-   detail (2026-12-31), so neither reading is skipped when
-   the other succeeds. The two readings merge; on-device
-   OCR still cross-checks prices and is the offline fallback.
+   and sends ONE best image to vision: a CamScanner-like
+   version (auto-cropped to the writing band, grayscale,
+   levels-stretched, sharpened) when the writing is small
+   in the page, else the original photo. The other image is
+   tried once only if the first finds no items (dual
+   parallel calls burned Groq free quota 3x per photo and
+   merged two imperfect readings — 2026-12-31 audit).
+   On-device OCR cross-checks prices and is the clean-only
+   offline/failure fallback.
    Everything here is pure so scripts/test-core.mjs can
    unit-test it. */
 
@@ -465,8 +465,9 @@ export type VisionOutcome = "items" | "not-list" | "retry" | "fallback";
 /** What the client does with one /api/receipt-vision answer.
     - items: show them.
     - not-list: isList:false is authoritative (certificate etc.)
-      — show the not-a-list message, NEVER retry or OCR-fallback,
-      so a certificate can never become items.
+      once both images have had their chance — show the
+      not-a-list message, NEVER OCR-rescue it, so a
+      certificate can never become items (and no 60s OCR wait).
     - retry: the model saw a list but extracted nothing, or the
       read failed outright (combineVisionData then lets the
       other parallel reading decide).
@@ -640,6 +641,40 @@ export function inkThreshold(hist: number[]): number {
   let mode = 0;
   for (let v = 1; v < 256; v++) if ((hist[v] ?? 0) > (hist[mode] ?? 0)) mode = v;
   return Math.max(60, Math.min(175, cut, mode - 35));
+}
+
+/** Writing band from ink-row groups (2026-12-31 full check):
+    span ALL usable groups, not just the densest one — a long
+    printed receipt, or a handwritten list whose lines sit far
+    apart, used to crop to the densest group only and silently
+    lose the other lines (the first vision call found items,
+    so the other image was never tried). Only a leading group
+    near the top, clearly separated from what follows (the
+    printed Day/Date header on the user's note paper, a shop
+    header), is dropped; everything below it stays. */
+export function writingBand(
+  groups: { top: number; bottom: number; ink: number }[], h: number,
+): { top: number; bottom: number } | null {
+  const usable = groups.filter((g) => g.bottom - g.top > h * 0.02);
+  if (!usable.length) return null;
+  const totalInk = usable.reduce((a, g) => a + g.ink, 0);
+  /* A separated edge group carrying almost no ink is a header
+     or a scribble above/below the list (the CamScanner notes
+     have both) — including it only shrinks the writing in
+     the crop. A real list line carries a real share of ink. */
+  const stray = (g: { ink: number }) => g.ink < totalInk * 0.03;
+  let start = 0, end = usable.length - 1;
+  while (start < end
+      && ((usable[start].top < h * 0.15
+          && usable[start + 1].top - usable[start].bottom > h * 0.08)
+        || (stray(usable[start])
+          && usable[start + 1].top - usable[start].bottom > h * 0.05)))
+    start++;
+  while (end > start
+      && usable[end].top - usable[end - 1].bottom > h * 0.05
+      && stray(usable[end]))
+    end--;
+  return { top: usable[start].top, bottom: usable[end].bottom };
 }
 
 /** CamScanner-like crop box around the writing bounds, with a
