@@ -7,6 +7,7 @@ import {
   parseBackup,
   migrateToGroups, GROUPS_EPOCH, migrateAccounts, ACCOUNTS_EPOCH, membershipsOf,
   deliverDueReminder, prepareRemind, memberTotalShareCents,
+  money, roundTakaCents, splitShares, migrateWholeTaka, WHOLE_TAKA_EPOCH,
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
@@ -129,21 +130,21 @@ assert(s.groups[0].history.some((h) => h.text.includes("Price: ৳900 → ৳990
 ok("own-entry rule + admin edit with old → new in history");
 
 // Partial payment + receiver confirmation
-// Balances now: Rice 990/4=247.50 each; Oil 400/4=100 each.
-// Shouvik: -347.50, Shihan: 990-247.50-100=642.50, Siam: 400-100-247.50=52.50, Kamal: -347.50
+// Whole taka: Rice 990/4 = 248+248+247+247; Oil 400/4 = 100 each.
+// Shouvik: -348, Shihan: 990-248-100=642, Siam: 400-100-247=53, Kamal: -347
 bal = balances(s.groups[0]);
-assert.equal(bal.get(shouvik.id), -34750);
-assert.equal(bal.get(shihan.id), 64250);
+assert.equal(bal.get(shouvik.id), -34800);
+assert.equal(bal.get(shihan.id), 64200);
 throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: kamal.id, amount: 10 }, SETUP), "no due");
 throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 9999 }, SETUP), "You can pay now");
 applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 100, note: "bKash TrxID TEST1" }, SETUP);
 const pay = s.groups[0].payments[0];
 assert.equal(pay.status, "waiting");
-assert.equal(balances(s.groups[0]).get(shouvik.id), -34750, "waiting payment must not clear due");
+assert.equal(balances(s.groups[0]).get(shouvik.id), -34800, "waiting payment must not clear due");
 throws(() => applyAction(s, shouvik.id, "decidePayment", { id: pay.id, confirm: true }, SETUP), "own payment");
 throws(() => applyAction(s, siam.id, "decidePayment", { id: pay.id, confirm: true }, SETUP), "Only the person");
 applyAction(s, shihan.id, "decidePayment", { id: pay.id, confirm: true }, SETUP);
-assert.equal(balances(s.groups[0]).get(shouvik.id), -24750, "partial payment leaves remaining due");
+assert.equal(balances(s.groups[0]).get(shouvik.id), -24800, "partial payment leaves remaining due");
 ok("partial payment waits, receiver confirms, remaining due stays");
 
 // Confirmed payment is locked: cannot claim again, cannot delete by flatmate, cannot re-decide
@@ -155,7 +156,7 @@ ok("confirmed payment locked for flatmates");
 applyAction(s, kamal.id, "recordPayment", { toId: shihan.id, amount: 50 }, SETUP);
 const pay2 = s.groups[0].payments[0];
 applyAction(s, shihan.id, "decidePayment", { id: pay2.id, confirm: false }, SETUP);
-assert.equal(balances(s.groups[0]).get(kamal.id), -34750);
+assert.equal(balances(s.groups[0]).get(kamal.id), -34700);
 ok("rejected payment keeps the due");
 
 // Calendar totals for Dec 2026: Rice 990 + Oil 400 on 29th
@@ -186,9 +187,9 @@ assert.equal(riceAfter.shares.length, 3);
 assert.equal(riceAfter.shares.reduce((a, x) => a + x.shareCents, 0), 99000, "remaining purchase re-split");
 // Rice 990/3, Oil 400/3, Egg 500/4 (Rahim not in Rice/Oil), Shouvik paid Shihan 100
 bal = balances(s.groups[0]);
-assert.equal(bal.get(shouvik.id), -48834);
-assert.equal(bal.get(shihan.id), 30167);
-assert.equal(bal.get(siam.id), -18833);
+assert.equal(bal.get(shouvik.id), -48900);
+assert.equal(bal.get(shihan.id), 30200);
+assert.equal(bal.get(siam.id), -18800);
 assert.equal(bal.get(rahim.id), 37500);
 throws(() => applyAction(s, null, "login", { email: "k@example.com", password: "secret1" }, SETUP), "not correct");
 // Rejoining starts fresh as a new flatmate
@@ -404,13 +405,13 @@ ok("history older than 2 months removed; money data stays");
   // Sections and records present
   for (const part of ["Flat Manager backup", "Members", "Purchases", "Payments", "History",
     "Name,Role,Paid (৳),Share (৳),Balance",
-    "Shouvik,Main manager,800.00,200.00,Will get back ৳500",
-    "Shihan,Member,0.00,200.00,Has due ৳100",
+    "Shouvik,Main manager,800,200,Will get back ৳500",
+    "Shihan,Member,0,200,Has due ৳100",
     "Date,Item,Price (৳),Paid by,Split between",
-    '2026-12-29,"Rice, basmati",800.00,Shouvik,Shouvik; Shihan; Siam; Kamal',
+    '2026-12-29,"Rice, basmati",800,Shouvik,Shouvik; Shihan; Siam; Kamal',
     "Date,From,To,Amount (৳),Method,Status,Note",
-    "Shihan,Shouvik,100.00,Cash,Confirmed,bKash TrxID BK123",
-    "Siam,Shouvik,50.00,Cash,Waiting for confirmation,",
+    "Shihan,Shouvik,100,Cash,Confirmed,bKash TrxID BK123",
+    "Siam,Shouvik,50,Cash,Waiting for confirmation,",
     "Date,Who,What",
     "Shouvik added Rice, basmati ৳800",
   ]) assert(csv.includes(part), `backup missing: ${part}`);
@@ -1204,7 +1205,7 @@ ok("history older than 2 months removed; money data stays");
   // Price and payment amount typed with Bangla digits + comma
   applyAction(b, bShihan.id, "addExpense",
     { product: "Rice", price: "১,২৩০.৫০", date: "2026-12-30" }, SETUP);
-  assert.equal(b.groups[0].expenses[0].priceCents, 123050);
+  assert.equal(b.groups[0].expenses[0].priceCents, 123100, "1230.50 rounds up to whole 1231");
   applyAction(b, bSiam.id, "recordPayment",
     { toId: bShihan.id, amount: "১০০", method: "bkash" }, SETUP);
   assert.equal(b.groups[0].payments[0].amountCents, 10000);
@@ -1503,6 +1504,88 @@ ok("history older than 2 months removed; money data stays");
     "আপনার মোট খরচ ৳৮০০। শুধু যেসব কেনাকাটায় আপনি আছেন।");
   assert.equal(translate("bn", "Flat total this month"), "এই মাসে ফ্ল্যাটের মোট");
   ok("personal total: 2-of-3 split +500/+500/+0, all-split, payer-not-participant, dues unchanged");
+}
+
+// Whole taka money: .50 up, below down, everywhere
+{
+  assert.equal(roundTakaCents(77238), 77200);
+  assert.equal(roundTakaCents(77250), 77300);
+  assert.equal(roundTakaCents(77249), 77200);
+  assert.equal(money(77238), "৳772");
+  assert.equal(money(77250), "৳773");
+  assert.equal(money(123456), "৳1,235");
+  // Shares are whole taka and add up to the price exactly
+  assert.deepEqual(splitShares(10000, ["a", "b", "c"]).map((x) => x.shareCents),
+    [3400, 3300, 3300]);
+  assert.deepEqual(splitShares(99000, ["a", "b", "c", "d"]).map((x) => x.shareCents),
+    [24800, 24800, 24700, 24700]);
+
+  const q = seedState();
+  const [a, b, c, d] = q.groups[0].members;
+  applyAction(q, null, "createAccount",
+    { memberId: a.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(q, null, "createAccount",
+    { memberId: b.id, email: "whole@example.com", password: "secret1", code: q.groups[0].inviteCode }, SETUP);
+  // New purchase price rounds; history shows whole taka + share range
+  applyAction(q, a.id, "addExpense",
+    { product: "Chicken", price: "772.38", date: "2026-12-30", participantIds: [a.id, b.id, c.id] }, SETUP);
+  let flat = q.groups[0];
+  assert.equal(flat.expenses[0].priceCents, 77200, "772.38 saved as 772");
+  assert.deepEqual(flat.expenses[0].shares.map((x) => x.shareCents), [25800, 25700, 25700]);
+  assert(flat.history[0].text.includes("৳772"), flat.history[0].text);
+  assert(flat.history[0].text.includes("Each person pays ৳257–৳258."), flat.history[0].text);
+  assert(!/৳[0-9,]+\.[0-9]/.test(flat.history[0].text), "no poisha in history");
+  // Edit price .50 rounds up
+  applyAction(q, a.id, "editExpense",
+    { id: flat.expenses[0].id, product: "Chicken", price: "772.50", date: "2026-12-30", participantIds: [a.id, b.id, c.id] }, SETUP);
+  assert.equal(flat.expenses[0].priceCents, 77300, "772.50 saved as 773");
+  assert.equal(flat.expenses[0].shares.reduce((x, y) => x + y.shareCents, 0), 77300);
+  // Payment amount rounds too, and paying the shown due clears it fully
+  const dueLine = whoWillPayWhom(flat).find((x) => x.fromId === b.id && x.toId === a.id);
+  assert.equal(dueLine.amountCents % 100, 0, "due is whole taka");
+  applyAction(q, b.id, "recordPayment",
+    { toId: a.id, amount: String(dueLine.payableCents / 100), method: "cash" }, SETUP);
+  applyAction(q, a.id, "decidePayment", { id: flat.payments[0].id, confirm: true }, SETUP);
+  assert.equal(balances(flat).get(b.id), 0, "paying shown due leaves no tiny leftover");
+  assert(!whoWillPayWhom(flat).some((x) => x.fromId === b.id), "no leftover due line");
+
+  // Old fractional data migrates once: price/shares/payment/history whole,
+  // and the rounded due payment then clears it with nothing left over.
+  const old = seedState();
+  const [oa, ob] = old.groups[0].members;
+  delete old.wholeTakaEpoch;
+  old.groups[0].expenses.push({
+    id: "old1", product: "Rice", priceCents: 154476, payerId: oa.id,
+    shares: [{ memberId: oa.id, shareCents: 77238 }, { memberId: ob.id, shareCents: 77238 }],
+    participants: [oa.id, ob.id], date: "2026-12-29", addedBy: oa.id,
+    createdAt: "2026-12-29T10:00:00.000Z", updatedAt: "2026-12-29T10:00:00.000Z",
+  });
+  old.groups[0].history.push({ id: "oh1", actorId: oa.id, createdAt: "2026-12-29T10:00:00.000Z",
+    text: "Shouvik added Rice ৳1,544.76 (paid by Shouvik). Each person pays ৳772.38." });
+  assert.equal(migrateWholeTaka(old), true);
+  assert.equal(old.wholeTakaEpoch, WHOLE_TAKA_EPOCH);
+  const oflat = old.groups[0];
+  assert.equal(oflat.expenses[0].priceCents, 154500, "1544.76 -> 1545");
+  assert.deepEqual(oflat.expenses[0].shares.map((x) => x.shareCents), [77300, 77200]);
+  assert(oflat.history[0].text.includes("৳1,545"), oflat.history[0].text);
+  assert(oflat.history[0].text.includes("৳772"), oflat.history[0].text);
+  assert.equal(migrateWholeTaka(old), false, "migration runs once only");
+  const odue = whoWillPayWhom(oflat).find((x) => x.fromId === ob.id);
+  assert.equal(odue.amountCents, 77200, "old 772.38 due is now whole 772");
+  // Reminder body shows whole taka in Bangla digits
+  applyAction(old, null, "createAccount",
+    { memberId: oa.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(old, null, "createAccount",
+    { memberId: ob.id, email: "oldb@example.com", password: "secret1", code: old.groups[0].inviteCode }, SETUP);
+  applyAction(old, ob.id, "savePushSubscription", { subscription: {
+    endpoint: "https://push.example.com/whole",
+    keys: { p256dh: Buffer.alloc(65, 4).toString("base64url"),
+            auth: Buffer.alloc(16, 5).toString("base64url") },
+  } }, SETUP);
+  const job = prepareRemind(old, oa.id, ob.id, { pushAvailable: true });
+  assert(job.payload.body.includes("৳৭৭২"), job.payload.body);
+  assert(!job.payload.body.includes("."), "no decimal in notification: " + job.payload.body);
+  ok("whole taka: .50 up/below down, whole shares sum to price, old fractional due migrates and clears fully, history/notification whole");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

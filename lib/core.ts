@@ -91,15 +91,26 @@ export type State = {
   groupsEpoch?: string;
   /** Marker for the one-time move to one account in many flats. */
   accountsEpoch?: string;
+  /** Marker for the one-time move to whole-taka money (no poisha). */
+  wholeTakaEpoch?: string;
 };
 
 export const RESET_EPOCH = "fresh-start-2026-12-29";
 export const GROUPS_EPOCH = "flat-groups-2026-12-30";
 export const ACCOUNTS_EPOCH = "one-account-many-flats-2026-12-30";
+export const WHOLE_TAKA_EPOCH = "whole-taka-2026-12-30";
 export const uid = (): string => randomBytes(9).toString("hex");
 export const nowISO = (): string => new Date().toISOString();
+/** Whole taka only (Shouvik, 2026-12-30): ৳772.38 → ৳772 and
+ *  ৳772.50 → ৳773 (.50 or above rounds up, below rounds down).
+ *  Money is still stored in cents, but every price, share, payment
+ *  and due is a whole number of taka, so the amount shown is always
+ *  the exact amount to pay — paying it clears the due fully, with
+ *  no tiny poisha leftover. */
+export const roundTakaCents = (cents: number): number =>
+  Math.sign(cents) * Math.round(Math.abs(cents) / 100) * 100;
 export const money = (cents: number): string =>
-  "৳" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
+  "৳" + (roundTakaCents(cents) / 100).toLocaleString("en-US");
 const BAD_CODE = "This code is not working. Ask manager for the new flat invite code.";
 /** Bangla digits (০-৯) typed in the app → English digits for storage.
  *  Display conversion lives in lib/i18n.ts; kept local here so the
@@ -212,11 +223,13 @@ export function membershipsOf(root: State, accountId: string | null | undefined)
 }
 export function accountByEmail(root: State, email: string): Account | null {
   migrateAccounts(root);
+  migrateWholeTaka(root);
   return (root.accounts ?? []).find((a) => a.email === email.toLowerCase()) ?? null;
 }
 export function accountOfMember(root: State, member: Member | null): Account | null {
   if (!member) return null;
   migrateAccounts(root);
+  migrateWholeTaka(root);
   if (member.accountId)
     return (root.accounts ?? []).find((a) => a.id === member.accountId) ?? null;
   return member.email ? accountByEmail(root, member.email) : null;
@@ -272,6 +285,7 @@ export function applyOneTimeReset(state: State): boolean {
     state.resetEpoch = RESET_EPOCH;
     changed = true;
   }
+  changed = migrateWholeTaka(state) || changed;
   return changed;
 }
 
@@ -299,6 +313,7 @@ export function seedState(): State {
     resetEpoch: RESET_EPOCH,
     groupsEpoch: GROUPS_EPOCH,
     accountsEpoch: ACCOUNTS_EPOCH,
+    wholeTakaEpoch: WHOLE_TAKA_EPOCH,
   };
 }
 
@@ -348,14 +363,50 @@ function addHistory(state: Flat, actorId: string | null, text: string): void {
   state.history.unshift({ id: uid(), text, actorId, createdAt: nowISO() });
 }
 
+/** Equal split in whole taka: shares always add up to the (rounded)
+ *  price exactly. When it does not divide evenly, the first people
+ *  pay ৳1 more — e.g. ৳100 between 3 = ৳34 + ৳33 + ৳33. */
 export function splitShares(priceCents: number, memberIds: string[]): Share[] {
-  const base = Math.floor(priceCents / memberIds.length);
-  let rest = priceCents - base * memberIds.length;
+  const totalTaka = roundTakaCents(priceCents) / 100;
+  const base = Math.floor(totalTaka / memberIds.length);
+  let rest = totalTaka - base * memberIds.length;
   return memberIds.map((memberId) => {
     const extra = rest > 0 ? 1 : 0;
     if (rest > 0) rest--;
-    return { memberId, shareCents: base + extra };
+    return { memberId, shareCents: (base + extra) * 100 };
   });
+}
+
+/** Rewrite ৳ amounts inside an old history sentence to whole taka. */
+const roundHistoryText = (text: string): string =>
+  text.replace(/৳([0-9,]+(?:\.[0-9]+)?)/g, (_m, amt: string) =>
+    money(Math.round(Number(amt.replace(/,/g, "")) * 100)));
+
+/**
+ * One-time move to whole-taka money (2026-12-30): every old price,
+ * share and payment is rounded (.50 up, below down) and shares are
+ * re-split in whole taka so they still add up to the price. Old
+ * fractional dues become whole taka too, so paying the shown due
+ * clears it fully — no confusing tiny leftover. History amounts are
+ * rounded in the text as well. Idempotent via the epoch marker;
+ * new records are already whole taka (see toCents/splitShares).
+ */
+export function migrateWholeTaka(state: State): boolean {
+  migrateToGroups(state);
+  if (state.wholeTakaEpoch === WHOLE_TAKA_EPOCH) return false;
+  for (const g of state.groups ?? []) {
+    for (const e of g.expenses ?? []) {
+      e.priceCents = roundTakaCents(e.priceCents);
+      const ids = (e.participants?.length ? e.participants
+        : e.shares.map((x) => x.memberId));
+      if (ids.length) e.shares = splitShares(e.priceCents, ids);
+    }
+    for (const pay of g.payments ?? [])
+      pay.amountCents = roundTakaCents(pay.amountCents);
+    for (const h of g.history ?? []) h.text = roundHistoryText(h.text);
+  }
+  state.wholeTakaEpoch = WHOLE_TAKA_EPOCH;
+  return true;
 }
 
 /** Net cents per member: positive = will get back, negative = has due. */
@@ -480,6 +531,7 @@ export function prepareRemind(
 ): RemindJob {
   migrateToGroups(root);
   migrateAccounts(root);
+  migrateWholeTaka(root);
   const flat = flatOfMember(root, actorId);
   if (!flat) fail("Please log in first.");
   const state = flat as Flat;
@@ -605,7 +657,8 @@ function toCents(v: unknown): number {
   // Price/amount may be typed with Bangla digits or a comma (১,২৩০).
   const cleaned = typeof v === "string"
     ? toEnglishDigits(v).replace(/[,\s৳]/g, "") : v;
-  const n = Math.round(Number(cleaned) * 100);
+  // Whole taka: 772.38 is saved as 772, 772.50 as 773.
+  const n = Math.round(Number(cleaned)) * 100;
   if (!Number.isFinite(n) || n <= 0) fail("Please write a correct price.");
   return n;
 }
@@ -648,6 +701,7 @@ export function applyAction(
   const adminEmail = (opts.adminEmail ?? "").trim().toLowerCase();
   migrateToGroups(root);
   migrateAccounts(root);
+  migrateWholeTaka(root);
   pruneHistory(root);
   for (const g of root.groups) ensureMainAdmin(g);
   // Codes are shown with Bangla digits in Bangla mode; accept both.
@@ -1148,7 +1202,11 @@ export function applyAction(
       state.expenses.unshift(e);
       const splitNote = splitIds.length < everyone.length
         ? ` Split between ${namesOf(splitIds)}.` : "";
-      addHistory(state, actor.id, `${actor.name} added ${product} ${money(priceCents)} (paid by ${memberName(state, payerId)}).${splitNote} Each person pays ${money(Math.round(priceCents / splitIds.length))}.`);
+      const shareAmounts = e.shares.map((x) => x.shareCents);
+      const eachNote = Math.min(...shareAmounts) === Math.max(...shareAmounts)
+        ? money(shareAmounts[0])
+        : `${money(Math.min(...shareAmounts))}–${money(Math.max(...shareAmounts))}`;
+      addHistory(state, actor.id, `${actor.name} added ${product} ${money(priceCents)} (paid by ${memberName(state, payerId)}).${splitNote} Each person pays ${eachNote}.`);
       return { message: `${product} added.` };
     }
     const e = state.expenses.find((x) => x.id === clean(args.id));
@@ -1375,6 +1433,7 @@ function startSession(
   replaceToken?: string | null,
 ): string {
   migrateAccounts(root);
+  migrateWholeTaka(root);
   const flat = root.groups.find((g) => g.id === groupId);
   const member = flat?.members.find((m) => m.id === memberId);
   const account = member ? accountOfMember(root, member) : null;
@@ -1394,6 +1453,7 @@ export function memberForToken(root: State, token: string | null): Member | null
   if (!token) return null;
   migrateToGroups(root);
   migrateAccounts(root);
+  migrateWholeTaka(root);
   const sess = root.sessions.find((x) => x.tokenHash === tokenHash(token) && new Date(x.expiresAt) > new Date());
   if (!sess) return null;
   const flat = flatOfMember(root, sess.memberId);
@@ -1452,6 +1512,7 @@ function managerFlat(root: State, actorId: string | null,
   opts: { managerMode?: boolean } = {}): Flat {
   migrateToGroups(root);
   migrateAccounts(root);
+  migrateWholeTaka(root);
   const flat = flatOfMember(root, actorId);
   if (!flat) fail("Please log in first.");
   const state = flat as Flat;
@@ -1660,25 +1721,26 @@ function restoreBackupInto(state: Flat, actor: Member, backup: BackupFile): void
   };
   // Make every named person first, so nothing half-restores.
   for (const m of backup.members) memberFor(m.name);
+  // An old backup may hold poisha amounts: round to whole taka and
+  // re-split, so restored dues are whole taka like everything else.
   const expenses: Expense[] = backup.purchases.map((e) => ({
-    id: uid(), product: e.product, priceCents: e.priceCents,
+    id: uid(), product: e.product, priceCents: roundTakaCents(e.priceCents),
     payerId: memberFor(e.payerName).id,
     participants: e.participants.map((n) => memberFor(n).id),
-    shares: e.shares.map((sh) => ({
-      memberId: memberFor(sh.name).id, shareCents: sh.shareCents,
-    })),
+    shares: splitShares(roundTakaCents(e.priceCents),
+      e.shares.map((sh) => memberFor(sh.name).id)),
     date: e.date, addedBy: memberFor(e.addedByName).id,
     createdAt: e.createdAt, updatedAt: e.updatedAt,
   }));
   const payments: Payment[] = backup.payments.map((p) => ({
     id: uid(), fromId: memberFor(p.fromName).id, toId: memberFor(p.toName).id,
-    amountCents: p.amountCents, note: p.note, method: p.method ?? "cash", status: p.status,
+    amountCents: roundTakaCents(p.amountCents), note: p.note, method: p.method ?? "cash", status: p.status,
     addedBy: memberFor(p.addedByName).id, createdAt: p.createdAt,
     decidedBy: p.decidedByName ? memberFor(p.decidedByName).id : null,
     decidedAt: p.decidedAt,
   }));
   const history: HistoryItem[] = backup.history.map((h) => ({
-    id: uid(), text: h.text,
+    id: uid(), text: roundHistoryText(h.text),
     actorId: h.actorName ? memberFor(h.actorName).id : null,
     createdAt: h.createdAt,
   }));
@@ -1699,6 +1761,7 @@ export function buildBackupCsv(root: State, actorId: string | null,
   opts: { managerMode?: boolean } = {}): string {
   migrateToGroups(root);
   migrateAccounts(root);
+  migrateWholeTaka(root);
   const flat = flatOfMember(root, actorId);
   if (!flat) fail("Please log in first.");
   const state = flat as Flat;
@@ -1709,7 +1772,7 @@ export function buildBackupCsv(root: State, actorId: string | null,
   pruneHistory(root);
   ensureMainAdmin(state);
   const bal = balances(state);
-  const taka = (cents: number) => (cents / 100).toFixed(2);
+  const taka = (cents: number) => String(roundTakaCents(cents) / 100);
   const cell = (v: string | number): string => {
     let s = String(v ?? "");
     // Stop spreadsheet formula tricks from typed names/products/notes.
@@ -1783,6 +1846,7 @@ export function publicView(
 ) {
   migrateToGroups(root);
   migrateAccounts(root);
+  migrateWholeTaka(root);
   pruneHistory(root);
   for (const g of root.groups) ensureMainAdmin(g);
   const adminNeedsSetup =

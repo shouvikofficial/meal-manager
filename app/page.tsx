@@ -17,8 +17,23 @@ let LANG: Lang = "bn";
 const t = (en: string, vars?: Record<string, string | number>) => translate(LANG, en, vars);
 /** Any number/count/code/phone shown on screen, in Bangla digits in bn. */
 const num = (v: string | number) => localizeDigits(LANG, v);
+/* Whole taka everywhere: ৳772.38 shows ৳772, ৳772.50 shows ৳773
+   (.50 or above up, below down; Bangla digits in Bangla mode).
+   The server also stores whole taka, so the shown due is the exact
+   amount to pay and paying it clears the due fully. */
+const roundTakaCents = (c: number): number =>
+  Math.sign(c) * Math.round(Math.abs(c) / 100) * 100;
 const money = (c: number) =>
-  "৳" + num((c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }));
+  "৳" + num((roundTakaCents(c) / 100).toLocaleString("en-US"));
+/* What each person pays in a whole-taka split: one amount, or a
+   ৳33–৳34 range when the price does not divide evenly (shares
+   still add up to the price exactly). */
+const eachShareText = (priceTaka: number, count: number): string => {
+  const total = Math.round(priceTaka);
+  const base = Math.floor(total / Math.max(1, count));
+  const rest = total - base * Math.max(1, count);
+  return rest > 0 ? `${money(base * 100)}–${money((base + 1) * 100)}` : money(base * 100);
+};
 const dateLocale = () => (LANG === "bn" ? "bn-BD-u-nu-beng" : "en-GB");
 const fmtDate = (iso: string) => num(
   new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" }));
@@ -927,8 +942,9 @@ function Avatar({ name, small }: { name: string; small?: boolean }) {
   );
 }
 function BalanceText({ cents }: { cents: number }) {
-  if (cents < 0) return <span style={{ color: "var(--danger)", fontWeight: 700 }}>{t("Due {amount}", { amount: money(-cents) })}</span>;
-  if (cents > 0) return <span style={{ color: "var(--brand-dark)", fontWeight: 700 }}>{t("Will get back {amount}", { amount: money(cents) })}</span>;
+  const whole = roundTakaCents(cents);
+  if (whole < 0) return <span style={{ color: "var(--danger)", fontWeight: 700 }}>{t("Due {amount}", { amount: money(-whole) })}</span>;
+  if (whole > 0) return <span style={{ color: "var(--brand-dark)", fontWeight: 700 }}>{t("Will get back {amount}", { amount: money(whole) })}</span>;
   return <span className="muted">{t("No due")}</span>;
 }
 
@@ -1887,7 +1903,7 @@ function AddPurchase({ view, act, busy, done }: any) {
   const active = view.members.filter((m: any) => m.active);
   const splitCount = splitMode === "all" ? active.length : Math.max(1, selected.length);
   const priceNum = Number(price);
-  const each = price && priceNum > 0 ? money(Math.round((priceNum * 100) / splitCount)) : null;
+  const each = price && priceNum > 0 ? eachShareText(priceNum, splitCount) : null;
   const today = todayStr();
   const yesterday = new Date(Date.now() - 24 * 3600 * 1000).toLocaleDateString("en-CA");
   // Smart suggestions from this flat's own purchases: most bought first,
@@ -1955,6 +1971,7 @@ function AddPurchase({ view, act, busy, done }: any) {
               <span className="price-prefix" aria-hidden="true">৳</span>
               <input id="add-price" className="add-big-input" type="text" inputMode="decimal" value={num(price)}
                 onChange={(e) => setPrice(cleanMoneyInput(e.target.value))}
+                onBlur={() => { if (priceNum > 0) setPrice(String(Math.round(priceNum))); }}
                 placeholder={num("600")} />
             </div>
           </section>
@@ -2023,11 +2040,12 @@ function AddPurchase({ view, act, busy, done }: any) {
 }
 
 function Purchases({ view, name, act, busy, askConfirm }: any) {
+  const PAGE_SIZE = 20;
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<any>({});
   const [query, setQuery] = useState("");
   const [payerFilter, setPayerFilter] = useState("all");
-  const [visibleCount, setVisibleCount] = useState(15);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const canTouch = (e: any) => view.me.isAdmin || e.addedBy === view.me.id;
   const active = view.members.filter((m: any) => m.active);
   const sorted = [...view.expenses].sort((a: any, b: any) =>
@@ -2073,7 +2091,7 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
     const activeIds = active.map((m: any) => m.id);
     setEditId(e.id);
     setForm({
-      product: e.product, price: e.priceCents / 100, date: e.date, payerId: e.payerId,
+      product: e.product, price: Math.round(e.priceCents / 100), date: e.date, payerId: e.payerId,
       splitMode: ids.length < activeIds.length ? "choose" : "all",
       selected: ids.filter((id: string) => activeIds.includes(id)),
     });
@@ -2098,16 +2116,16 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
             <Icon name="search" size={17} />
             <input value={query} autoComplete="off" aria-label={t("Search purchases")}
               placeholder={t("Search item or person…")}
-              onChange={(e) => { setQuery(e.target.value); setVisibleCount(15); }} />
+              onChange={(e) => { setQuery(e.target.value); setVisibleCount(PAGE_SIZE); }} />
             {query && (
               <button type="button" className="purchase-clear" aria-label={t("Clear search")}
-                onClick={() => { setQuery(""); setVisibleCount(15); }}>
+                onClick={() => { setQuery(""); setVisibleCount(PAGE_SIZE); }}>
                 <Icon name="x" size={15} />
               </button>
             )}
           </div>
           <select className="purchase-filter" value={payerFilter} aria-label={t("Who paid?")}
-            onChange={(e) => { setPayerFilter(e.target.value); setVisibleCount(15); }}>
+            onChange={(e) => { setPayerFilter(e.target.value); setVisibleCount(PAGE_SIZE); }}>
             <option value="all">{t("All flatmates")}</option>
             {active.map((m: any) => (
               <option key={m.id} value={m.id}>{m.id === view.me.id ? t("{name} (you)", { name: m.name }) : m.name}</option>
@@ -2117,7 +2135,7 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
         {(query || payerFilter !== "all") && view.expenses.length > 0 && (
           <div className="purchase-tools-note">
             <span>{t("{count} purchases", { count: filtered.length })}</span>
-            <button type="button" onClick={() => { setQuery(""); setPayerFilter("all"); setVisibleCount(15); }}>
+            <button type="button" onClick={() => { setQuery(""); setPayerFilter("all"); setVisibleCount(PAGE_SIZE); }}>
               {t("Clear search")}
             </button>
           </div>
@@ -2187,7 +2205,8 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                               <label htmlFor={`edit-price-${e.id}`}>{t("Price (৳)")}</label>
                               <input id={`edit-price-${e.id}`} type="text" inputMode="decimal"
                                 value={num(form.price ?? "")}
-                                onChange={(ev) => setForm({ ...form, price: cleanMoneyInput(ev.target.value) })} />
+                                onChange={(ev) => setForm({ ...form, price: cleanMoneyInput(ev.target.value) })}
+                                onBlur={() => { if (Number(form.price) > 0) setForm({ ...form, price: String(Math.round(Number(form.price))) }); }} />
                             </div>
                           </div>
                           <div className="add-row add-date-row edit-date-row">
@@ -2220,9 +2239,9 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                           {Number(form.price) > 0 && (
                             <div className="split-preview edit-split-preview">
                               <span className="split-preview-ico"><Icon name="split" size={16} /></span>
-                              <span>{t("Each person pays")} <b>{money(Math.round((Number(form.price) * 100) /
-                                (form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
-                                  : active.length)))}</b> {t("· split between {count} people", {
+                              <span>{t("Each person pays")} <b>{eachShareText(Number(form.price),
+                                form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
+                                  : active.length)}</b> {t("· split between {count} people", {
                                 count: form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
                                   : active.length })}</span>
                             </div>
@@ -2247,14 +2266,14 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
             ))}
         {filtered.length > visible.length && (
           <button type="button" className="payment-show-all"
-            onClick={() => setVisibleCount((c) => c + 15)}>
-            {t("Show more purchases ({count})", { count: filtered.length - visible.length })}
+            onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}>
+            {t("Show {next} more purchases ({count} left)", { next: Math.min(PAGE_SIZE, filtered.length - visible.length), count: filtered.length - visible.length })}
             <Icon name="chevD" size={15} />
           </button>
         )}
-        {visibleCount > 15 && filtered.length > 15 && (
+        {visibleCount > PAGE_SIZE && filtered.length > PAGE_SIZE && (
           <button type="button" className="payment-show-all"
-            onClick={() => setVisibleCount(15)}>
+            onClick={() => setVisibleCount(PAGE_SIZE)}>
             {t("Show less")}
           </button>
         )}
@@ -2273,20 +2292,20 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
   useEffect(() => {
     if (prefill) {
       setFromId(prefill.fromId); setToId(prefill.toId);
-      setAmount(String(payableOf(view, prefill) / 100));
+      setAmount(String(roundTakaCents(payableOf(view, prefill)) / 100));
       clearPrefill();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill, clearPrefill]);
   const payerDues = view.dues.filter((d: any) => d.fromId === fromId);
   useEffect(() => {
-    if (payerDues.length === 1 && !toId) { setToId(payerDues[0].toId); setAmount(String(payableOf(view, payerDues[0]) / 100)); }
+    if (payerDues.length === 1 && !toId) { setToId(payerDues[0].toId); setAmount(String(roundTakaCents(payableOf(view, payerDues[0])) / 100)); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromId]);
   const chosenDue = payerDues.find((d: any) => d.toId === toId);
   const chosenWaiting = chosenDue ? waitingOf(view, chosenDue) : 0;
   const chosenPayable = chosenDue ? payableOf(view, chosenDue) : 0;
-  const amountCents = Math.round(Number(amount) * 100);
+  const amountCents = Math.round(Number(amount)) * 100; // whole taka
   const amountTooMuch = !!chosenDue && Number(amount) > 0 && amountCents > chosenPayable;
   const mine = fromId === view.me.id;
   const receiver = view.members.find((m: any) => m.id === toId);
@@ -2418,7 +2437,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
         {view.dues.length === 0 && <Empty icon="check" title={t("All settled")} text={t("Nobody has any due. Great — the flat money is fully clear.")} />}
         {view.dues.map((d: any, i: number) => (
           <DueRow key={i} view={view} name={name} line={d} act={act} busy={busy}
-            goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(payableOf(view, l) / 100));
+            goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(roundTakaCents(payableOf(view, l)) / 100));
               requestAnimationFrame(() => document.getElementById("record-payment")
                 ?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
         ))}
@@ -2467,7 +2486,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                   <select aria-label={t("Paid to")} value={toId} onChange={(e) => {
                     setToId(e.target.value);
                     const d = payerDues.find((x: any) => x.toId === e.target.value);
-                    if (d) setAmount(String(payableOf(view, d) / 100));
+                    if (d) setAmount(String(roundTakaCents(payableOf(view, d)) / 100));
                   }}>
                     <option value="">{t("Choose a person")}</option>
                     {payerDues.map((d: any) => (
@@ -2501,7 +2520,8 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                   <span className="price-prefix">৳</span>
                   <input id="record-amount" type="text" inputMode="decimal"
                     aria-describedby={amountTooMuch ? "record-amount-error" : undefined}
-                    value={num(amount)} onChange={(e) => setAmount(cleanMoneyInput(e.target.value))} />
+                    value={num(amount)} onChange={(e) => setAmount(cleanMoneyInput(e.target.value))}
+                    onBlur={() => { if (Number(amount) > 0) setAmount(String(Math.round(Number(amount)))); }} />
                 </div>
                 {amountTooMuch ? (
                   <p className="pay-error record-amount-note" id="record-amount-error">
@@ -2554,7 +2574,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                           <button type="button" className="btn ghost record-copy-amount"
                             aria-label={t("Copy amount")} title={t("Copy amount")}
                             disabled={busy || !(Number(amount) > 0)}
-                            onClick={() => copyText(String(Number(amount)), t("Amount copied: {amount}", { amount: money(amountCents) }))}>
+                            onClick={() => copyText(String(Math.round(Number(amount))), t("Amount copied: {amount}", { amount: money(amountCents) }))}>
                             <Icon name="copy" size={15} />{t("Amount")}
                           </button>
                         </div>
@@ -2736,7 +2756,7 @@ function Monthly({ view, name }: any) {
                     className={"cal-day" + (isThisMonth && day === now.getDate() ? " today" : "") + (pickedDay === day ? " picked" : "")}>
                     <span className="cal-num">{num(day)}</span>
                     {info && <><span className="cal-total">{info.myTotal >= 100000
-                      ? num(`৳${(info.myTotal / 100000).toFixed(1).replace(/\.0$/, "")}k`)
+                      ? num(`৳${Math.round(info.myTotal / 100000)}k`)
                       : money(info.myTotal)}</span><span className="cal-dot" /></>}
                   </button>
                 );
@@ -2830,13 +2850,16 @@ function historyInfo(text: string): {
   title: string; detail: string; amount: string; changes: HistoryChange[];
 } {
   const base = { detail: "", amount: "", changes: [] as HistoryChange[] };
+  // Old history may hold poisha amounts: show whole taka only.
+  text = text.replace(/৳([0-9,]+(?:\.[0-9]+)?)/g, (_m, amt: string) =>
+    money(Math.round(Number(amt.replace(/,/g, "")) * 100)));
   let m: RegExpMatchArray | null;
   // Purchase added
-  m = text.match(new RegExp(`^(.+?) added (.+?) ${HISTORY_AMOUNT} \\(paid by (.+?)\\)\\.(?: Split between (.+?)\\.)? Each person pays ${HISTORY_AMOUNT}\\.$`));
+  m = text.match(new RegExp(`^(.+?) added (.+?) ${HISTORY_AMOUNT} \\(paid by (.+?)\\)\\.(?: Split between (.+?)\\.)? Each person pays ${HISTORY_AMOUNT}(?:–${HISTORY_AMOUNT})?\\.$`));
   if (m) return { ...base, kind: "purchase", icon: "receipt", tone: "purchase",
     title: t("{name} added {product}", { name: m[1], product: m[2] }),
     detail: t("Paid by {name}", { name: m[4] }) + " · " +
-      t("Each person pays {amount}", { amount: num(m[6]) }) +
+      t("Each person pays {amount}", { amount: m[7] ? `${num(m[6])}–${num(m[7])}` : num(m[6]) }) +
       (m[5] ? " · " + t("Split: {names}", { names: m[5] }) : ""),
     amount: num(m[3]) };
   // Purchase changed, with old → new values
@@ -3192,9 +3215,9 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
                 {!m.hasAccount && <span className="pill wait">{t("No account yet")}</span>}
               </div>
             </div>
-            <div className={"member-money " + (m.balanceCents < 0 ? "due" : m.balanceCents > 0 ? "back" : "clear")}>
-              <span>{t(m.balanceCents < 0 ? "Has due" : m.balanceCents > 0 ? "Will get back" : "All clear")}</span>
-              <b>{m.balanceCents === 0 ? "✓" : money(Math.abs(m.balanceCents))}</b>
+            <div className={"member-money " + (roundTakaCents(m.balanceCents) < 0 ? "due" : roundTakaCents(m.balanceCents) > 0 ? "back" : "clear")}>
+              <span>{t(roundTakaCents(m.balanceCents) < 0 ? "Has due" : roundTakaCents(m.balanceCents) > 0 ? "Will get back" : "All clear")}</span>
+              <b>{roundTakaCents(m.balanceCents) === 0 ? "✓" : money(Math.abs(m.balanceCents))}</b>
             </div>
             {view.me.isAdmin && !m.isMainAdmin && m.id !== view.me.id && (
               <div className="member-menu-wrap">
