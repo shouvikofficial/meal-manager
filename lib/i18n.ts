@@ -615,7 +615,17 @@ export const BN: Record<string, string> = {
   "Tap the Share button below": "নিচের Share বাটনে ট্যাপ করুন",
   "Tap “Add to Home Screen”": "“Add to Home Screen”-এ ট্যাপ করুন",
   "Tap “Add” — done!": "“Add”-এ ট্যাপ করুন — হয়ে গেল!",
+  "Tap the ⋮ menu at the top right of Chrome":
+    "Chrome-এর উপরে ডানদিকের ⋮ মেনুতে ট্যাপ করুন",
+  "Tap “Install app” (or “Add to Home screen”)":
+    "“Install app”-এ ট্যাপ করুন (অথবা “Add to Home screen”)",
+  "Tap “Install” — done!": "“Install”-এ ট্যাপ করুন — হয়ে গেল!",
   "Okay": "ঠিক আছে",
+
+  // notification Allow prompt (Home, after install modal)
+  "Turn on": "চালু করুন",
+  "A flatmate you owe money to can remind you, so you do not forget the due money. Only this one notification will come.":
+    "কেউ আপনার কাছে টাকা পেলে মনে করিয়ে দিতে পারবে, যাতে বাকি টাকা ভুলে না যান। শুধু এই একটাই নোটিফিকেশন যাবে।",
 };
 
 /* Server messages (easy English from lib/core.ts) shown as toasts.

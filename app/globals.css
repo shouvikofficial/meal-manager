@@ -2156,37 +2156,44 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 .notif-switch:disabled{opacity:.45;cursor:default}
 .notif-switch:focus-visible{box-shadow:var(--ring);outline:none}
 
-/* ---------- Install prompt card (PWA) ----------
-   Big highlighted Install, small Skip. Phone: floats above the
-   bottom nav. Desktop: bottom-right card. */
-.install-card{position:fixed;z-index:65;right:24px;bottom:24px;
-  width:min(384px,calc(100vw - 32px));padding:16px 16px 14px;
-  background:#fff;border:1.5px solid var(--brand-soft-2);border-radius:20px;
-  box-shadow:0 24px 48px -18px rgba(7,46,35,.45),var(--shadow);
+/* ---------- Install prompt modal (PWA) ----------
+   Forceful: full-screen blurred/darkened backdrop, app behind not
+   clearly visible or usable until Install or Skip. Centered card,
+   big highlighted Install, small Skip. */
+.install-backdrop{position:fixed;inset:0;z-index:90;display:flex;
+  align-items:center;justify-content:center;padding:20px;
+  background:rgba(5,31,22,.55);backdrop-filter:blur(14px) saturate(1.2);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);
+  animation:modalFade .22s ease both}
+.install-card{position:relative;width:min(400px,100%);
+  padding:24px 22px 20px;background:#fff;
+  border:1.5px solid var(--brand-soft-2);border-radius:24px;
+  box-shadow:0 32px 64px -20px rgba(7,46,35,.6),var(--shadow);
   animation:install-in .35s cubic-bezier(.2,.9,.3,1.2)}
-@keyframes install-in{from{opacity:0;transform:translateY(18px) scale(.98)}
+@keyframes install-in{from{opacity:0;transform:translateY(18px) scale(.97)}
   to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){.install-card{animation:none}}
+@media(prefers-reduced-motion:reduce){
+  .install-card,.install-backdrop,.notif-prompt-card{animation:none}}
 .install-close{position:absolute;top:8px;right:8px;width:32px;height:32px;
   display:flex;align-items:center;justify-content:center;border:0;
   border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
 .install-close:hover{background:var(--brand-soft);color:var(--ink)}
-.install-main{display:flex;align-items:center;gap:13px;padding-right:24px}
-.install-main .brand-mark{flex:none;border-radius:15px;overflow:hidden;
-  box-shadow:0 8px 18px -8px rgba(190,130,10,.7)}
-.install-text{display:flex;flex-direction:column;gap:3px;min-width:0;line-height:1.35}
-.install-text b{font-size:16.5px;font-weight:850;color:var(--brand-deep)}
-.install-text span{font-size:13px;color:var(--muted)}
-.install-steps{margin:13px 0 2px;padding:11px 13px;list-style:none;
-  display:flex;flex-direction:column;gap:9px;background:var(--brand-soft);
+.install-main{display:flex;align-items:center;gap:14px;padding-right:20px}
+.install-main .brand-mark{flex:none;border-radius:17px;overflow:hidden;
+  box-shadow:0 10px 22px -8px rgba(190,130,10,.7)}
+.install-text{display:flex;flex-direction:column;gap:4px;min-width:0;line-height:1.4}
+.install-text b{font-size:18px;font-weight:850;color:var(--brand-deep)}
+.install-text span{font-size:13.5px;color:var(--muted)}
+.install-steps{margin:16px 0 2px;padding:13px 14px;list-style:none;
+  display:flex;flex-direction:column;gap:10px;background:var(--brand-soft);
   border-radius:14px;font-size:13.5px;font-weight:650;color:var(--ink)}
 .install-steps li{display:flex;align-items:center;gap:10px}
 .install-step-ico,.install-step-num{width:26px;height:26px;flex:none;
   display:flex;align-items:center;justify-content:center;border-radius:50%;
   background:#fff;color:var(--brand-dark);font-size:13px;font-weight:850;
   box-shadow:0 2px 6px rgba(13,43,34,.15)}
-.install-actions{display:flex;align-items:center;gap:10px;margin-top:14px}
-.btn.install-btn{flex:1;min-height:54px;font-size:16px;font-weight:850;
+.install-actions{display:flex;align-items:center;gap:10px;margin-top:18px}
+.btn.install-btn{flex:1;min-height:56px;font-size:16.5px;font-weight:850;
   border-radius:15px;box-shadow:0 14px 26px -10px rgba(12,122,92,.85),
   inset 0 1px 0 rgba(255,255,255,.25)}
 .install-skip{flex:none;border:0;background:none;cursor:pointer;
@@ -2194,12 +2201,34 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   color:var(--muted);border-radius:10px}
 .install-skip:hover{color:var(--ink);background:var(--brand-soft)}
 @media(max-width:767px){
-  .install-card{left:12px;right:12px;width:auto;
+  .install-backdrop{padding:16px}
+  .install-card{padding:22px 18px 18px;border-radius:22px}
+  .install-text b{font-size:17px}
+  .install-text span{font-size:13px}
+  .btn.install-btn{min-height:54px;font-size:16px}
+}
+
+/* Notification Allow prompt: gentle card above the phone nav
+   (desktop bottom-right), shown only after the install modal. */
+.notif-prompt-card{position:fixed;z-index:65;right:24px;bottom:24px;
+  width:min(384px,calc(100vw - 32px));padding:16px 16px 14px;
+  background:#fff;border:1.5px solid var(--brand-soft-2);border-radius:20px;
+  box-shadow:0 24px 48px -18px rgba(7,46,35,.45),var(--shadow);
+  animation:install-in .35s cubic-bezier(.2,.9,.3,1.2)}
+.notif-prompt-card .install-text b{font-size:16.5px}
+.notif-prompt-card .install-text span{font-size:13px}
+.notif-prompt-card .install-actions{margin-top:14px}
+.notif-prompt-card .btn.install-btn{min-height:52px;font-size:15.5px}
+.notif-prompt-ico{flex:none;width:54px;height:54px;border-radius:17px;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--brand-soft);color:var(--brand-dark);
+  box-shadow:inset 0 0 0 1.5px var(--brand-soft-2)}
+@media(max-width:767px){
+  .notif-prompt-card{left:12px;right:12px;width:auto;
     bottom:calc(92px + env(safe-area-inset-bottom,0px));
     padding:14px 14px 12px;border-radius:18px}
-  .install-text b{font-size:15.5px}
-  .install-text span{font-size:12.5px}
-  .btn.install-btn{min-height:52px;font-size:15.5px}
+  .notif-prompt-card .install-text b{font-size:15.5px}
+  .notif-prompt-card .install-text span{font-size:12.5px}
 }
 
 /* Due row phone: keep normal names readable beside pill+amount+Remind */

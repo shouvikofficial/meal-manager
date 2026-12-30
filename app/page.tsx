@@ -178,105 +178,224 @@ function LangToggle({ lang, setLang, className }: any) {
   );
 }
 
-/* Install prompt: in a browser (not installed) invite the user to
-   install the real app. Chrome/Android/desktop: the deferred
-   beforeinstallprompt does a real install. iPhone: easy Add to
-   Home Screen steps (no install API there). Big Install button,
-   small Skip; Skip/X hides it for ~3 days, then it may show again.
-   Never shown when already installed / running standalone. */
+/* Install prompt: opened in a browser (not installed), a forceful
+   full-screen modal shows immediately after the splash — blurred,
+   darkened app behind it, unusable until Install or Skip. Chrome:
+   the deferred beforeinstallprompt does a real install; if it has
+   not fired yet when Install is tapped, easy Chrome-menu steps show
+   inside the card. iPhone: Share → Add to Home Screen steps.
+   Skip hides it for ~3 days. Never shown when installed/standalone.
+   onResolved fires once the modal is gone (or never shows), so the
+   notification prompt can follow without stacking. */
 const INSTALL_DISMISSED_KEY = "flat-manager-install-dismissed-at";
 const INSTALL_DONE_KEY = "flat-manager-installed";
 const INSTALL_RESHOW_MS = 3 * 24 * 3600 * 1000;
-function InstallPrompt() {
+function InstallPrompt({ onResolved }: { onResolved?: () => void }) {
   const [deferred, setDeferred] = useState<any>(null);
   const [ios, setIos] = useState(false);
   const [show, setShow] = useState(false);
+  const [showSteps, setShowSteps] = useState(false);
+  const resolvedRef = useRef(false);
+  const resolve = useCallback(() => {
+    if (resolvedRef.current) return;
+    resolvedRef.current = true;
+    onResolved?.();
+  }, [onResolved]);
 
   useEffect(() => {
     const standalone = window.matchMedia("(display-mode: standalone)").matches ||
       (navigator as any).standalone === true;
     try {
-      if (standalone) { localStorage.setItem(INSTALL_DONE_KEY, "1"); return; }
-      if (localStorage.getItem(INSTALL_DONE_KEY)) return;
+      if (standalone) { localStorage.setItem(INSTALL_DONE_KEY, "1"); resolve(); return; }
+      if (localStorage.getItem(INSTALL_DONE_KEY)) { resolve(); return; }
       const dismissedAt = Number(localStorage.getItem(INSTALL_DISMISSED_KEY) ?? 0);
-      if (dismissedAt && Date.now() - dismissedAt < INSTALL_RESHOW_MS) return;
+      if (dismissedAt && Date.now() - dismissedAt < INSTALL_RESHOW_MS) { resolve(); return; }
     } catch { /* private mode: still offer install */ }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const reveal = () => {
-      if (!timer) timer = setTimeout(() => setShow(true), 900);
-    };
     const ua = navigator.userAgent;
     const isIos = /iphone|ipad|ipod/i.test(ua) ||
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    if (isIos) { setIos(true); reveal(); }
+    setIos(isIos);
+    setShow(true); // immediately — this mounts only after the splash
     const onBeforeInstall = (e: any) => {
-      e.preventDefault(); // we show our own card instead
+      e.preventDefault(); // we show our own modal instead
       setDeferred(e);
-      reveal();
     };
     const onInstalled = () => {
       try { localStorage.setItem(INSTALL_DONE_KEY, "1"); } catch { /* ignore */ }
       setDeferred(null);
       setShow(false);
+      resolve();
     };
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onInstalled);
     return () => {
-      if (timer) clearTimeout(timer);
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onInstalled);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* The app behind the modal must not scroll or be used. */
+  useEffect(() => {
+    if (!show) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [show]);
 
   const dismiss = useCallback(() => {
     try { localStorage.setItem(INSTALL_DISMISSED_KEY, String(Date.now())); }
     catch { /* ignore */ }
     setShow(false);
-  }, []);
+    resolve();
+  }, [resolve]);
   const install = async () => {
-    if (!deferred) return;
+    if (!deferred) { setShowSteps(true); return; }
     const promptEvent = deferred;
     setDeferred(null);
-    setShow(false);
     try {
       await promptEvent.prompt();
       const choice = await promptEvent.userChoice;
       if (choice?.outcome === "accepted") {
         try { localStorage.setItem(INSTALL_DONE_KEY, "1"); } catch { /* ignore */ }
+        setShow(false);
+        resolve();
       } else dismiss(); // cancelled the native box: ask again in ~3 days
-    } catch { dismiss(); }
+    } catch { setShowSteps(true); }
   };
 
-  if (!show || (!ios && !deferred)) return null;
+  if (!show) return null;
   return (
-    <div className="install-card" role="dialog" aria-label={t("Install the Flat Manager app")}>
-      <button type="button" className="install-close" onClick={dismiss}
-        aria-label={t("Close install message")} title={t("Close install message")}>
+    <div className="install-backdrop">
+      <div className="install-card" role="dialog" aria-modal="true"
+        aria-label={t("Install the Flat Manager app")}>
+        <button type="button" className="install-close" onClick={dismiss}
+          aria-label={t("Close install message")} title={t("Close install message")}>
+          <Icon name="x" size={17} />
+        </button>
+        <div className="install-main">
+          <BrandMark size={64} />
+          <div className="install-text">
+            <b>{t("Install the Flat Manager app")}</b>
+            <span>{t("One tap from your Home Screen. Fast, and works without internet too.")}</span>
+          </div>
+        </div>
+        {ios ? (
+          <ol className="install-steps">
+            <li><span className="install-step-ico"><Icon name="share" size={16} /></span>{t("Tap the Share button below")}</li>
+            <li><span className="install-step-num">{num(2)}</span>{t("Tap “Add to Home Screen”")}</li>
+            <li><span className="install-step-num">{num(3)}</span>{t("Tap “Add” — done!")}</li>
+          </ol>
+        ) : showSteps && (
+          <ol className="install-steps">
+            <li><span className="install-step-num">{num(1)}</span>{t("Tap the ⋮ menu at the top right of Chrome")}</li>
+            <li><span className="install-step-num">{num(2)}</span>{t("Tap “Install app” (or “Add to Home screen”)")}</li>
+            <li><span className="install-step-num">{num(3)}</span>{t("Tap “Install” — done!")}</li>
+          </ol>
+        )}
+        <div className="install-actions">
+          {ios
+            ? <button type="button" className="btn install-btn" onClick={dismiss} autoFocus>
+                <Icon name="check" size={19} />{t("Okay")}
+              </button>
+            : <button type="button" className="btn install-btn" onClick={install} autoFocus>
+                <Icon name="download" size={19} />{t("Install app")}
+              </button>}
+          <button type="button" className="install-skip" onClick={dismiss}>
+            {t("Skip")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* Notification Allow prompt: logged-in, on Home, after the install
+   modal is resolved — never stacked with it. Only when permission
+   is still "default" and this device is not subscribed. Never when
+   already on, blocked, logged out, unsupported, or on an iPhone
+   browser that has not installed yet (install first). Skip is
+   remembered for ~7 days. The only notification is the manual due
+   reminder. */
+const NOTIF_DISMISSED_KEY = "flat-manager-notif-dismissed-at";
+const NOTIF_RESHOW_MS = 7 * 24 * 3600 * 1000;
+function NotificationPrompt({ view, act, busy, show, ready }: any) {
+  const [visible, setVisible] = useState(false);
+  const [working, setWorking] = useState(false);
+  const checkedRef = useRef(false);
+  const publicKey: string | null = view.pushPublicKey ?? null;
+
+  useEffect(() => {
+    if (!ready || checkedRef.current) return;
+    checkedRef.current = true;
+    (async () => {
+      if (!publicKey) return;
+      try {
+        const dismissedAt = Number(localStorage.getItem(NOTIF_DISMISSED_KEY) ?? 0);
+        if (dismissedAt && Date.now() - dismissedAt < NOTIF_RESHOW_MS) return;
+      } catch { /* private mode: still offer */ }
+      const ua = navigator.userAgent;
+      const isIos = /iphone|ipad|ipod/i.test(ua) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const standalone = window.matchMedia("(display-mode: standalone)").matches ||
+        (navigator as any).standalone === true;
+      if (isIos && !standalone) return; // install first
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) ||
+          !("Notification" in window)) return;
+      if (Notification.permission !== "default") return; // on or blocked
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        if (await reg.pushManager.getSubscription()) return; // already on
+      } catch { return; }
+      setVisible(true);
+    })();
+  }, [ready, publicKey]);
+
+  const skip = useCallback(() => {
+    try { localStorage.setItem(NOTIF_DISMISSED_KEY, String(Date.now())); }
+    catch { /* ignore */ }
+    setVisible(false);
+  }, []);
+  const allow = async () => {
+    setWorking(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") { skip(); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey as string) as BufferSource,
+      });
+      if (await act("savePushSubscription", { subscription: sub.toJSON() }))
+        setVisible(false);
+      else skip();
+    } catch {
+      show(t("Notifications could not be turned on. Please try again."), true);
+      skip();
+    } finally { setWorking(false); }
+  };
+
+  if (!visible) return null;
+  return (
+    <div className="notif-prompt-card" role="dialog"
+      aria-label={t("Turn notifications on")}>
+      <button type="button" className="install-close" onClick={skip}
+        aria-label={t("Skip")} title={t("Skip")}>
         <Icon name="x" size={17} />
       </button>
       <div className="install-main">
-        <BrandMark size={54} />
+        <span className="notif-prompt-ico"><Icon name="bell" size={28} /></span>
         <div className="install-text">
-          <b>{t("Install the Flat Manager app")}</b>
-          <span>{t("One tap from your Home Screen. Fast, and works without internet too.")}</span>
+          <b>{t("Turn notifications on")}</b>
+          <span>{t("A flatmate you owe money to can remind you, so you do not forget the due money. Only this one notification will come.")}</span>
         </div>
       </div>
-      {ios && (
-        <ol className="install-steps">
-          <li><span className="install-step-ico"><Icon name="share" size={16} /></span>{t("Tap the Share button below")}</li>
-          <li><span className="install-step-num">{num(2)}</span>{t("Tap “Add to Home Screen”")}</li>
-          <li><span className="install-step-num">{num(3)}</span>{t("Tap “Add” — done!")}</li>
-        </ol>
-      )}
       <div className="install-actions">
-        {ios
-          ? <button type="button" className="btn install-btn" onClick={dismiss}>
-              <Icon name="check" size={19} />{t("Okay")}
-            </button>
-          : <button type="button" className="btn install-btn" onClick={install}>
-              <Icon name="download" size={19} />{t("Install app")}
-            </button>}
-        <button type="button" className="install-skip" onClick={dismiss}>
+        <button type="button" className="btn install-btn" onClick={allow}
+          disabled={working || busy}>
+          <Icon name="bell" size={19} />{t("Turn on")}
+        </button>
+        <button type="button" className="install-skip" onClick={skip}>
           {t("Skip")}
         </button>
       </div>
@@ -308,6 +427,9 @@ export default function Page() {
   const [payPrefill, setPayPrefill] = useState<any>(null);
   const [splashDone, setSplashDone] = useState(false);
   const [confirmBox, setConfirmBox] = useState<any>(null);
+  /* Notification prompt waits until the install modal is resolved. */
+  const [installResolved, setInstallResolved] = useState(false);
+  const onInstallResolved = useCallback(() => setInstallResolved(true), []);
   const [flatDialog, setFlatDialog] = useState<null | "switch" | "join" | "create">(null);
   const [resetCodeFor, setResetCodeFor] = useState<any>(null);
   const confirmResolve = useRef<((v: boolean) => void) | null>(null);
@@ -450,7 +572,7 @@ export default function Page() {
     <>
       {offline && <OfflineBanner />}
       <Auth view={view} act={act} busy={busy} lang={lang} setLang={setLang} />
-      <InstallPrompt />
+      <InstallPrompt onResolved={onInstallResolved} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
     </>
   );
@@ -458,7 +580,7 @@ export default function Page() {
     <>
       {offline && <OfflineBanner />}
       <SetNewPassword view={view} act={act} busy={busy} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />
-      <InstallPrompt />
+      <InstallPrompt onResolved={onInstallResolved} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
     </>
@@ -583,7 +705,9 @@ export default function Page() {
         <FlatDialog key={flatDialog} view={view} act={act} busy={busy}
           mode={flatDialog} setMode={setFlatDialog} close={() => setFlatDialog(null)} />
       )}
-      <InstallPrompt />
+      <InstallPrompt onResolved={onInstallResolved} />
+      <NotificationPrompt view={view} act={act} busy={busy} show={show}
+        ready={installResolved && section === "home"} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
       {resetCodeFor && (
