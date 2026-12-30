@@ -2888,10 +2888,10 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .pw-modal-head-text .modal-title{font-size:18px}
 }
 
-/* Your flats: uniform sub-card rows, current flat highlighted,
-   every dots button the same circle in the same place. Remove /
-   Delete lives in the dots menu; the current flat's menu shows
-   only a note (no remove option at all). */
+/* Your flats: uniform sub-card rows, current flat highlighted.
+   Remove / Delete lives in the dots menu, which shows only on
+   flats you are not in now; the current flat has no dots button
+   at all (an empty spacer keeps the rows uniform). */
 .more2-flat-list{display:flex;flex-direction:column;gap:7px;max-height:176px;padding:1px}
 .more2-flat-row{min-height:56px;padding:7px 7px 7px 10px;gap:8px;border-radius:15px;
   background:linear-gradient(180deg,#fff,#fbfdfc);border:1px solid var(--line);
@@ -2910,6 +2910,7 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   letter-spacing:.02em;line-height:1.5;padding:1px 7px;border-radius:999px;
   background:#ffd98a;color:#5c4303}
 .more2-flat-main .more-item-check{width:24px;height:24px}
+.more2-flat-dots-spacer{width:36px;height:36px;flex:none}
 .more2-flat-dots{width:36px;height:36px;flex:none;border-radius:50%;
   border:1px solid var(--line-strong);background:#fff;color:var(--muted);
   box-shadow:var(--shadow-s);transition:background .15s,border-color .15s,color .15s}
@@ -2919,11 +2920,6 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 .more2-flat-menu button{min-height:46px;border-radius:11px;font-size:14px;font-weight:700}
 .more2-flat-menu button.danger{color:var(--danger)}
 .more2-flat-menu button.danger:hover{background:var(--danger-soft)}
-.more2-flat-menu-note{display:flex;align-items:center;gap:9px;margin:2px;padding:9px 10px;
-  border-radius:11px;background:var(--brand-soft);font-size:12.5px;font-weight:650;
-  line-height:1.45;color:var(--brand-dark)}
-.more2-flat-menu-note-ico{display:flex;align-items:center;justify-content:center;
-  width:22px;height:22px;flex:none;border-radius:50%;background:var(--brand);color:#fff}
 .more2-flat-actions{gap:8px;margin-top:9px;border-top:0}
 .more2-flat-actions button{min-height:40px;border-radius:12px;padding:8px 6px;
   font-size:13px;line-height:1.25;white-space:nowrap}
@@ -2940,7 +2936,7 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .more-page .more2-flat-row .more-row-ico{width:32px;height:32px;border-radius:10px}
   .more2-flat-main{gap:9px}
   .more2-flat-main .more-item-text b{font-size:14px}
-  .more2-flat-dots{width:34px;height:34px}
+  .more2-flat-dots,.more2-flat-dots-spacer{width:34px;height:34px}
   .more-page .more2-flat-actions{margin-top:7px}
   .more-page .more2-flat-actions button{min-height:36px;padding:6px 4px;font-size:12px}
 }

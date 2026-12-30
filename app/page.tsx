@@ -1988,7 +1988,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
   const openFlatMenu = (e: any, f: any) => {
     if (flatMenu?.id === f.id) { setFlatMenu(null); return; }
     const r = e.currentTarget.getBoundingClientRect();
-    const menuH = f.current ? 132 : 64;
+    const menuH = 64;
     const below = r.bottom + 6 + menuH <= window.innerHeight;
     setFlatMenu({
       id: f.id,
@@ -2053,6 +2053,11 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
                   ? <span className="more-item-check"><Icon name="check" size={15} /></span>
                   : <span className="more-item-chev"><Icon name="chevR" size={16} /></span>}
               </button>
+              {f.current ? (
+                /* No dots button on the flat you are in now — an empty
+                   spacer the same size keeps every row uniform. */
+                <span className="more2-flat-dots-spacer" aria-hidden="true" />
+              ) : (
               <div className="member-menu-wrap">
                 <button type="button" disabled={busy} className="member-menu-btn more2-flat-dots"
                   aria-label={t("Flat options")} aria-haspopup="menu"
@@ -2066,13 +2071,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
                       onClick={() => setFlatMenu(null)} />
                     <div className="member-menu more2-flat-menu" role="menu"
                       style={{ right: flatMenu.right, top: flatMenu.top, bottom: flatMenu.bottom }}>
-                      {f.current ? (
-                        <p className="more2-flat-menu-note">
-                          <span className="more2-flat-menu-note-ico"><Icon name="check" size={14} /></span>
-                          {t("You are in this flat now.")}
-                        </p>
-                      ) : (
-                        <button type="button" role="menuitem" className="danger" disabled={busy}
+                      <button type="button" role="menuitem" className="danger" disabled={busy}
                           onClick={async () => {
                             setFlatMenu(null);
                             if (f.isMainAdmin) {
@@ -2094,13 +2093,13 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
                             })) act("leaveFlat", { flatId: f.id });
                           }}>
                           <Icon name={f.isMainAdmin ? "trash" : "logout"} size={17} />
-                          {t(f.isMainAdmin ? "Delete this flat" : "Remove this flat")}
-                        </button>
-                      )}
+                        {t(f.isMainAdmin ? "Delete this flat" : "Remove this flat")}
+                      </button>
                     </div>
                   </>
                 )}
               </div>
+              )}
             </div>
           ))}
         </div>
@@ -2123,7 +2122,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
    Every line is plain and true to how the app actually works. */
 const HELP_ITEMS = [
   { icon: "users", title: "Join a flat or create your own",
-    text: "To join, open the invite link your manager sent you, or write the invite code, and choose your name. The link and code work one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats, tap the dots button on a flat to remove it; the flat you are in now cannot be removed, so switch to another flat first. The main manager can delete the whole flat from the same menu." },
+    text: "To join, open the invite link your manager sent you, or write the invite code, and choose your name. The link and code work one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats, the dots button shows only on flats you are not in now — tap it to remove that flat. The flat you are in now has no dots button and cannot be removed, so switch to another flat first. The main manager can delete the whole flat from the same menu." },
   { icon: "receipt", title: "Add a purchase and split it",
     text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
   { icon: "swap", title: "Pay due money and confirm",
