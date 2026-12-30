@@ -29,6 +29,7 @@ import {
 import {
   VISION_MAX_PX, VISION_MAX_BYTES, exifOrientation, orientedSize,
   fitSize, keepOriginalPhoto, visionOutcome, mergeVerifiedPrices,
+  mergeOcrPrices,
 } from "../lib/receipt-photo.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
@@ -2340,7 +2341,35 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.equal(visionOutcome({ ok: false, code: "signed_out" }), "fallback");
   assert.equal(visionOutcome(null), "fallback", "network error -> OCR");
 
+  // OCR cross-check: vision names, OCR price when clearly agreed
+  // (vision read ১০০ as 200 on the phone; OCR passes read 100).
+  const visionItems = [{ product: "পেঁয়াজ, আলু", price: 200 },
+    { product: "ডিম", price: 50 }];
+  assert.deepEqual(mergeOcrPrices(visionItems, [
+    { conf: 70, items: [{ product: "পেঁয়াজ আলু", price: 100 },
+      { product: "ডিম", price: 50 }] },
+    { conf: 60, items: [{ product: "পেঁয়াজ, আলু", price: 100 }] },
+  ]), [{ product: "পেঁয়াজ, আলু", price: 100 },
+    { product: "ডিম", price: 50 }], "two OCR passes fix 200 -> 100");
+  assert.equal(mergeOcrPrices(visionItems, [
+    { conf: 80, items: [{ product: "পেঁয়াজ", price: 100 }] },
+  ])[0].price, 100, "one confident partial-name pass also fixes");
+  assert.equal(mergeOcrPrices(visionItems, [
+    { conf: 30, items: [{ product: "পেঁয়াজ, আলু", price: 100 }] },
+  ])[0].price, 200, "one weak OCR pass does not override vision");
+  assert.equal(mergeOcrPrices(visionItems, [
+    { conf: 90, items: [{ product: "চাল", price: 100 }] },
+  ])[0].price, 200, "unrelated OCR item never changes a price");
+  assert.equal(mergeOcrPrices(visionItems, [
+    { conf: 90, items: [{ product: "পেঁয়াজ, আলু", price: 200 }] },
+    { conf: 90, items: [{ product: "পেঁয়াজ, আলু", price: 100 }] },
+  ])[0].price, 200, "split OCR vote keeps vision price");
+
   const body2 = buildGroqVisionBody("data:image/jpeg;base64,AAAA");
+  assert.equal(body2.reasoning_effort, "medium",
+    "qwen vision uses thinking mode for Bangla digits");
+  assert.equal(buildGroqVisionBody("data:x", "other/model")
+    .reasoning_effort, undefined, "other models get no qwen-only param");
   assert.match(body2.messages[0].content[0].text, /raw camera photo/,
     "prompt tells model raw camera photos are still lists");
   assert.match(body2.messages[0].content[0].text, /০=0 ১=1 ২=2/,

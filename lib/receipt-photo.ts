@@ -145,3 +145,46 @@ export function visionOutcome(data: {
   if (!data.ok && data.code === "failed") return "retry";
   return "fallback";
 }
+
+/** Cross-check vision prices against on-device OCR (2026-12-31:
+    Groq Vision read পেঁয়াজ, আলু = ১০০ as 200 on the phone, while
+    tesseract's Bangla passes read ১০০ correctly). Vision keeps
+    the item names (it understands the list far better); OCR only
+    corrects a price when the same/similar item was read with a
+    different price clearly: at least two OCR passes agreeing, or
+    one pass at decent confidence, and more votes than the vision
+    price got. OCR never adds items here, so junk OCR lines and
+    certificates cannot slip in through the merge. */
+export function mergeOcrPrices<T extends { product: string; price: number }>(
+  items: T[],
+  attempts: { items: { product: string; price: number }[]; conf: number }[],
+): T[] {
+  const tokens = (s: string) => new Set(
+    s.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean));
+  const matches = (a: string, b: string) => {
+    const ta = tokens(a), tb = tokens(b);
+    if (!ta.size || !tb.size) return false;
+    const inter = [...ta].filter((t) => tb.has(t)).length;
+    if (!inter) return false;
+    // Equal, one name inside the other ("পেঁয়াজ" in "পেঁয়াজ, আলু"),
+    // or mostly the same words.
+    return inter === Math.min(ta.size, tb.size)
+      || inter / (ta.size + tb.size - inter) >= 0.5;
+  };
+  return items.map((it) => {
+    const votes = new Map<number, { n: number; conf: number }>();
+    for (const a of attempts) for (const o of a.items) {
+      if (!matches(it.product, o.product)) continue;
+      const v = votes.get(o.price) ?? { n: 0, conf: 0 };
+      v.n++; v.conf = Math.max(v.conf, a.conf ?? 0);
+      votes.set(o.price, v);
+    }
+    const ranked = [...votes.entries()]
+      .sort((x, y) => y[1].n - x[1].n || y[1].conf - x[1].conf);
+    const [price, v] = ranked[0] ?? [];
+    if (price == null || price === it.price) return it;
+    const visionVotes = votes.get(it.price)?.n ?? 0;
+    const clear = v.n >= 2 || (v.n === 1 && v.conf >= 55);
+    return clear && v.n > visionVotes ? { ...it, price } : it;
+  });
+}

@@ -112,7 +112,13 @@ export function buildGroqVisionBody(dataUrl: string, model = GROQ_VISION_MODEL) 
       ],
     }],
     temperature: 0,
-    max_completion_tokens: 2048,
+    /* Thinking mode for the one current Groq vision model:
+       default (no reasoning) kept misreading Bangla ১ as ২.
+       Only sent for qwen3.8 — other models reject the value. */
+    ...(model.includes("qwen3.8")
+      ? { reasoning_effort: "medium", reasoning_format: "hidden" }
+      : {}),
+    max_completion_tokens: 4096,
     response_format: { type: "json_object" },
   };
 }

@@ -10,7 +10,7 @@ import { parseReceiptText, receiptAttemptScore, receiptItemKnown } from "../lib/
 import {
   VISION_MAX_PX, VISION_MAX_BYTES, VISION_QUALITY_LADDER,
   exifOrientation, orientedSize, fitSize, keepOriginalPhoto, visionOutcome,
-  mergeVerifiedPrices,
+  mergeVerifiedPrices, mergeOcrPrices,
 } from "../lib/receipt-photo";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
@@ -3476,6 +3476,131 @@ function AddPurchase({ view, act, busy, done }: any) {
           showOcrNote(t("This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."), "error");
         }
       };
+      /* On-device OCR runs ALWAYS, in parallel with vision
+         (2026-12-31: vision read ১০০ as 200 on the phone while
+         OCR read it right). Vision names + OCR price cross-check
+         merge below; OCR alone is also the fallback. */
+      let prePromise: Promise<Preprocessed | null> | null = null;
+      const getPre = () => {
+        if (!prePromise)
+          prePromise = preparePhoto(image).then((x) => (pre = x));
+        return prePromise;
+      };
+      const runOcr = async () => {
+        /* Overall progress across up to 6 passes: each pass owns a
+           slice, the worker logger fills inside its slice. */
+        const MAX_PASSES = 6;
+        let passNo = 0;
+        const logger = (m: any) => {
+          if (m?.status === "recognizing text") {
+            setOcrStage("read");
+            const slice = (m.progress ?? 0) / MAX_PASSES;
+            setOcrPct(Math.min(99, Math.round(
+              6 + (passNo / MAX_PASSES + slice) * 94)));
+          } else if (m?.status && /load|download|initial/i.test(m.status)) {
+            setOcrStage("download");
+          }
+        };
+        type Attempt = { items: { product: string; price: number }[]; total: number | null; conf: number };
+        const attempts: Attempt[] = [];
+        let curLangs = "";
+        const runPass = async (langs: string, makeImg: () => Promise<Blob>, psm: string) => {
+          if (!worker) {
+            setOcrStage("download");
+            worker = await createOcrWorker(langs, () => setOcrStage("download"), logger);
+            ocrWorkerRef.current = worker;
+            curLangs = langs;
+          } else if (langs !== curLangs) {
+            /* One worker only (memory): switch language in place
+               instead of holding eng+ben and ben workers together. */
+            setOcrStage("download");
+            await withTimeout(worker.reinitialize(langs, 1), 120000, "worker");
+            curLangs = langs;
+          }
+          if (ocrCancelledRef.current) return null;
+          setOcrStage("read");
+          const img = await makeImg(); // variant made, used, dropped
+          await worker.setParameters({ tessedit_pageseg_mode: psm });
+          const { data } = await withTimeout<any>(worker.recognize(img), 120000, "read");
+          passNo++;
+          setOcrPct(Math.min(99, Math.round(6 + (passNo / MAX_PASSES) * 94)));
+          const parsed = parseReceiptText(data?.text ?? "");
+          attempts.push({ ...parsed, conf: data?.confidence ?? 0 });
+          return attempts[attempts.length - 1];
+        };
+        const goodEnough = (a: Attempt | null) =>
+          !!a && a.items.length >= 2 && a.conf >= 45;
+        /* Pass 1: printed receipt, shrunk photo, eng+ben. */
+        let best = await runPass("eng+ben", async () => image, "6");
+        if (ocrCancelledRef.current || !best) return null;
+        const consider = (a: Attempt | null) => {
+          if (a && best && receiptAttemptScore(a.items, a.conf) >
+              receiptAttemptScore(best.items, best.conf)) best = a;
+        };
+        /* Handwriting passes, one variant at a time: English on the
+           cropped gray (the user's "Peyaj = 50tk" note never got a
+           preprocessed English pass before), then Bangla thresh /
+           gray / big, then Bangla on the plain photo. */
+        if (!goodEnough(best) && !ocrCancelledRef.current) {
+          consider(await runPass("ben", async () => image, "6"));
+          if (!goodEnough(best) && !ocrCancelledRef.current) {
+            // Reuse the vision-retry preprocessing when it exists.
+            await getPre();
+            if (pre && !ocrCancelledRef.current) {
+              const p = pre;
+              consider(await runPass("ben", () => p.makeThresh(), "11"));
+              if (!goodEnough(best) && !ocrCancelledRef.current)
+                consider(await runPass("ben", () => p.makeGray(), "6"));
+              if (!goodEnough(best) && !ocrCancelledRef.current)
+                consider(await runPass("ben", () => p.makeBig(), "6"));
+              /* Handwritten English last: cropped gray, eng only
+                 (the "Peyaj = 50tk" note). Bangla passes above keep
+                 their proven order and stop early when good. */
+              if (!goodEnough(best) && !ocrCancelledRef.current)
+                consider(await runPass("eng", () => p.makeGray(), "6"));
+            }
+          }
+        }
+        if (ocrCancelledRef.current || !best) return null;
+        setOcrPct(100);
+        // Price voting across passes: the same item read as ১০০ in
+        // three passes and ১০০০ in one keeps ১০০.
+        const priceVotes = new Map<string, Map<number, number>>();
+        for (const a of attempts) for (const it of a.items) {
+          const key = it.product.replace(/[,\s]+/g, " ").trim();
+          if (!priceVotes.has(key)) priceVotes.set(key, new Map());
+          const m = priceVotes.get(key)!;
+          m.set(it.price, (m.get(it.price) ?? 0) + 1);
+        }
+        const votedPrice = (it: { product: string; price: number }) => {
+          const m = priceVotes.get(it.product.replace(/[,\s]+/g, " ").trim());
+          if (!m) return it.price;
+          return [...m.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
+        };
+        best = { ...best, items: best.items.map((it) =>
+          ({ ...it, price: votedPrice(it) })) };
+        /* One pass may read line 1 and another line 2 (handwriting).
+           If the best pass found <2 items, merge known-grocery items
+           from every pass (price by vote) instead of losing a line. */
+        if (best.items.length < 2) {
+          const merged = new Map<string, { product: string; price: number }>();
+          const ranked = [...attempts].sort((a, b) =>
+            receiptAttemptScore(b.items, b.conf)
+            - receiptAttemptScore(a.items, a.conf));
+          for (const a of ranked) for (const it of a.items) {
+            if (!receiptItemKnown(it.product) || it.price < 10
+                || /[0-9]/.test(it.product) || it.product.length > 25) continue;
+            const key = it.product.replace(/[,\s.]+/g, "");
+            if (!merged.has(key))
+              merged.set(key, { product: it.product, price: votedPrice(it) });
+          }
+          if (merged.size > best.items.length)
+            best = { ...best, items: [...merged.values()] };
+        }
+        return { best, attempts };
+      };
+      const ocrPromise = runOcr().then(
+        (r) => ({ r }), (e) => ({ e }));
       /* 2) Vision AI first when online: handwritten Bangla/English
          reads far better than on-device OCR. A clear "not a list"
          answer is final (no retry, no OCR fallback, so a
@@ -3506,7 +3631,7 @@ function AddPurchase({ view, act, busy, done }: any) {
         let enhancedCache: Blob | null | undefined;
         const enhancedBlob = async (): Promise<Blob | null> => {
           if (enhancedCache !== undefined) return enhancedCache;
-          if (!pre) pre = await preparePhoto(image);
+          await getPre();
           const blob = pre ? await pre.makeEnhanced() : null;
           enhancedCache = blob && blob.size <= VISION_MAX_BYTES ? blob : null;
           return enhancedCache;
@@ -3554,6 +3679,15 @@ function AddPurchase({ view, act, busy, done }: any) {
                   items = mergeVerifiedPrices(items, verify.items);
               }
             }
+            /* Cross-check prices against the parallel OCR
+               passes: vision names win, a clearly-agreed OCR
+               price wins over a vision digit misread (১০০->200).
+               Bounded wait so a slow phone cannot hang the list. */
+            const ocrDone = await withTimeout(ocrPromise, 45000, "ocr")
+              .catch(() => null);
+            if (ocrCancelledRef.current) return;
+            if (ocrDone && "r" in ocrDone && ocrDone.r)
+              items = mergeOcrPrices(items, ocrDone.r.attempts);
             showReceiptResult({ items, total: null });
             return;
           }
@@ -3562,117 +3696,13 @@ function AddPurchase({ view, act, busy, done }: any) {
           /* fall through to on-device OCR */
         }
       }
-      /* Overall progress across up to 6 passes: each pass owns a
-         slice, the worker logger fills inside its slice. */
-      const MAX_PASSES = 6;
-      let passNo = 0;
-      const logger = (m: any) => {
-        if (m?.status === "recognizing text") {
-          setOcrStage("read");
-          const slice = (m.progress ?? 0) / MAX_PASSES;
-          setOcrPct(Math.min(99, Math.round(
-            6 + (passNo / MAX_PASSES + slice) * 94)));
-        } else if (m?.status && /load|download|initial/i.test(m.status)) {
-          setOcrStage("download");
-        }
-      };
-      type Attempt = { items: { product: string; price: number }[]; total: number | null; conf: number };
-      const attempts: Attempt[] = [];
-      let curLangs = "";
-      const runPass = async (langs: string, makeImg: () => Promise<Blob>, psm: string) => {
-        if (!worker) {
-          setOcrStage("download");
-          worker = await createOcrWorker(langs, () => setOcrStage("download"), logger);
-          ocrWorkerRef.current = worker;
-          curLangs = langs;
-        } else if (langs !== curLangs) {
-          /* One worker only (memory): switch language in place
-             instead of holding eng+ben and ben workers together. */
-          setOcrStage("download");
-          await withTimeout(worker.reinitialize(langs, 1), 120000, "worker");
-          curLangs = langs;
-        }
-        if (ocrCancelledRef.current) return null;
-        setOcrStage("read");
-        const img = await makeImg(); // variant made, used, dropped
-        await worker.setParameters({ tessedit_pageseg_mode: psm });
-        const { data } = await withTimeout<any>(worker.recognize(img), 120000, "read");
-        passNo++;
-        setOcrPct(Math.min(99, Math.round(6 + (passNo / MAX_PASSES) * 94)));
-        const parsed = parseReceiptText(data?.text ?? "");
-        attempts.push({ ...parsed, conf: data?.confidence ?? 0 });
-        return attempts[attempts.length - 1];
-      };
-      const goodEnough = (a: Attempt | null) =>
-        !!a && a.items.length >= 2 && a.conf >= 45;
-      /* Pass 1: printed receipt, shrunk photo, eng+ben. */
-      let best = await runPass("eng+ben", async () => image, "6");
-      if (ocrCancelledRef.current || !best) return;
-      const consider = (a: Attempt | null) => {
-        if (a && best && receiptAttemptScore(a.items, a.conf) >
-            receiptAttemptScore(best.items, best.conf)) best = a;
-      };
-      /* Handwriting passes, one variant at a time: English on the
-         cropped gray (the user's "Peyaj = 50tk" note never got a
-         preprocessed English pass before), then Bangla thresh /
-         gray / big, then Bangla on the plain photo. */
-      if (!goodEnough(best) && !ocrCancelledRef.current) {
-        consider(await runPass("ben", async () => image, "6"));
-        if (!goodEnough(best) && !ocrCancelledRef.current) {
-          // Reuse the vision-retry preprocessing when it exists.
-          if (!pre) pre = await preparePhoto(image);
-          if (pre && !ocrCancelledRef.current) {
-            const p = pre;
-            consider(await runPass("ben", () => p.makeThresh(), "11"));
-            if (!goodEnough(best) && !ocrCancelledRef.current)
-              consider(await runPass("ben", () => p.makeGray(), "6"));
-            if (!goodEnough(best) && !ocrCancelledRef.current)
-              consider(await runPass("ben", () => p.makeBig(), "6"));
-            /* Handwritten English last: cropped gray, eng only
-               (the "Peyaj = 50tk" note). Bangla passes above keep
-               their proven order and stop early when good. */
-            if (!goodEnough(best) && !ocrCancelledRef.current)
-              consider(await runPass("eng", () => p.makeGray(), "6"));
-          }
-        }
-      }
-      if (ocrCancelledRef.current || !best) return;
-      setOcrPct(100);
-      // Price voting across passes: the same item read as ১০০ in
-      // three passes and ১০০০ in one keeps ১০০.
-      const priceVotes = new Map<string, Map<number, number>>();
-      for (const a of attempts) for (const it of a.items) {
-        const key = it.product.replace(/[,\s]+/g, " ").trim();
-        if (!priceVotes.has(key)) priceVotes.set(key, new Map());
-        const m = priceVotes.get(key)!;
-        m.set(it.price, (m.get(it.price) ?? 0) + 1);
-      }
-      const votedPrice = (it: { product: string; price: number }) => {
-        const m = priceVotes.get(it.product.replace(/[,\s]+/g, " ").trim());
-        if (!m) return it.price;
-        return [...m.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
-      };
-      best = { ...best, items: best.items.map((it) =>
-        ({ ...it, price: votedPrice(it) })) };
-      /* One pass may read line 1 and another line 2 (handwriting).
-         If the best pass found <2 items, merge known-grocery items
-         from every pass (price by vote) instead of losing a line. */
-      if (best.items.length < 2) {
-        const merged = new Map<string, { product: string; price: number }>();
-        const ranked = [...attempts].sort((a, b) =>
-          receiptAttemptScore(b.items, b.conf)
-          - receiptAttemptScore(a.items, a.conf));
-        for (const a of ranked) for (const it of a.items) {
-          if (!receiptItemKnown(it.product) || it.price < 10
-              || /[0-9]/.test(it.product) || it.product.length > 25) continue;
-          const key = it.product.replace(/[,\s.]+/g, "");
-          if (!merged.has(key))
-            merged.set(key, { product: it.product, price: votedPrice(it) });
-        }
-        if (merged.size > best.items.length)
-          best = { ...best, items: [...merged.values()] };
-      }
-      showReceiptResult(best);
+      /* Vision could not read it: use the OCR result that has
+         been running alongside all along. */
+      const ocrDone = await ocrPromise;
+      if (ocrCancelledRef.current) return;
+      if ("e" in ocrDone) throw ocrDone.e;
+      if (!ocrDone.r) return;
+      showReceiptResult(ocrDone.r.best);
     } catch (e: any) {
       if (ocrCancelledRef.current) return;
       setOcr("idle");
@@ -3681,7 +3711,7 @@ function AddPurchase({ view, act, busy, done }: any) {
         ? "Receipt reading took too long. Check your internet and try again, or write it."
         : "Could not download receipt reading. Check your internet and try again, or write it."), "error");
     } finally {
-      pre?.dispose();
+      (pre as Preprocessed | null)?.dispose();
       if (worker) { try { await worker.terminate(); } catch { /* noop */ } }
       ocrWorkerRef.current = null;
     }
