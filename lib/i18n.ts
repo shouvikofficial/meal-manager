@@ -309,6 +309,30 @@ export const BN: Record<string, string> = {
     "এই ব্রাউজারে ভয়েস চলবে না। লিখে দিন।",
   "Microphone is blocked. Allow microphone for this site, or write it.":
     "মাইক্রোফোন বন্ধ আছে। এই সাইটের জন্য মাইক্রোফোন Allow করুন, অথবা লিখে দিন।",
+  "Receipt": "রসিদ",
+  "Say it, or photo the receipt": "বলুন, বা রসিদের ছবি দিন",
+  "Reading the receipt…": "রসিদ পড়া হচ্ছে…",
+  "Photo stays on your phone. First time takes a little time.":
+    "ছবি আপনার ফোনেই থাকবে। প্রথমবার একটু সময় লাগবে।",
+  "Please choose a photo of the receipt.": "রসিদের একটি ছবি বেছে নিন।",
+  "This photo is too big. Please choose a smaller photo.":
+    "এই ছবিটি অনেক বড়। ছোট একটি ছবি বেছে নিন।",
+  "{count} items from the receipt. Check the list, then tap Add all.":
+    "রসিদ থেকে {count}টি জিনিস। তালিকা দেখে নিয়ে সব যোগ করুন চাপুন।",
+  "{count} items from the receipt": "রসিদ থেকে {count}টি জিনিস",
+  "Filled from the receipt. Please check, then tap Add.":
+    "রসিদ থেকে বসানো হয়েছে। দেখে নিয়ে যোগ করুন চাপুন।",
+  "Only the total was found. Write the item name, check, then tap Add.":
+    "শুধু মোট টাকা পাওয়া গেছে। জিনিসের নাম লিখে দেখে নিয়ে যোগ করুন চাপুন।",
+  "Could not read this photo. Take a clear, straight photo, or write it.":
+    "এই ছবি পড়া যায়নি। পরিষ্কার, সোজা করে ছবি তুলুন, অথবা লিখে দিন।",
+  "Could not read the receipt. First time needs internet. Please try again or write it.":
+    "রসিদ পড়া যায়নি। প্রথমবার ইন্টারনেট লাগবে। আবার চেষ্টা করুন অথবা লিখে দিন।",
+  "Fix or remove any wrong item. Same split, date and payer for all.":
+    "ভুল জিনিস ঠিক করুন বা বাদ দিন। সবার জন্য একই ভাগ, তারিখ ও টাকা দেওয়া মানুষ।",
+  "Item name": "জিনিসের নাম",
+  "Receipt total is {amount}. Please check the list.":
+    "রসিদের মোট {amount}। তালিকাটি দেখে নিন।",
   "Tap a suggestion or write your own.": "সাজেশনে ট্যাপ করুন অথবা নিজে লিখুন।",
   "What did you buy?": "কী কিনেছেন?",
   "Rice, Chicken, Oil": "চাল, মুরগি, তেল",
@@ -529,6 +553,17 @@ export const BN: Record<string, string> = {
   "Top items this month": "এই মাসের প্রধান জিনিস",
   "Where the money went most.": "টাকা সবচেয়ে বেশি কোথায় গেছে।",
   "No purchase this month yet.": "এই মাসে এখনো কেনাকাটা নেই।",
+  "Download PDF report": "PDF রিপোর্ট ডাউনলোড",
+  "Choose “Save as PDF”": "“Save as PDF” বেছে নিন",
+  "Monthly report": "মাসিক রিপোর্ট",
+  "Paid": "দিয়েছেন",
+  "Balance this month": "এই মাসের ব্যালেন্স",
+  "Balance now": "এখনকার ব্যালেন্স",
+  "Item": "জিনিস",
+  "Paid by": "টাকা দিয়েছেন",
+  "Split": "ভাগ",
+  "Made with Flat Manager. Amounts are whole taka.":
+    "Flat Manager দিয়ে তৈরি। সব টাকা পুরো টাকায়।",
   "{count} time": "{count} বার",
   "{count} times": "{count} বার",
 
@@ -562,7 +597,6 @@ export const BN: Record<string, string> = {
   "{name} changed a purchase": "{name} একটি কেনাকাটা বদলেছেন",
   "No change.": "কোনো বদল নেই।",
   "Name": "নাম",
-  "Paid by": "টাকা দিয়েছেন",
   "{name} deleted {product}": "{name} {product} মুছেছেন",
   "{name} confirmed the money": "{name} টাকা পাওয়ার কথা নিশ্চিত করেছেন",
   "From {name}": "{name}-এর কাছ থেকে",
@@ -698,6 +732,11 @@ export const BN: Record<string, string> = {
 
   // notifications (manual due reminder only)
   "Notifications": "নোটিফিকেশন",
+  "Dark mode": "ডার্ক মোড",
+  "Dark": "ডার্ক",
+  "Light": "লাইট",
+  "Dark — easy on the eyes at night": "ডার্ক — রাতে চোখের জন্য আরামদায়ক",
+  "Light — bright and clear": "লাইট — উজ্জ্বল ও পরিষ্কার",
   "On — flatmates can remind you about due money":
     "চালু — বাকির মনে করানো পাবেন",
   "Off — turn on to get due reminders":
@@ -785,6 +824,12 @@ export const BN: Record<string, string> = {
   "Add by voice": "বলে যোগ করুন",
   "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add.":
     "যোগ পেজে “বলে যোগ করুন” ট্যাপ করে জিনিস আর দাম বলুন, যেমন “চাল ৫০০ টাকা” — অ্যাপ বাংলা বা English যেকোনো ভাষায় থাকুক, বাংলা ও English দুটোই চলবে। এক বাক্যে অনেক জিনিসও বলতে পারবেন, যেমন “চাল ৫০০, তেল ২০০, ডিম ১৫০”: একটি তালিকা আসবে, ভুল জিনিস বাদ দিয়ে সব যোগ করুন ট্যাপ করুন। ভয়েস শুধু তালিকা বসায় — দেখে নিয়ে যোগ করুন না চাপলে কিছুই যোগ হয় না।",
+  "Add from a receipt photo": "রসিদের ছবি থেকে যোগ করুন",
+  "On the Add page, tap “Receipt” and take a photo of the shop receipt, or choose one from your gallery. The app reads the items and prices on your phone — the photo is not uploaded or saved anywhere. A list appears: fix or remove any wrong item, then tap Add all. First time needs internet and takes a little time. A clear, straight photo of a printed receipt works best.":
+    "যোগ পেজে “রসিদ” ট্যাপ করে দোকানের রসিদের ছবি তুলুন, বা গ্যালারি থেকে একটি ছবি বেছে নিন। অ্যাপ আপনার ফোনেই জিনিস ও দাম পড়ে — ছবি কোথাও আপলোড বা সংরক্ষণ হয় না। একটি তালিকা আসবে: ভুল জিনিস ঠিক করুন বা বাদ দিন, তারপর সব যোগ করুন ট্যাপ করুন। প্রথমবার ইন্টারনেট লাগবে ও একটু সময় লাগবে। ছাপানো রসিদের পরিষ্কার, সোজা ছবি সবচেয়ে ভালো কাজ করে।",
+  "Monthly PDF report": "মাসিক PDF রিপোর্ট",
+  "Open Monthly, choose the month, and tap “Download PDF report”. Then choose “Save as PDF”. The report has the month total, each person's paid, share and balance, who will pay whom, and the full purchase list.":
+    "মাসিক পেজ খুলে মাস বেছে নিয়ে “PDF রিপোর্ট ডাউনলোড” ট্যাপ করুন। তারপর “Save as PDF” বেছে নিন। রিপোর্টে মাসের মোট, প্রত্যেকের দেওয়া টাকা, ভাগ ও ব্যালেন্স, কে কাকে টাকা দেবে, আর পুরো কেনাকাটার তালিকা থাকবে।",
   "Pay due money and confirm": "বাকি টাকা দিন ও নিশ্চিত করুন",
   "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later.":
     "হোম ও বাকি পেজে কে কাকে টাকা দেবে দেখা যায়। বাকি সরাসরি দুইজনের মধ্যে হিসাব হয়: আপনি কারো কাছে বাকি থাকলে আর পরে তিনি আপনার কাছে ভাগের টাকা বাকি হলে, আগে দুইটা কাটাকাটি হয়। দিন-এ ট্যাপ করে পরিমাণ লিখে “আমি দিয়েছি” ট্যাপ করুন। যিনি টাকা পাবেন তিনি “আমি টাকা পেয়েছি” ট্যাপ করলেই শেষ হবে। এখন কিছু দিয়ে বাকিটা পরে দিতেও পারবেন।",

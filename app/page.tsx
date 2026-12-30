@@ -6,6 +6,7 @@ import {
   shouldRetryVoiceCommand, mergeVoiceCommand,
   type VoiceLang, type VoiceCommand, type VoiceItem,
 } from "../lib/voice-parse";
+import { parseReceiptText } from "../lib/receipt-parse";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
   type Lang,
@@ -135,6 +136,9 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>,
   play: <path d="M8 5.5v13l11-6.5z" />,
   mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></>,
+  camera: <><path d="M4 8h3l2-2.5h6L17 8h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 8z" /><circle cx="12" cy="13.5" r="3.5" /></>,
+  moon: <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" />,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19" /></>,
   eyeOff: <><path d="m4 4 16 16" /><path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3.2 3.7M6.1 8A16.9 16.9 0 0 0 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.7" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
@@ -1972,6 +1976,43 @@ function NotificationsRow({ view, act, busy, show }: any) {
   );
 }
 
+/* Dark mode toggle (More → Your account): light/dark, remembered
+   on this device. Dark = deep emerald theme via [data-theme]. */
+function ThemeRow() {
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  useEffect(() => {
+    setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+  }, []);
+  const choose = (next: "light" | "dark") => {
+    setTheme(next);
+    if (next === "dark") document.documentElement.dataset.theme = "dark";
+    else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem("flat-manager-theme", next); } catch { /* noop */ }
+    document.querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", next === "dark" ? "#071a13" : "#0a2e23");
+  };
+  return (
+    <div className="more-account-row theme-row">
+      <span className="more-account-row-ico">
+        <Icon name={theme === "dark" ? "moon" : "sun"} size={20} />
+      </span>
+      <span className="more-account-row-text">
+        <b>{t("Dark mode")}</b>
+        <span>{t(theme === "dark" ? "Dark — easy on the eyes at night" : "Light — bright and clear")}</span>
+      </span>
+      <span className="theme-seg" role="group" aria-label={t("Dark mode")}>
+        {(["light", "dark"] as const).map((v) => (
+          <button type="button" key={v} aria-pressed={theme === v}
+            className={theme === v ? "on" : ""} onClick={() => choose(v)}>
+            <Icon name={v === "dark" ? "moon" : "sun"} size={14} />
+            {t(v === "dark" ? "Dark" : "Light")}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 function AccountCard({ view, act, busy, show, confirmLogout, managerMode, setManagerMode }: any) {
   const [showChangePw, setShowChangePw] = useState(false);
   const [bkashInput, setBkashInput] = useState(view.me.bkashNumber ?? "");
@@ -2120,6 +2161,7 @@ function AccountCard({ view, act, busy, show, confirmLogout, managerMode, setMan
           </div>
         )}
         <NotificationsRow view={view} act={act} busy={busy} show={show} />
+        <ThemeRow />
         <button type="button" className="more-account-row" disabled={busy}
           onClick={() => setShowChangePw(true)}>
           <span className="more-account-row-ico"><Icon name="shield" size={20} /></span>
@@ -2326,6 +2368,10 @@ const HELP_ITEMS = [
     text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
   { icon: "mic", title: "Add by voice",
     text: "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add." },
+  { icon: "camera", title: "Add from a receipt photo",
+    text: "On the Add page, tap “Receipt” and take a photo of the shop receipt, or choose one from your gallery. The app reads the items and prices on your phone — the photo is not uploaded or saved anywhere. A list appears: fix or remove any wrong item, then tap Add all. First time needs internet and takes a little time. A clear, straight photo of a printed receipt works best." },
+  { icon: "download", title: "Monthly PDF report",
+    text: "Open Monthly, choose the month, and tap “Download PDF report”. Then choose “Save as PDF”. The report has the month total, each person's paid, share and balance, who will pay whom, and the full purchase list." },
   { icon: "swap", title: "Pay due money and confirm",
     text: "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later." },
   { icon: "bell", title: "Remind about due money",
@@ -2688,6 +2734,23 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, 
   );
 }
 
+/* tesseract.js from CDN, loaded only when a receipt photo is first
+   used (library + worker + OCR core + eng/ben data are several MB;
+   the browser caches them after the first time). */
+let tesseractPromise: Promise<any> | null = null;
+function loadTesseract(): Promise<any> {
+  if ((window as any).Tesseract) return Promise.resolve((window as any).Tesseract);
+  tesseractPromise ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+    s.onload = () => (window as any).Tesseract
+      ? resolve((window as any).Tesseract) : reject(new Error("ocr load"));
+    s.onerror = () => { tesseractPromise = null; reject(new Error("ocr load")); };
+    document.head.appendChild(s);
+  });
+  return tesseractPromise;
+}
+
 function AddPurchase({ view, act, busy, done }: any) {
   const [product, setProduct] = useState(""); const [price, setPrice] = useState("");
   const [date, setDate] = useState(todayStr()); const [payerId, setPayerId] = useState(view.me.id);
@@ -2696,6 +2759,8 @@ function AddPurchase({ view, act, busy, done }: any) {
   const [saved, setSaved] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
   const [voiceItems, setVoiceItems] = useState<VoiceItem[] | null>(null);
+  const [itemsSource, setItemsSource] = useState<"voice" | "receipt">("voice");
+  const [receiptTotal, setReceiptTotal] = useState<number | null>(null);
   const active = view.members.filter((m: any) => m.active);
   const splitCount = splitMode === "all" ? active.length : Math.max(1, selected.length);
   const priceNum = Number(price);
@@ -2783,7 +2848,7 @@ function AddPurchase({ view, act, busy, done }: any) {
       let filled = false;
       if (priced.length >= 2) {
         // Many items: preview list below, Add all adds each one.
-        setVoiceItems(priced); filled = true;
+        setVoiceItems(priced); setItemsSource("voice"); setReceiptTotal(null); filled = true;
         setVoiceNote(t("{count} items from your voice. Check the list, then tap Add all.",
           { count: priced.length }));
       } else if (merged.items.length === 1) {
@@ -2808,6 +2873,83 @@ function AddPurchase({ view, act, busy, done }: any) {
     setRetrying(false); setTranscript(""); setVoiceNote("");
     listen(voiceLang, 0, null);
   };
+  /* Receipt photo: OCR runs in the browser (tesseract.js, loaded
+     from CDN only when first used — never in the app bundle).
+     The photo stays on this device: it is not uploaded or stored.
+     Fill/preview only — never submits. */
+  const [ocr, setOcr] = useState<"idle" | "reading">("idle");
+  const [ocrPct, setOcrPct] = useState(0);
+  const [ocrNote, setOcrNote] = useState("");
+  const ocrWorkerRef = useRef<any>(null);
+  const ocrCancelledRef = useRef(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const cancelOcr = () => {
+    ocrCancelledRef.current = true;
+    try { ocrWorkerRef.current?.terminate(); } catch { /* noop */ }
+    setOcr("idle"); setOcrNote("");
+  };
+  const readReceipt = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      setOcrNote(t("Please choose a photo of the receipt.")); return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setOcrNote(t("This photo is too big. Please choose a smaller photo.")); return;
+    }
+    ocrCancelledRef.current = false;
+    setOcr("reading"); setOcrPct(0); setOcrNote("");
+    try {
+      // Shrink big photos first: faster, less memory on weak phones.
+      let image: Blob = file;
+      try {
+        const bmp = await createImageBitmap(file);
+        const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+        if (scale < 1) {
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(bmp.width * scale);
+          canvas.height = Math.round(bmp.height * scale);
+          canvas.getContext("2d")?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+          image = await new Promise<Blob>((res) =>
+            canvas.toBlob((b) => res(b ?? file), "image/jpeg", 0.88));
+        }
+        bmp.close?.();
+      } catch { /* use the original photo */ }
+      const Tesseract = await loadTesseract();
+      if (ocrCancelledRef.current) return;
+      const worker = await Tesseract.createWorker("eng+ben", 1, {
+        logger: (m: any) => {
+          if (m?.status === "recognizing text")
+            setOcrPct(Math.round((m.progress ?? 0) * 100));
+        },
+      });
+      ocrWorkerRef.current = worker;
+      const { data } = await worker.recognize(image);
+      try { await worker.terminate(); } catch { /* noop */ }
+      ocrWorkerRef.current = null;
+      if (ocrCancelledRef.current) return;
+      const parsed = parseReceiptText(data?.text ?? "");
+      setOcr("idle");
+      if (parsed.items.length >= 2) {
+        setVoiceItems(parsed.items); setItemsSource("receipt");
+        setReceiptTotal(parsed.total);
+        setOcrNote(t("{count} items from the receipt. Check the list, then tap Add all.",
+          { count: parsed.items.length }));
+      } else if (parsed.items.length === 1) {
+        setProduct(parsed.items[0].product);
+        setPrice(String(parsed.items[0].price));
+        setVoiceItems(null);
+        setOcrNote(t("Filled from the receipt. Please check, then tap Add."));
+      } else if (parsed.total) {
+        setPrice(String(parsed.total)); setVoiceItems(null);
+        setOcrNote(t("Only the total was found. Write the item name, check, then tap Add."));
+      } else {
+        setOcrNote(t("Could not read this photo. Take a clear, straight photo, or write it."));
+      }
+    } catch {
+      if (ocrCancelledRef.current) return;
+      setOcr("idle");
+      setOcrNote(t("Could not read the receipt. First time needs internet. Please try again or write it."));
+    }
+  };
   const save = async () => {
     if (saved) return;
     const args: any = { product, price, date, payerId };
@@ -2821,6 +2963,7 @@ function AddPurchase({ view, act, busy, done }: any) {
      date and payer. Stops at the first failure, keeping the rest. */
   const saveAll = async () => {
     if (saved || !voiceItems || voiceItems.length === 0) return;
+    if (voiceItems.some((it) => !it.product.trim() || it.price <= 0)) return;
     let remaining = [...voiceItems];
     for (const it of voiceItems) {
       const args: any = { product: it.product, price: String(it.price), date, payerId };
@@ -2845,8 +2988,17 @@ function AddPurchase({ view, act, busy, done }: any) {
         <p>{t("Tap a suggestion or write your own.")}</p>
       </div>
       <div className="add-layout">
-        <div className={"voice-bar" + (voice === "listening" ? " listening" : "")} role="status">
-          {voice === "listening" ? (
+        <div className={"voice-bar" + (voice === "listening" || ocr === "reading" ? " listening" : "")} role="status">
+          {ocr === "reading" ? (
+            <>
+              <span className="voice-mic ocr-spin" aria-hidden="true"><Icon name="camera" size={19} /></span>
+              <span className="voice-text">
+                <b>{t("Reading the receipt…")}{ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}</b>
+                <span>{t("Photo stays on your phone. First time takes a little time.")}</span>
+              </span>
+              <button type="button" className="voice-stop" onClick={cancelOcr}>{t("Stop")}</button>
+            </>
+          ) : voice === "listening" ? (
             <>
               <span className="voice-mic pulse" aria-hidden="true"><Icon name="mic" size={19} /></span>
               <span className="voice-bars" aria-hidden="true"><i /><i /><i /><i /></span>
@@ -2866,8 +3018,19 @@ function AddPurchase({ view, act, busy, done }: any) {
                 aria-label={t("Say it to add")}>
                 <Icon name="mic" size={19} /><span>{t("Say it to add")}</span>
               </button>
-              <span className="voice-text">
-                <span>{voiceNote || t("Say item and price, like “Rice 500 taka”")}</span>
+              <button type="button" className="receipt-btn" onClick={() => fileRef.current?.click()}
+                aria-label={t("Add from a receipt photo")}>
+                <Icon name="camera" size={19} /><span>{t("Receipt")}</span>
+              </button>
+              <input ref={fileRef} type="file" accept="image/*" hidden
+                aria-label={t("Add from a receipt photo")}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) readReceipt(f);
+                }} />
+              <span className="voice-text voice-hint">
+                <span>{t("Say it, or photo the receipt")}</span>
               </span>
             </>
           )}
@@ -2882,16 +3045,30 @@ function AddPurchase({ view, act, busy, done }: any) {
             ))}
           </span>
         </div>
+        {(voiceNote || ocrNote) && voice !== "listening" && ocr !== "reading" && (
+          <p className="quick-note" role="status">{num(ocrNote || voiceNote)}</p>
+        )}
         {voiceItems && voiceItems.length > 0 && (
           <div className="voice-items" role="status">
             <div className="voice-items-head">
-              <b>{t("{count} items from your voice", { count: voiceItems.length })}</b>
-              <span>{t("Same split, date and payer for all.")}</span>
+              <b>{itemsSource === "receipt"
+                ? t("{count} items from the receipt", { count: voiceItems.length })
+                : t("{count} items from your voice", { count: voiceItems.length })}</b>
+              <span>{t("Fix or remove any wrong item. Same split, date and payer for all.")}</span>
             </div>
             {voiceItems.map((it, i) => (
               <div className="voice-item-row" key={i}>
-                <span className="voice-item-name">{it.product}</span>
-                <b className="voice-item-price">{money(it.price * 100)}</b>
+                <input className="voice-item-name-input" value={it.product}
+                  aria-label={t("Item name")} autoComplete="off"
+                  onChange={(e) => setVoiceItems(voiceItems.map((x, k) =>
+                    k === i ? { ...x, product: e.target.value } : x))} />
+                <span className="voice-item-price-wrap">
+                  <span aria-hidden="true">৳</span>
+                  <input className="voice-item-price-input" type="text" inputMode="decimal"
+                    value={num(it.price || "")} aria-label={t("Price")}
+                    onChange={(e) => setVoiceItems(voiceItems.map((x, k) =>
+                      k === i ? { ...x, price: Number(cleanMoneyInput(e.target.value)) || 0 } : x))} />
+                </span>
                 <button type="button" className="voice-item-remove"
                   aria-label={t("Remove {product}", { product: it.product })}
                   title={t("Remove {product}", { product: it.product })}
@@ -2903,9 +3080,16 @@ function AddPurchase({ view, act, busy, done }: any) {
                 </button>
               </div>
             ))}
+            {itemsSource === "receipt" && receiptTotal != null && receiptTotal !== voiceTotal && (
+              <p className="voice-items-warn">
+                {t("Receipt total is {amount}. Please check the list.",
+                  { amount: money(receiptTotal * 100) })}
+              </p>
+            )}
             <div className="voice-items-foot">
               <span>{t("Total")} <b>{money(voiceTotal * 100)}</b></span>
-              <button type="button" className="btn voice-add-all" disabled={busy || saved}
+              <button type="button" className="btn voice-add-all"
+                disabled={busy || saved || voiceItems.some((it) => !it.product.trim() || it.price <= 0)}
                 onClick={saveAll}>
                 <Icon name="plus" size={18} />
                 {t("Add all {count} items", { count: voiceItems.length })}
@@ -3705,6 +3889,20 @@ function Monthly({ view, name }: any) {
   const picked = pickedDay ? byDay[pickedDay] : null;
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth();
   const monthLabel = num(first.toLocaleDateString(dateLocale(), { month: "long", year: "numeric" }));
+  /* PDF report: print-to-PDF styled view (browser Save as PDF).
+     Flat-wide numbers for the chosen month; who-pays-whom is now. */
+  const flatMonthTotal = monthExpenses.reduce((s: number, e: any) => s + e.priceCents, 0);
+  const reportPurchases = [...monthExpenses].sort((a: any, b: any) =>
+    String(a.date).localeCompare(String(b.date))
+    || (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+  const printReport = () => {
+    const old = document.title;
+    document.title = `Flat Manager - ${view.flatName ?? ""} - ${monthLabel}`;
+    const restore = () => { document.title = old; window.removeEventListener("afterprint", restore); };
+    window.addEventListener("afterprint", restore);
+    window.print();
+    setTimeout(restore, 1000);
+  };
   return (
     <>
       <PageHead title={t("Monthly")}
@@ -3737,6 +3935,11 @@ function Monthly({ view, name }: any) {
           </div>
         </div>
         <p className="month-alltime">{t("Your total spent all time:")} <b>{money(view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id))}</b> {t("· Flat total {amount}", { amount: money(view.flatTotalSpentCents ?? flatTotalFor(view.expenses, view.me.id)) })}</p>
+        <button type="button" className="month-pdf-btn" onClick={printReport}>
+          <Icon name="download" size={17} />
+          <span>{t("Download PDF report")}</span>
+          <small>{t("Choose “Save as PDF”")}</small>
+        </button>
       </div>
       <div className="month-layout">
         <div className="month-col">
@@ -3829,6 +4032,80 @@ function Monthly({ view, name }: any) {
             ))}
           </div>
         </div>
+      </div>
+      {/* Print-only PDF report (Download PDF report button above) */}
+      <div className="print-report" aria-hidden="true">
+        <div className="pr-head">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.svg" alt="" width={46} height={46} />
+          <div>
+            <h1>{t("Monthly report")} — {monthLabel}</h1>
+            <p>{view.flatName ?? "Flat Manager"} · Flat Manager · {fmtDate(todayStr())}</p>
+          </div>
+        </div>
+        <div className="pr-summary">
+          <div><span>{t("Flat total this month")}</span><b>{money(flatMonthTotal)}</b></div>
+          <div><span>{t("Your total this month")}</span><b>{money(myMonthTotal)}</b></div>
+          <div><span>{t("Purchases")}</span><b>{num(reportPurchases.length)}</b></div>
+        </div>
+        <h2>{t("This month, person by person")}</h2>
+        <table className="pr-table">
+          <thead><tr>
+            <th>{t("Name")}</th><th>{t("Paid")}</th><th>{t("Total expense")}</th>
+            <th>{t("Balance this month")}</th><th>{t("Balance now")}</th>
+          </tr></thead>
+          <tbody>
+            {paidBy.map(({ member: m, paid, share }: any) => (
+              <tr key={m.id}>
+                <td>{m.name}</td><td>{money(paid)}</td><td>{money(share)}</td>
+                <td>{paid - share >= 0 ? "+" : "−"}{money(Math.abs(paid - share))}</td>
+                <td>{(m.balanceCents ?? 0) >= 0 ? "+" : "−"}{money(Math.abs(m.balanceCents ?? 0))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <h2>{t("Who will pay whom")}</h2>
+        {(view.dues ?? []).length === 0
+          ? <p>{t("All settled")}. {t("Nobody has any due. Great — the flat money is fully clear.")}</p>
+          : (
+            <table className="pr-table">
+              <tbody>
+                {(view.dues ?? []).map((d: any, i: number) => (
+                  <tr key={i}>
+                    <td>{t("{from} will pay {to}", { from: name(d.fromId), to: name(d.toId) })}</td>
+                    <td>{money(d.amountCents)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        <h2>{t("Purchases")} — {monthLabel}</h2>
+        {reportPurchases.length === 0
+          ? <p>{t("No purchase this month yet.")}</p>
+          : (
+            <table className="pr-table">
+              <thead><tr>
+                <th>{t("Date")}</th><th>{t("Item")}</th><th>{t("Paid by")}</th>
+                <th>{t("Split")}</th><th>{t("Amount")}</th>
+              </tr></thead>
+              <tbody>
+                {reportPurchases.map((e: any) => {
+                  const splitIds = e.participants ?? e.shares.map((x: any) => x.memberId);
+                  return (
+                    <tr key={e.id}>
+                      <td>{fmtDate(e.date)}</td><td>{e.product}</td>
+                      <td>{name(e.payerId)}</td>
+                      <td>{splitIds.length >= activeMembers.length
+                        ? t("All flatmates")
+                        : splitIds.map((id: string) => name(id)).join(", ")}</td>
+                      <td>{money(e.priceCents)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        <p className="pr-foot">{t("Made with Flat Manager. Amounts are whole taka.")}</p>
       </div>
     </>
   );

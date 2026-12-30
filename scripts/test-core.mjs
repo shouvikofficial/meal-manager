@@ -16,6 +16,7 @@ import {
   shouldRetryVoice, mergeVoiceParse,
   parseVoiceCommand, shouldRetryVoiceCommand, mergeVoiceCommand,
 } from "../lib/voice-parse.ts";
+import { parseReceiptText } from "../lib/receipt-parse.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
 /* Existing checks run as a manager with Manager mode ON (the app
@@ -2026,5 +2027,45 @@ ok("voice advanced: multi-item sentence BN/EN/mixed, names never set split");
   assert.equal(publicView(s, memberForToken(s, login2.sessionToken)).flatName, "Nabil Flat");
 }
 ok("removal keeps account: invite join -> remove -> login works -> no-flat -> rejoin; multi-flat keeps other flat");
+
+// Receipt OCR text -> items + total (sample printed receipts)
+{
+  const en = parseReceiptText([
+    "RAHIM SUPER SHOP", "Uttara, Dhaka", "Phone: 01712345678",
+    "Date: 30/12/2026", "----------------",
+    "Rice 5kg          550.00",
+    "Chicken 1kg x 320   320",
+    "Soybean Oil 2L    380.50",
+    "Egg 12 pcs @ 12.5   150",
+    "----------------",
+    "Subtotal         1400.50",
+    "VAT 0%               0",
+    "Discount            50",
+    "Grand Total      1,351.00",
+    "Cash             1400",
+    "Change             49",
+    "Thank you",
+  ].join("\n"));
+  assert.deepEqual(en.items.map((it) => [it.product, it.price]),
+    [["Rice", 550], ["Chicken", 320], ["Soybean Oil", 381], ["Egg", 150]],
+    "EN receipt items, qty/unit stripped, decimals rounded");
+  assert.equal(en.total, 1351, "grand total kept, cash/change skipped");
+
+  const bn = parseReceiptText([
+    "করিম স্টোর", "চাল ৫ কেজি   ৫৫০", "ডিম ১২ পিস   ১৫০",
+    "তেল ২০০", "মোট   ৯০০", "নগদ   ১০০০",
+  ].join("\n"));
+  assert.deepEqual(bn.items.map((it) => [it.product, it.price]),
+    [["চাল", 550], ["ডিম", 150], ["তেল", 200]], "BN receipt items");
+  assert.equal(bn.total, 900, "BN মোট is the total");
+
+  const totalOnly = parseReceiptText("SOME SHOP\nTotal Tk 750.00\n");
+  assert.deepEqual(totalOnly.items, [], "no items parsed");
+  assert.equal(totalOnly.total, 750, "total-only receipt");
+
+  const junk = parseReceiptText("hello world\n01712345678\n30/12/2026\n");
+  assert.deepEqual(junk, { items: [], total: null }, "junk gives nothing");
+}
+ok("receipt parse: EN/BN items+total, VAT/cash/header skipped, junk empty");
 
 console.log(`\nAll ${passed} core checks passed.`);

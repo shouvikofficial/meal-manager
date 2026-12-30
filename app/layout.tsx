@@ -24,8 +24,13 @@ export const viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="bn">
-      <body>{children}</body>
+    <html lang="bn" suppressHydrationWarning>
+      <body>
+        {/* Apply saved theme before first paint (no flash) */}
+        <script dangerouslySetInnerHTML={{ __html:
+          "try{if(localStorage.getItem('flat-manager-theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}" }} />
+        {children}
+      </body>
     </html>
   );
 }
