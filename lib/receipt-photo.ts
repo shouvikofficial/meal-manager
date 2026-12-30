@@ -12,11 +12,11 @@
    fine, at a few hundred KB. It is not the MB: we already
    shrink. So the client now bakes EXIF orientation into the
    pixels, compresses to <=1600px JPEG q0.85 (~300-500 KB),
-   and sends ONE best image to vision: a CamScanner-like
-   version (auto-cropped to the writing band, grayscale,
-   levels-stretched, sharpened) when the writing is small
-   in the page, else the original photo. The other image is
-   tried once only if the first finds no items (dual
+   and sends a COLOR crop of the writing band, upscaled,
+   with no grayscale/levels/binarise (that treatment
+   garbled names and dropped items — 2026-12-31). The full
+   original is tried once only if the crop reading has
+   <2 items or garbled names (dual
    parallel calls burned Groq free quota 3x per photo and
    merged two imperfect readings — 2026-12-31 audit).
    On-device OCR cross-checks prices and is the clean-only
@@ -689,7 +689,7 @@ export function scanCropBox(
   if (!b || b.maxX <= b.minX || b.maxY <= b.minY) return full;
   const bw = b.maxX - b.minX, bh = b.maxY - b.minY;
   if (bw < w * 0.12 || bh < h * 0.03) return full; // stray mark
-  const mx = bw * 0.08 + 20, my = bh * 0.12 + 20;
+  const mx = bw * 0.12 + 28, my = bh * 0.18 + 28; // generous: never clip a line
   const x = Math.max(0, Math.floor(b.minX - mx));
   const y = Math.max(0, Math.floor(b.minY - my));
   const cw = Math.min(w - x, Math.ceil(bw + mx * 2));
@@ -821,4 +821,19 @@ export function combineVisionData(
       || visionOutcome(scan) === "not-list")
     return { ok: true, isList: false, items: [], priceChecked: true };
   return null; // both failed/unavailable -> on-device OCR
+}
+
+/** Retry vision on the full original when the colour-crop
+    reading is thin or garbled (2026-12-31: a 4-item note came
+    back with only some items, names garbled — the binarised
+    scan crop was hurting the model, and a tight crop can clip
+    lines). Primary is now a COLOR crop (no levels/binarise);
+    this decides the one allowed retry, so a photo costs at
+    most 2 vision calls. No retry on quota/auth/network —
+    the same failure would just repeat. */
+export function visionRetryNeeded(data: VisionData): boolean {
+  if (!data) return false;
+  if (!data.ok) return data.code === "failed";
+  const items = Array.isArray(data.items) ? data.items : [];
+  return items.length < 2 || receiptItemsGarbled(items);
 }

@@ -36,7 +36,7 @@ import {
   heicEffectiveOrientation,
   mergeOcrPrices, ocrPriceCheck, priceCropBox,
   inkThreshold, writingBand, scanCropBox, scanLevelsLut,
-  unsharpGray, mergeVisionItems, combineVisionData,
+  unsharpGray, mergeVisionItems, combineVisionData, visionRetryNeeded,
   visionReadingsAgree,
   dedupeGarbledDuplicates, assessPhotoQuality,
   receiptItemsGarbled, closerPhotoWarning,
@@ -2651,6 +2651,20 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.equal(writingBand([{ top: 10, bottom: 30, ink: 10 }], 1600),
     null, "tiny stray group -> no band");
   assert.equal(writingBand([], 1600), null, "no groups -> no band");
+  // Colour-crop primary: retry full original only when thin/garbled.
+  assert.equal(visionRetryNeeded({ ok: true, isList: true, items: [
+    { product: "আলু", price: 50 }, { product: "ডিম", price: 50 }] }), false,
+    "2 clean items -> no retry, 1 call");
+  assert.equal(visionRetryNeeded({ ok: true, isList: true, items: [
+    { product: "আলু", price: 50 }] }), true, "1 item -> retry full");
+  assert.equal(visionRetryNeeded({ ok: true, isList: true, items: [
+    { product: "Ari X9", price: 84 }, { product: "ডিম", price: 50 }] }), true,
+    "garbled name -> retry full");
+  assert.equal(visionRetryNeeded({ ok: true, isList: false, items: [] }), true,
+    "crop not-list -> full photo gets its chance");
+  assert.equal(visionRetryNeeded({ ok: false, code: "rate_limited" }), false,
+    "quota -> no retry burn");
+  assert.equal(visionRetryNeeded(null), false, "network -> no retry");
   // Writing small in a big page -> tight crop with margin.
   const crop = scanCropBox(1200, 1600,
     { minX: 200, minY: 600, maxX: 850, maxY: 950 });

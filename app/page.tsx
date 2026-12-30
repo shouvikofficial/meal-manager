@@ -19,7 +19,7 @@ import {
   receiptItemsGarbled, closerPhotoWarning, fuzzySameName,
   type PhotoQuality,
   inkThreshold, writingBand, scanCropBox, scanLevelsLut, unsharpGray,
-  combineVisionData, visionReadingsAgree,
+  combineVisionData, visionReadingsAgree, visionRetryNeeded,
 } from "../lib/receipt-photo";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
@@ -2994,6 +2994,12 @@ type Preprocessed = {
      photos are shadowed/low-contrast with the writing small
      in a big page, where a scan is clean black on white. */
   makeScan: () => Promise<Blob>;
+  /* COLOR crop of the writing band, upscaled, NO grayscale/
+     levels/binarise — the primary vision image (the scan
+     treatment garbled names / dropped items, 2026-12-31).
+     Decodes the shrunk photo again on demand so no second
+     full canvas is held. */
+  makeColorCrop: () => Promise<Blob>;
   /* Zoomed price-region crop (right part of the writing
      band, same scan treatment): a second vision look at
      just the digits when OCR disagrees with the first
@@ -3015,6 +3021,7 @@ type Preprocessed = {
 async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
   try {
     const bmp = await createImageBitmap(photo);
+    const origW = bmp.width, origH = bmp.height;
     // Handwriting reads better a little bigger; cap the canvas.
     const scale = Math.min(1.6, 1600 / Math.max(bmp.width, bmp.height));
     const W = Math.round(bmp.width * scale), H = Math.round(bmp.height * scale);
@@ -3223,11 +3230,38 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
       out.width = 0; out.height = 0;
       return blob ?? photo;
     };
+    const makeColorCrop = async (): Promise<Blob> => {
+      const src = await createImageBitmap(photo);
+      try {
+        const kx = origW / W, ky = origH / H;
+        const bx2 = scanBox.x * kx, by2 = scanBox.y * ky;
+        const bw2 = scanBox.w * kx, bh2 = scanBox.h * ky;
+        const up = Math.min(3, 1800 / Math.max(bw2, bh2));
+        const cw = Math.max(1, Math.round(bw2 * up));
+        const ch = Math.max(1, Math.round(bh2 * up));
+        const out = document.createElement("canvas");
+        out.width = cw + 48; out.height = ch + 48;
+        const ox = out.getContext("2d")!;
+        ox.fillStyle = "#fff"; ox.fillRect(0, 0, out.width, out.height);
+        ox.imageSmoothingEnabled = true;
+        ox.imageSmoothingQuality = "high";
+        ox.drawImage(src, bx2, by2, bw2, bh2, 24, 24, cw, ch);
+        let blob: Blob | null = null;
+        for (const q of [0.92, 0.88, 0.82, 0.75]) {
+          blob = await new Promise<Blob | null>((res) =>
+            out.toBlob(res, "image/jpeg", q));
+          if (blob && blob.size <= 900 * 1024) break;
+        }
+        out.width = 0; out.height = 0;
+        return blob ?? photo;
+      } finally { src.close?.(); }
+    };
     return {
       makeGray: () => make(false, 1800),
       makeThresh: () => make(true, 1800),
       makeBig: () => make(false, 3600),
       makeScan: () => makeScanRegion(scanBox),
+      makeColorCrop,
       makePriceCrop: () => makeScanRegion(priceCropBox(scanBox)),
       quality,
       scanAreaFraction: (scanBox.w * scanBox.h) / (W * H),
@@ -3962,34 +3996,37 @@ function AddPurchase({ view, act, busy, done }: any) {
         try {
           setOcrStage("read"); setOcrPct(20);
           await getPre();
-          const scan = pre ? await (pre as Preprocessed).makeScan().catch(() => null) : null;
+          const crop = pre ? await (pre as Preprocessed).makeColorCrop().catch(() => null) : null;
           if (ocrCancelledRef.current) return;
-          const scanOk = scan && scan.size <= VISION_MAX_BYTES ? scan : null;
+          const cropOk = crop && crop.size <= VISION_MAX_BYTES ? crop : null;
           setOcrPct(35);
-          /* ONE vision call on the best image (2026-12-31 audit:
-             dual parallel calls + verify burned Groq free quota
-             3x per photo and merged two imperfect readings;
-             the single-call version read best). Writing small
-             in a big page -> the scan crop; full-page receipt
-             -> the original. Only when that call finds no
-             items do we try the other image once. */
+          /* COLOR crop first, no binarise/levels (2026-12-31:
+             the scan treatment garbled names and dropped
+             items from a 4-item note). Full original retried
+             ONCE only when crop reading has <2 items or
+             garbled names — max 2 vision calls per photo,
+             price-crop verify included in that cap below. */
           const diag: string[] = [];
           const codeOf = (d: any) => !d ? "net"
             : d.ok ? (d.isList === false ? "notlist"
               : d.items?.length ? "items" : "empty")
             : String(d.code || "fail");
-          const scanFirst = Boolean(scanOk
-            && ((pre as Preprocessed | null)?.scanAreaFraction ?? 1) < 0.75);
-          const first = scanFirst ? scanOk! : image;
-          const second = scanFirst ? image : scanOk;
-          let data: any = await tryVision(first);
-          diag.push((scanFirst ? "scan:" : "orig:") + codeOf(data));
+          let visionCalls = 0;
+          const first = cropOk ?? image;
+          let data: any = await tryVision(first); visionCalls++;
+          diag.push((cropOk ? "color:" : "orig:") + codeOf(data));
           if (ocrCancelledRef.current) return;
-          if (visionOutcome(data) !== "items" && second) {
-            const retry = await tryVision(second);
-            diag.push((scanFirst ? "orig:" : "scan:") + codeOf(retry));
+          if (cropOk && visionRetryNeeded(data)) {
+            const retry = await tryVision(image); visionCalls++;
+            diag.push("orig:" + codeOf(retry));
             if (ocrCancelledRef.current) return;
-            data = combineVisionData(data, retry);
+            /* Full photo primary for names/completeness,
+               crop price wins a match; crop-only items kept.
+               If full found nothing, keep crop reading. */
+            data = visionOutcome(retry) === "items"
+              ? combineVisionData(retry, data)
+              : (visionOutcome(data) === "items" ? data
+                : combineVisionData(retry, data) ?? data);
           }
           const readingsAgree = false;
           const outcome = visionOutcome(data);
@@ -4019,7 +4056,7 @@ function AddPurchase({ view, act, busy, done }: any) {
                extra call is made — the crop pass must not
                overwrite a price two readings already settled. */
             let verifyConfirmed = false;
-            if (check.disagreements.length > 0) {
+            if (check.disagreements.length > 0 && visionCalls < 2) {
               setOcrPct(85);
               const crop = pre
                 ? await (pre as Preprocessed).makePriceCrop()
