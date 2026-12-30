@@ -33,6 +33,8 @@ import {
   mergeOcrPrices, ocrPriceCheck, priceCropBox,
   inkThreshold, scanCropBox, scanLevelsLut,
   unsharpGray, mergeVisionItems, combineVisionData,
+  dedupeGarbledDuplicates, assessPhotoQuality,
+  receiptItemsGarbled, shouldWarnCloserPhoto,
 } from "../lib/receipt-photo.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
@@ -2532,6 +2534,137 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.deepEqual(mergeVisionItems(
     [{ product: "ডিম", price: 50 }], []),
     [{ product: "ডিম", price: 50 }], "original-only reading kept");
+
+  // Duplicate collapse (2026-12-31 HEIC note: "পেঁয়াজাল" beside
+  // "পেঁয়াজ আলু ১০০" — garbled squash + clean row, same line).
+  // ONLY garbled-vs-clean collapses; identical lines from a
+  // single reading are legit (same item twice) and stay.
+  assert.deepEqual(dedupeGarbledDuplicates([
+    { product: "পেঁয়াজাল", price: 100 },
+    { product: "পেঁয়াজ আলু", price: 100 },
+    { product: "ডিম", price: 50 },
+  ]), [{ product: "পেঁয়াজ আলু", price: 100 },
+    { product: "ডিম", price: 50 }],
+    "garbled duplicate dropped, clean spaced name kept");
+  assert.deepEqual(dedupeGarbledDuplicates([
+    { product: "পেঁয়াজাল", price: 200 },
+    { product: "পেঁয়াজ, আলু", price: 100 },
+  ]), [{ product: "পেঁয়াজ, আলু", price: 100 }],
+    "garbled row with misread price collapses into clean row");
+  assert.deepEqual(dedupeGarbledDuplicates([
+    { product: "OnionPotato", price: 100 },
+    { product: "Onion, Potato", price: 100 },
+  ]), [{ product: "Onion, Potato", price: 100 }],
+    "English squashed duplicate collapses too");
+  assert.equal(dedupeGarbledDuplicates([
+    { product: "ডিম", price: 50 }, { product: "ডিম", price: 50 },
+  ]).length, 2, "identical lines from one reading kept");
+  assert.equal(dedupeGarbledDuplicates([
+    { product: "পেঁয়াজ আলু", price: 100 },
+    { product: "পেঁয়াজ, আলু", price: 100 },
+  ]).length, 2, "two clean forms kept (not garbled)");
+  assert.equal(dedupeGarbledDuplicates([
+    { product: "ডিম", price: 50 }, { product: "ডাল", price: 50 },
+    { product: "চাল", price: 50 },
+  ]).length, 3, "different items at same price kept");
+  assert.equal(dedupeGarbledDuplicates([
+    { product: "আলু", price: 50 },
+    { product: "পেঁয়াজ, আলু", price: 100 },
+  ]).length, 2, "short name inside longer name kept");
+  // Merge paths: garbled in one reading, clean in the other;
+  // count-aware so legit repeats in either reading survive.
+  assert.deepEqual(mergeVisionItems(
+    [{ product: "পেঁয়াজাল", price: 200 }, { product: "ডিম", price: 50 }],
+    [{ product: "পেঁয়াজ আলু", price: 100 }, { product: "ডিম", price: 50 }]),
+    [{ product: "পেঁয়াজ আলু", price: 100 },
+     { product: "ডিম", price: 50 }],
+    "vision merge: garbled original takes clean scan name+price");
+  assert.deepEqual(mergeVisionItems(
+    [{ product: "পেঁয়াজ আলু", price: 100 }],
+    [{ product: "পেঁয়াজাল", price: 100 },
+     { product: "ডিম", price: 50 }]),
+    [{ product: "পেঁয়াজ আলু", price: 100 },
+     { product: "ডিম", price: 50 }],
+    "vision merge: garbled scan row adds no duplicate");
+  assert.equal(mergeVisionItems(
+    [{ product: "ডিম", price: 50 }, { product: "ডিম", price: 50 }],
+    [{ product: "ডিম", price: 50 }, { product: "ডিম", price: 50 }],
+  ).length, 2, "same item twice in both readings: two lines");
+  assert.equal(mergeVisionItems(
+    [{ product: "ডিম", price: 50 }],
+    [{ product: "ডিম", price: 50 }, { product: "ডিম", price: 50 }],
+  ).length, 2, "second identical scan line kept");
+  assert.equal(mergeVisionItems([], [
+    { product: "ডিম", price: 50 }, { product: "ডিম", price: 50 },
+  ]).length, 2, "single reading duplicates never deduped");
+  // Verify crop: fixes price via garbled name, never adds rows,
+  // and never removes legit identical lines.
+  assert.deepEqual(mergeVerifiedPrices(
+    [{ product: "পেঁয়াজ আলু", price: 200 }, { product: "ডিম", price: 50 }],
+    [{ product: "পেঁয়াজাল", price: 100 },
+     { product: "পেঁয়াজ আলু", price: 100 },
+     { product: "মোট", price: 150 }]),
+    [{ product: "পেঁয়াজ আলু", price: 100 },
+     { product: "ডিম", price: 50 }],
+    "verify crop fixes price, adds no duplicate/total row");
+  assert.equal(mergeVerifiedPrices(
+    [{ product: "ডিম", price: 60 }, { product: "ডিম", price: 60 }],
+    [{ product: "ডিম", price: 50 }]).length, 2,
+    "verify keeps identical lines");
+  // OCR cross-check: garbled OCR name still fixes the price;
+  // identical vision lines both stay.
+  assert.deepEqual(mergeOcrPrices(
+    [{ product: "পেঁয়াজ আলু", price: 200 },
+     { product: "ডিম", price: 50 }],
+    [{ conf: 60, items: [{ product: "পেঁয়াজাল", price: 100 },
+      { product: "ডিম", price: 50 }] }]),
+    [{ product: "পেঁয়াজ আলু", price: 100 },
+     { product: "ডিম", price: 50 }],
+    "OCR garbled name fixes clean row price");
+  assert.equal(mergeOcrPrices(
+    [{ product: "ডিম", price: 50 }, { product: "ডিম", price: 50 }],
+    [{ conf: 60, items: [{ product: "ডিম", price: 50 }] }],
+  ).length, 2, "OCR merge keeps identical lines");
+
+  // Photo quality: far / dark / blurred photos warn instead of
+  // showing garbled items, but only when the reading is
+  // untrusted; a confident reading is always shown.
+  assert.equal(assessPhotoQuality({ bandFraction: 0.22,
+    bandHeightFraction: 0.34, contrast: 106, sharpness: 0.05 }).poor,
+    false, "raw-camera note that reads fine is not poor");
+  assert.equal(assessPhotoQuality({ bandFraction: 0.02,
+    bandHeightFraction: 0.08, contrast: 100, sharpness: 0.05 }).poor,
+    true, "writing tiny in frame -> poor");
+  assert.equal(assessPhotoQuality({ bandFraction: 0.3,
+    bandHeightFraction: 0.4, contrast: 20, sharpness: 0.05 }).poor,
+    true, "low contrast -> poor");
+  assert.equal(assessPhotoQuality({ bandFraction: 0.1,
+    bandHeightFraction: 0.2, contrast: 90, sharpness: 0.005 }).poor,
+    true, "blurred small writing -> poor");
+  assert.equal(assessPhotoQuality({ bandFraction: 0.6,
+    bandHeightFraction: 0.8, contrast: 90, sharpness: 0.005 }).poor,
+    false, "full-frame receipt not poor on sharpness alone");
+  assert.equal(receiptItemsGarbled(
+    [{ product: "পেঁয়াজ, আলু", price: 100 },
+     { product: "ডিম", price: 50 }]), false, "clean names not garbled");
+  assert.equal(receiptItemsGarbled(
+    [{ product: "TI SU 100", price: 100 }]), true,
+    "digits in name = garbled");
+  assert.equal(shouldWarnCloserPhoto({ poor: true,
+    confident: false, disagreed: true }), true,
+    "poor + readings disagree -> warn closer");
+  assert.equal(shouldWarnCloserPhoto({ poor: true,
+    confident: false, garbled: true }), true,
+    "poor + garbled items -> warn closer");
+  assert.equal(shouldWarnCloserPhoto({ poor: true,
+    confident: false, failed: true }), true,
+    "poor + reading failed -> warn closer");
+  assert.equal(shouldWarnCloserPhoto({ poor: true,
+    confident: true, disagreed: true }), false,
+    "poor but confident -> show editable items");
+  assert.equal(shouldWarnCloserPhoto({ poor: false,
+    confident: false, garbled: true }), false,
+    "good photo -> existing flow, no closer warning");
 
   // Raw photo "not a list" must not veto the scan reading;
   // certificate in both stays not-a-list; both down -> OCR.

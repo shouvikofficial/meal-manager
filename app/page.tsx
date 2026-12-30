@@ -13,6 +13,9 @@ import {
   exifOrientation, orientedSize, fitSize, keepOriginalPhoto, isHeicPhoto,
   visionOutcome,
   mergeOcrPrices, ocrPriceCheck, mergeVerifiedPrices, priceCropBox,
+  dedupeGarbledDuplicates, assessPhotoQuality,
+  receiptItemsGarbled, shouldWarnCloserPhoto, fuzzySameName,
+  type PhotoQuality,
   inkThreshold, scanCropBox, scanLevelsLut, unsharpGray,
   combineVisionData,
 } from "../lib/receipt-photo";
@@ -2981,6 +2984,11 @@ type Preprocessed = {
      just the digits when OCR disagrees with the first
      reading or found nothing to cross-check. */
   makePriceCrop: () => Promise<Blob>;
+  /* Writing-band size / contrast / sharpness of the original
+     photo: a far, dark or blurred photo still gets its scan
+     reading tried, but an untrusted result then asks for a
+     closer photo instead of showing garbled items. */
+  quality: PhotoQuality;
   dispose: () => void;
 };
 async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
@@ -3046,6 +3054,39 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
           if (x < minX) minX = x; if (x > maxX) maxX = x;
         }
     }
+    /* Photo quality from the ORIGINAL grayscale (before the
+       stretch below hides low contrast): how much of the frame
+       the writing fills, ink-vs-paper contrast, and a Laplacian
+       sharpness estimate inside the writing band. */
+    const pct0 = (q: number) => {
+      let acc = 0; const target = W * H * q;
+      for (let v = 0; v < 256; v++) { acc += hist0[v]; if (acc >= target) return v; }
+      return 255;
+    };
+    let inkSum = 0, inkN = 0;
+    for (let i = 0; i < d.length; i += 16)
+      if (d[i] < inkCut) { inkSum += d[i]; inkN++; }
+    const contrast = Math.max(0, pct0(0.9) - (inkN ? inkSum / inkN : pct0(0.9)));
+    const bandOk = maxX > minX && maxY > minY;
+    let lapSum = 0, lapN = 0;
+    const ly0 = bandOk ? Math.max(1, minY) : 1;
+    const ly1 = bandOk ? Math.min(H - 2, maxY) : H - 2;
+    const lx0 = bandOk ? Math.max(1, minX) : 1;
+    const lx1 = bandOk ? Math.min(W - 2, maxX) : W - 2;
+    for (let y = ly0; y <= ly1; y += 2)
+      for (let x = lx0; x <= lx1; x += 2) {
+        const i = (y * W + x) * 4;
+        lapSum += Math.abs(4 * d[i] - d[i - 4] - d[i + 4]
+          - d[i - W * 4] - d[i + W * 4]);
+        lapN++;
+      }
+    const quality = assessPhotoQuality({
+      bandFraction: bandOk
+        ? ((maxX - minX) * (maxY - minY)) / (W * H) : 0,
+      bandHeightFraction: bandOk ? (maxY - minY) / H : 0,
+      contrast,
+      sharpness: lapN ? (lapSum / lapN) / Math.max(1, contrast) : 0,
+    });
     // Contrast stretch by percentiles: dark ink -> 0, paper -> 255.
     const hist = new Array(256).fill(0);
     for (let i = 0; i < d.length; i += 4) hist[Math.round(d[i])]++;
@@ -3167,6 +3208,7 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
       makeBig: () => make(false, 3600),
       makeScan: () => makeScanRegion(scanBox),
       makePriceCrop: () => makeScanRegion(priceCropBox(scanBox)),
+      quality,
       dispose: () => { canvas.width = 0; canvas.height = 0; },
     };
   } catch { return null; }
@@ -3666,10 +3708,36 @@ function AddPurchase({ view, act, busy, done }: any) {
       setPhotoThumb(image);
       setOcrPct(6);
       /* Same editable preview for both readers. Never submits. */
-      const showReceiptResult = (parsed: {
-        items: { product: string; price: number }[]; total: number | null;
-      }) => {
+      const showReceiptResult = (raw: {
+        items: { product: string; price: number }[];
+        total: number | null; conf?: number;
+      }, opts?: { confident?: boolean; disagreed?: boolean }) => {
+        /* Garbled-duplicate gate for every path (vision, verify,
+           OCR rescue): "পেঁয়াজাল" beside "পেঁয়াজ আলু ১০০"
+           collapses to the clean row — but identical lines from
+           one reading stay, a real receipt may list the same
+           item twice. */
+        const parsed = { ...raw,
+          items: dedupeGarbledDuplicates(raw.items) };
         setOcrPct(100); setOcr("idle");
+        /* Poor photo (writing tiny / low contrast / blurred)
+           whose reading could not be trusted — readings
+           disagreed, names garbled, or OCR confidence low:
+           ask for a closer photo instead of showing garbled
+           items. A confident reading is shown editable. */
+        if ((parsed.items.length > 0 || parsed.total)
+            && shouldWarnCloserPhoto({
+              poor: Boolean((pre as Preprocessed | null)?.quality.poor),
+              confident: opts?.confident ?? (raw.conf ?? 0) >= 55,
+              disagreed: opts?.disagreed,
+              garbled: receiptItemsGarbled(parsed.items)
+                || (raw.conf != null && raw.conf < 40
+                  && parsed.items.length > 0),
+            })) {
+          setVoiceItems(null);
+          showOcrNote(t("The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."), "error");
+          return;
+        }
         if (parsed.items.length >= 2) {
           setVoiceItems(parsed.items); setItemsSource("receipt");
           setReceiptTotal(parsed.total);
@@ -3889,6 +3957,7 @@ function AddPurchase({ view, act, busy, done }: any) {
                match; clear OCR evidence is re-applied on top,
                so a settled OCR correction still stands. When
                OCR agrees with vision, no extra call is made. */
+            let verifyConfirmed = false;
             if (check.disagreements.length > 0 || !check.hasEvidence) {
               setOcrPct(85);
               const crop = pre
@@ -3900,12 +3969,21 @@ function AddPurchase({ view, act, busy, done }: any) {
                 const verify = await tryVision(crop);
                 if (ocrCancelledRef.current) return;
                 if (visionOutcome(verify) === "items" && verify?.items) {
+                  verifyConfirmed = items.every((it: any) =>
+                    verify.items.some((v: any) =>
+                      fuzzySameName(it.product, v.product)));
                   items = mergeVerifiedPrices(items, verify.items);
                   if (attempts) items = mergeOcrPrices(items, attempts);
                 }
               }
             }
-            showReceiptResult({ items, total: null });
+            showReceiptResult({ items, total: null }, {
+              confident: verifyConfirmed
+                || (check.hasEvidence
+                  && check.disagreements.length === 0),
+              disagreed: check.disagreements.length > 0
+                && !verifyConfirmed,
+            });
             return;
           }
           /* Both vision readings failed / said not-a-list, but
@@ -3924,7 +4002,9 @@ function AddPurchase({ view, act, busy, done }: any) {
           setOcr("idle");
           showOcrNote(t(outcome === "not-list"
             ? "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."
-            : "Could not read this photo. Take a clear, straight photo, or write it.")
+            : (pre as Preprocessed | null)?.quality.poor
+              ? "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."
+              : "Could not read this photo. Take a clear, straight photo, or write it.")
             + ` (${diag.join(" ")})`, "error");
           return;
         } catch {
@@ -3937,6 +4017,10 @@ function AddPurchase({ view, act, busy, done }: any) {
       if (ocrCancelledRef.current) return;
       if ("e" in ocrDone) throw ocrDone.e;
       if (!ocrDone.r) return;
+      /* Know the photo quality before judging a weak OCR
+         reading (prepare may not have run on the fast path). */
+      if (!pre && (ocrDone.r.best.conf ?? 0) < 55)
+        await getPre().catch(() => null);
       showReceiptResult(ocrDone.r.best);
     } catch (e: any) {
       if (ocrCancelledRef.current) return;

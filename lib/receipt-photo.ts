@@ -164,6 +164,151 @@ const sameItemName = (a: string, b: string) => {
     || inter / (ta.length + tb.length - inter) >= 0.5;
 };
 
+/* Duplicate collapse for merged readings (2026-12-31: the HEIC
+   camera note came back with BOTH "পেঁয়াজাল" and
+   "পেঁয়াজ আলু ১০০" — one reading squashed the two words into
+   a garbled single token, token matching saw no shared word,
+   so merge kept both rows). Names are compared joined (spaces
+   and punctuation removed, Bangla diacritic variants stripped)
+   with a small edit distance, so a squashed/garbled spelling
+   still matches its clean form. Same price + fuzzy-same name
+   collapses; a clearly garbled form (single squashed token)
+   also collapses into a clean spaced/comma form even when the
+   garbled reading carried a different (misread) price — the
+   clean row and its price win. Genuinely different items at
+   the same price (ডিম / ডাল, চাল / ডাল) and the same clean
+   name at two prices (two real lines) are kept. */
+const joinedName = (s: string) => s.toLowerCase()
+  .replace(/[\u0981\u0982\u0983\u09bc]/g, "")
+  .replace(/[^\p{L}\p{M}]+/gu, "");
+const editDistance = (a: string, b: string) => {
+  const dp = Array.from({ length: a.length + 1 },
+    (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length];
+};
+/** How clean a name looks: spaced/comma multi-word forms beat a
+    squashed single token; vowel signs present beat missing
+    ones; digits/symbols inside a name look garbled. */
+const cleanNameScore = (s: string) => {
+  const tokens = [...nameTokens(s)];
+  let score = Math.max(0, tokens.length - 1) * 4;
+  if (s.includes(",")) score += 2;
+  score += Math.min(3, (s.match(/\p{M}/gu) ?? []).length) * 0.5;
+  if (/[0-9০-৯]/.test(s)) score -= 3;
+  return score;
+};
+/** Fuzzy same-name test (price ignored): token match, joined
+    equality, or a small edit distance on the joined form with
+    the same first letter — tight for short names so ডিম and
+    ডাল at the same price never collapse. */
+export function fuzzySameName(a: string, b: string): boolean {
+  if (sameItemName(a, b)) return true;
+  const ja = joinedName(a), jb = joinedName(b);
+  if (!ja || !jb) return false;
+  if (ja === jb) return true;
+  if (ja[0] !== jb[0]) return false;
+  const max = Math.max(ja.length, jb.length);
+  const allowed = max <= 5 ? 1 : max <= 10 ? 2 : Math.floor(max / 4);
+  const d = editDistance(ja, jb);
+  return d <= allowed && 1 - d / max >= 0.7;
+}
+/** One name is clearly the garbled squash of the other
+    (পেঁয়াজাল vs পেঁয়াজ আলু): joined forms nearly identical,
+    but one is a clean spaced/comma name and the other a
+    single squashed token. Identical clean lines are NOT
+    garbled duplicates — a real receipt may list the same
+    item twice, and those both stay. */
+const isGarbledDuplicate = (
+  a: { product: string; price: number },
+  b: { product: string; price: number },
+) => {
+  if (!fuzzySameName(a.product, b.product)) return false;
+  const ja = joinedName(a.product), jb = joinedName(b.product);
+  const max = Math.max(ja.length, jb.length);
+  return max > 0 && 1 - editDistance(ja, jb) / max >= 0.7
+    && Math.abs(cleanNameScore(a.product)
+      - cleanNameScore(b.product)) >= 4;
+};
+/** Collapse ONLY garbled-vs-clean duplicate rows, keeping the
+    cleaner name (and its price) at the first row's position.
+    Identical lines from a single reading are never removed. */
+export function dedupeGarbledDuplicates<T extends { product: string; price: number }>(
+  items: T[],
+): T[] {
+  const out: T[] = [];
+  for (const it of items) {
+    if (!it || !String(it.product ?? "").trim()) continue;
+    const i = out.findIndex((o) => isGarbledDuplicate(o, it));
+    if (i < 0) { out.push(it); continue; }
+    if (cleanNameScore(it.product) > cleanNameScore(out[i].product))
+      out[i] = it;
+  }
+  return out;
+}
+
+/* Photo-quality gate (2026-12-31): a photo taken too far away
+   (writing a tiny patch of the frame), in low light (ink and
+   paper nearly the same grey), or blurred cannot be read
+   reliably — the scan crop is still tried first, but when the
+   readings then disagree, come back garbled, or fail, the app
+   asks for a closer, straight photo in good light instead of
+   showing garbled items. A confident, agreeing reading is
+   always shown editable, poor photo or not. Metrics come from
+   preparePhoto: writing-band area/height as a fraction of the
+   frame, ink-vs-paper contrast (0-255), and a Laplacian
+   sharpness estimate normalised by contrast. Thresholds are
+   conservative: the raw-camera note that reads fine (band
+   ~22% of frame, contrast ~100) is nowhere near poor. */
+export type PhotoQuality = {
+  poor: boolean; bandFraction: number;
+  contrast: number; sharpness: number;
+};
+export function assessPhotoQuality(m: {
+  bandFraction: number; bandHeightFraction: number;
+  contrast: number; sharpness: number;
+}): PhotoQuality {
+  const poor = m.bandFraction < 0.04
+    || m.bandHeightFraction < 0.05
+    || m.contrast < 35
+    || (m.sharpness < 0.015 && m.bandFraction < 0.18);
+  return { poor, bandFraction: m.bandFraction,
+    contrast: m.contrast, sharpness: m.sharpness };
+}
+/** Names that look like misreads rather than groceries: digits
+    or symbols inside, a very long squashed token, or a Latin
+    token with no vowel. Clean Bangla/English names pass. */
+export function receiptItemsGarbled(
+  items: { product: string; price: number }[],
+): boolean {
+  return items.some((it) => {
+    const name = String(it.product ?? "").trim();
+    if (name.length < 2) return true;
+    if (/[0-9০-৯]/.test(name)) return true;
+    if (/[^\p{L}\p{M}\s,()\-/]/u.test(name)) return true;
+    const tokens = [...nameTokens(name)];
+    if (tokens.length === 1 && joinedName(name).length > 12)
+      return true;
+    return tokens.some((t) => /^[a-z]{5,}$/.test(t)
+      && !/[aeiou]/.test(t));
+  });
+}
+/** Warn "take it closer" only when the photo itself is poor
+    AND the reading could not be trusted: readings disagreed,
+    names came back garbled, or reading failed outright. A
+    confident reading from a poor photo is still shown. */
+export function shouldWarnCloserPhoto(opts: {
+  poor: boolean; confident: boolean;
+  disagreed?: boolean; garbled?: boolean; failed?: boolean;
+}): boolean {
+  return opts.poor && !opts.confident
+    && Boolean(opts.disagreed || opts.garbled || opts.failed);
+}
+
 /** Merge a price-verification pass (price-region crop) into
     the first reading: a matching item takes the verification
     price, everything else keeps the first reading, and a
@@ -177,10 +322,18 @@ const sameItemName = (a: string, b: string) => {
 export function mergeVerifiedPrices<T extends { product: string; price: number }>(
   items: T[], verified: { product: string; price: number }[],
 ): T[] {
-  return items.map((it) => {
-    const hit = verified.find((v) => sameItemName(it.product, v.product));
+  /* Map over the EXISTING rows only — a verification-only item
+     (partial crop name, total line) is never added — then
+     dedupe, so the crop pass can fix a price but can never
+     create a duplicate row. Rows from the first reading are
+     never deduped against each other — a real receipt may
+     legitimately list the same item twice. Fuzzy matching
+     lets a garbled crop name ("পেঁয়াজাল") still fix its
+     clean row. */
+  return dedupeGarbledDuplicates(items.map((it) => {
+    const hit = verified.find((v) => fuzzySameName(it.product, v.product));
     return hit && hit.price !== it.price ? { ...it, price: hit.price } : it;
-  });
+  }));
 }
 
 /** Price-region crop box inside the scan/writing box: the
@@ -279,6 +432,8 @@ export function ocrPriceCheck<T extends { product: string; price: number }>(
       <= Math.max(1, Math.floor(Math.max(a.length, b.length) / 3));
   };
   const matches = (a: string, b: string) => {
+    // Squashed garble ("পেঁয়াজাল") matches its clean row too.
+    if (fuzzySameName(a, b)) return true;
     const ta = [...tokens(a)], tb = [...tokens(b)];
     if (!ta.length || !tb.length) return false;
     const inter = ta.filter((t) => tb.some((u) => near(t, u))).length;
@@ -432,14 +587,29 @@ type VisionItem = { product: string; price: number };
 export function mergeVisionItems(
   original: VisionItem[], scan: VisionItem[],
 ): VisionItem[] {
+  /* Only duplicates CREATED BY MERGING the two readings
+     collapse — never rows within one reading: a real receipt
+     may legitimately list the same item twice, so two
+     identical lines from a single reading both stay.
+     Matching is count-aware (each scan line is consumed by
+     at most one original line): a garbled squash in one
+     reading ("পেঁয়াজাল") is the same row as the clean name
+     in the other, so it takes the scan price and the cleaner
+     name instead of surviving as a second row; a second
+     identical scan line the original missed is still kept. */
+  const used = new Set<number>();
   const out: VisionItem[] = original.map((it) => {
-    const hit = scan.find((s) => sameItemName(it.product, s.product));
-    return hit ? { ...it, price: hit.price } : it;
+    const i = scan.findIndex((s, si) => !used.has(si)
+      && fuzzySameName(it.product, s.product));
+    if (i < 0) return it;
+    used.add(i);
+    const hit = scan[i];
+    const product = cleanNameScore(hit.product)
+      > cleanNameScore(it.product) ? hit.product : it.product;
+    return { product, price: hit.price };
   });
-  for (const s of scan)
-    if (!out.some((it) => sameItemName(it.product, s.product)))
-      out.push(s);
-  return out;
+  scan.forEach((s, si) => { if (!used.has(si)) out.push(s); });
+  return dedupeGarbledDuplicates(out);
 }
 
 export type VisionData = {
