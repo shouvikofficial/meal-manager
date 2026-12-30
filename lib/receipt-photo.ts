@@ -19,8 +19,9 @@
    <2 items or garbled names (dual
    parallel calls burned Groq free quota 3x per photo and
    merged two imperfect readings — 2026-12-31 audit).
-   On-device OCR cross-checks prices and is the clean-only
-   offline/failure fallback.
+   Online reading is AI-only: on-device OCR never runs,
+   waits or merges prices there; it is only the clean-only
+   offline / no-Groq-key rescue.
    Everything here is pure so scripts/test-core.mjs can
    unit-test it. */
 

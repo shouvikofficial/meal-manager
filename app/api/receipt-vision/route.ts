@@ -11,9 +11,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-/* Receipt photo reading with Groq Vision (primary reader when
-   online; the Add page falls back to on-device OCR on any
-   failure). Signed-in flat members only; the client sends the
+/* Receipt photo reading with Groq Vision (the ONLY reader when
+   online; the Add page uses on-device OCR only offline or
+   when no Groq key is configured). Signed-in flat members only; the client sends the
    already-shrunk photo, it goes to Groq with the server-only
    GROQ_API_KEY, and only the item list comes back. The photo is
    never stored. isList:false (certificate, notice, ...) is a
@@ -21,8 +21,8 @@ export const maxDuration = 60;
    not-a-list message instead of falling back. */
 
 /* 30 per 10 min, no minimum gap: one photo uses one vision
-   call, sometimes a second (other image) and a third
-   price-crop verify, all sequential from the client — a
+   call, sometimes a second (full original retry), sequential
+   from the client — a
    minimum gap only turned a fast first failure into a false
    "rate_limited" on the retry. The window is the guard:
    about ten photos per 10 minutes per member. */

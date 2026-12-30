@@ -14,12 +14,11 @@ import {
   heicCodedSize, heicExifOrientation, heicIrotOrientation,
   heicEffectiveOrientation,
   visionOutcome,
-  mergeOcrPrices, ocrPriceCheck, mergeVerifiedPrices, priceCropBox,
   dedupeGarbledDuplicates, assessPhotoQuality,
-  receiptItemsGarbled, closerPhotoWarning, fuzzySameName,
+  receiptItemsGarbled, closerPhotoWarning,
   type PhotoQuality,
   inkThreshold, writingBand, scanCropBox, scanLevelsLut, unsharpGray,
-  combineVisionData, visionReadingsAgree, visionRetryNeeded,
+  combineVisionData, visionRetryNeeded,
 } from "../lib/receipt-photo";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
@@ -2762,9 +2761,12 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, 
   );
 }
 
-/* Receipt / handwritten-note reading: Groq Vision AI first when
-   online (server route /api/receipt-vision, photo never stored),
-   on-device OCR as fallback. OCR (tesseract.js, loaded only when
+/* Receipt / handwritten-note reading: Groq Vision AI ONLY when
+   online (server route /api/receipt-vision, photo never stored) —
+   no OCR download, run, wait or price merge on the online path
+   (2026-12-31: OCR cross-check introduced its own errors).
+   On-device OCR is only the offline / no-Groq-key clean rescue.
+   OCR (tesseract.js, loaded only when
    first used — library + worker + core + eng/ben data are several
    MB; the service worker caches them after the first time).
    Self-hosted from our own origin (/ocr/, copied from node_modules
@@ -3000,11 +3002,6 @@ type Preprocessed = {
      Decodes the shrunk photo again on demand so no second
      full canvas is held. */
   makeColorCrop: () => Promise<Blob>;
-  /* Zoomed price-region crop (right part of the writing
-     band, same scan treatment): a second vision look at
-     just the digits when OCR disagrees with the first
-     reading or found nothing to cross-check. */
-  makePriceCrop: () => Promise<Blob>;
   /* Writing-band size / contrast / sharpness of the original
      photo: a far, dark or blurred photo still gets both
      readings tried and any items shown editable, with a
@@ -3262,7 +3259,6 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
       makeBig: () => make(false, 3600),
       makeScan: () => makeScanRegion(scanBox),
       makeColorCrop,
-      makePriceCrop: () => makeScanRegion(priceCropBox(scanBox)),
       quality,
       scanAreaFraction: (scanBox.w * scanBox.h) / (W * H),
       dispose: () => { canvas.width = 0; canvas.height = 0; },
@@ -3662,9 +3658,10 @@ function AddPurchase({ view, act, busy, done }: any) {
     setVoiceCountdown(null);
     listen(voiceLang, 0, null);
   };
-  /* Receipt photo: vision AI first when online (shrunk photo to
-     /api/receipt-vision, never stored), on-device OCR fallback
-     (tesseract.js from our own /ocr/, loaded only when first used).
+  /* Receipt photo: vision AI only when online (shrunk photo to
+     /api/receipt-vision, never stored); on-device OCR only
+     offline or when no Groq key is configured (tesseract.js
+     from our own /ocr/, loaded only then).
      Fill/preview only — never submits. */
   const [ocr, setOcr] = useState<"idle" | "reading">("idle");
   const [ocrPct, setOcrPct] = useState(0);
@@ -3843,10 +3840,11 @@ function AddPurchase({ view, act, busy, done }: any) {
           showOcrNote(t("This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."), "error");
         }
       };
-      /* On-device OCR runs ALWAYS, in parallel with vision
-         (2026-12-31: vision read ১০০ as 200 on the phone while
-         OCR read it right). Vision names + OCR price cross-check
-         merge below; OCR alone is also the fallback. */
+      /* On-device OCR is defined here but NOT started: online
+         reading is AI-only, so no OCR assets download and no
+         OCR pass runs while vision works. getOcr() below is
+         called only offline or when the server says no Groq
+         key is configured (not_configured). */
       let prePromise: Promise<Preprocessed | null> | null = null;
       const getPre = () => {
         if (!prePromise)
@@ -3967,16 +3965,22 @@ function AddPurchase({ view, act, busy, done }: any) {
         }
         return { best, attempts };
       };
-      const ocrPromise = runOcr().then(
-        (r) => ({ r }), (e) => ({ e }));
-      /* 2) Vision AI first when online: handwritten Bangla/English
-         reads far better than on-device OCR. ONE call on the
-         best image (scan crop when writing is small in the
-         page, else the original); the other image is tried
-         once only if the first finds no items. A certificate
-         says not-a-list and stays that way — no OCR rescue.
-         No key / limit / network falls through to the clean
-         on-device OCR rescue below. */
+      let ocrPromise: Promise<{ r: Awaited<ReturnType<typeof runOcr>> }
+        | { e: any }> | null = null;
+      const getOcr = () => {
+        if (!ocrPromise)
+          ocrPromise = runOcr().then((r) => ({ r }), (e) => ({ e }));
+        return ocrPromise;
+      };
+      /* 2) Vision AI only when online: handwritten Bangla/English
+         reads far better than on-device OCR. COLOR crop first;
+         the full original is retried once only if the crop
+         reading has <2 items or garbled names, and the two
+         vision readings merge. A certificate says not-a-list
+         and stays that way — no OCR rescue. Only a missing
+         Groq key (not_configured) falls through to the clean
+         on-device OCR rescue below; limit / auth / model /
+         network errors show their real cause, OCR never runs. */
       if (typeof navigator === "undefined" || navigator.onLine !== false) {
         const tryVision = async (blob: Blob): Promise<any> => {
           const form = new FormData();
@@ -4004,20 +4008,18 @@ function AddPurchase({ view, act, busy, done }: any) {
              the scan treatment garbled names and dropped
              items from a 4-item note). Full original retried
              ONCE only when crop reading has <2 items or
-             garbled names — max 2 vision calls per photo,
-             price-crop verify included in that cap below. */
+             garbled names — max 2 vision calls per photo. */
           const diag: string[] = [];
           const codeOf = (d: any) => !d ? "net"
             : d.ok ? (d.isList === false ? "notlist"
               : d.items?.length ? "items" : "empty")
             : String(d.code || "fail");
-          let visionCalls = 0;
           const first = cropOk ?? image;
-          let data: any = await tryVision(first); visionCalls++;
+          let data: any = await tryVision(first);
           diag.push((cropOk ? "color:" : "orig:") + codeOf(data));
           if (ocrCancelledRef.current) return;
           if (cropOk && visionRetryNeeded(data)) {
-            const retry = await tryVision(image); visionCalls++;
+            const retry = await tryVision(image);
             diag.push("orig:" + codeOf(retry));
             if (ocrCancelledRef.current) return;
             /* Full photo primary for names/completeness,
@@ -4028,114 +4030,56 @@ function AddPurchase({ view, act, busy, done }: any) {
               : (visionOutcome(data) === "items" ? data
                 : combineVisionData(retry, data) ?? data);
           }
-          const readingsAgree = false;
           const outcome = visionOutcome(data);
           if (outcome === "items" && data?.items) {
-            let items = data.items;
-            setOcrPct(70);
-            const ocrDone = await withTimeout(ocrPromise, 12000, "ocr")
-              .catch(() => null);
-            if (ocrCancelledRef.current) return;
-            const attempts = ocrDone && "r" in ocrDone && ocrDone.r
-              ? ocrDone.r.attempts : null;
-            const check = attempts
-              ? ocrPriceCheck(items, attempts)
-              : { items, disagreements: [], hasEvidence: false };
-            items = check.items;
-            /* OCR disagreed but could not settle it, or OCR
-               found nothing to cross-check AND the original /
-               scan readings do not already agree on prices
-               (timed out / no matched line — the raw-camera
-               JPG that kept showing পেঁয়াজ আলু ২০০ for ১০০):
-               ask vision once more on a zoomed price-region
-               crop, where the digits fill the frame. Its
-               price wins a match; clear OCR evidence is
-               re-applied on top, so a settled OCR correction
-               still stands. When OCR agrees with vision, or
-               both vision readings agree with each other, no
-               extra call is made — the crop pass must not
-               overwrite a price two readings already settled. */
-            let verifyConfirmed = false;
-            if (check.disagreements.length > 0 && visionCalls < 2) {
-              setOcrPct(85);
-              const crop = pre
-                ? await (pre as Preprocessed).makePriceCrop()
-                  .catch(() => null)
-                : null;
-              if (ocrCancelledRef.current) return;
-              if (crop && crop.size <= VISION_MAX_BYTES) {
-                const verify = await tryVision(crop);
-                if (ocrCancelledRef.current) return;
-                if (visionOutcome(verify) === "items" && verify?.items) {
-                  verifyConfirmed = items.every((it: any) =>
-                    verify.items.some((v: any) =>
-                      fuzzySameName(it.product, v.product)));
-                  items = mergeVerifiedPrices(items, verify.items);
-                  if (attempts) items = mergeOcrPrices(items, attempts);
-                }
-              }
-            }
-            showReceiptResult({ items, total: null }, {
-              confident: verifyConfirmed || readingsAgree
-                || (check.hasEvidence
-                  && check.disagreements.length === 0),
-              disagreed: check.disagreements.length > 0
-                && !verifyConfirmed,
+            /* AI result shown as-is: no OCR wait, no OCR price
+               merge, no price-crop verify. Garbled names on a
+               poor photo still get the check-carefully note. */
+            setOcrPct(90);
+            showReceiptResult({ items: data.items, total: null }, {
+              confident: !receiptItemsGarbled(data.items),
             });
             return;
           }
-          /* Vision failed (limit / network / empty), but
-             on-device OCR found a clean list — show it instead
-             of erroring. NOT when vision said not-a-list: that
-             is authoritative (certificate etc. must never
-             become items through OCR, and the user should not
-             wait up to 60s for OCR to agree). */
-          if (outcome !== "not-list") {
-            const ocrDone = await withTimeout(ocrPromise, 60000, "ocr")
-              .catch(() => null);
-            if (ocrCancelledRef.current) return;
-            const ocrBest = ocrDone && "r" in ocrDone ? ocrDone.r?.best : null;
-            /* OCR rescue only when clean + grocery-like at decent
-               confidence (2026-12-31: vision quota exhausted, OCR
-               filled one garbled "Ari X 84" for Peyaj 50/Alu 20).
-               Garbage must never fill the form — the real vision
-               error below is shown instead. */
-            const rescue = cleanOcrRescue(ocrBest,
-              ocrDone && "r" in ocrDone ? ocrDone.r?.attempts ?? [] : []);
-            if (rescue) {
-              showReceiptResult(rescue);
-              return;
-            }
-          }
-          diag.push("ocr:0");
-          setOcr("idle");
-          /* Say the real cause prominently, diagnostic code
-             kept at the end for reporting back. */
+          /* Vision failed online: AI-only means the real cause
+             is shown (limit / auth / model / network / not-a-
+             list) and OCR does not run. The one exception is
+             no Groq key configured — then fall through to the
+             clean on-device OCR rescue below. */
           const diagText = diag.join(" ");
-          showOcrNote(t(/rate_limited/.test(diagText)
-            ? "Too many receipt tries just now. Please wait a few minutes, then try again — or write it."
-            : /:signed_out\b/.test(diagText)
-              ? "Please log in first."
-              : /:too_big\b/.test(diagText)
-                ? "This photo is too big. Please choose a smaller photo."
-                : /:bad_image\b/.test(diagText)
-                  ? "Please choose a photo of the receipt."
-                  : /:(auth|model|not_configured)\b/.test(diagText)
-                    ? "Receipt reading is not working right now. Please write it, or try again later."
-                    : outcome === "not-list"
-                      ? "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."
-                      : (pre as Preprocessed | null)?.quality.poor
-                        ? "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."
-                        : "Could not read this photo. Take a clear, straight photo, or write it.")
-            + ` (${diagText})`, "error");
-          return;
+          if (!/:not_configured\b/.test(diagText)) {
+            setOcr("idle");
+            /* Say the real cause prominently, diagnostic code
+               kept at the end for reporting back. */
+            showOcrNote(t(/rate_limited/.test(diagText)
+              ? "Too many receipt tries just now. Please wait a few minutes, then try again — or write it."
+              : /:signed_out\b/.test(diagText)
+                ? "Please log in first."
+                : /:too_big\b/.test(diagText)
+                  ? "This photo is too big. Please choose a smaller photo."
+                  : /:bad_image\b/.test(diagText)
+                    ? "Please choose a photo of the receipt."
+                    : /:(auth|model)\b/.test(diagText)
+                      ? "Receipt reading is not working right now. Please write it, or try again later."
+                      : outcome === "not-list"
+                        ? "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."
+                        : (pre as Preprocessed | null)?.quality.poor
+                          ? "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."
+                          : "Could not read this photo. Take a clear, straight photo, or write it.")
+              + ` (${diagText})`, "error");
+            return;
+          }
         } catch {
           if (ocrCancelledRef.current) return;
+          setOcr("idle");
+          showOcrNote(t("Could not read this photo. Take a clear, straight photo, or write it."), "error");
+          return;
         }
       }
-      /* Vision could not read it: use the OCR result that has
-         been running alongside all along. */
-      const ocrDone = await ocrPromise;
+      /* Offline, or online with no Groq key configured: only
+         now does on-device OCR download and run, and only a
+         clean reading may fill the form. */
+      const ocrDone = await getOcr();
       if (ocrCancelledRef.current) return;
       if ("e" in ocrDone) throw ocrDone.e;
       if (!ocrDone.r) return;
