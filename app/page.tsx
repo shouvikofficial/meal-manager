@@ -2325,7 +2325,7 @@ const HELP_ITEMS = [
   { icon: "receipt", title: "Add a purchase and split it",
     text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
   { icon: "mic", title: "Add by voice",
-    text: "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. You can also say who splits it, like “only me and Siam”. Voice only fills the list — nothing is added until you check and tap Add." },
+    text: "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add." },
   { icon: "swap", title: "Pay due money and confirm",
     text: "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later." },
   { icon: "bell", title: "Remind about due money",
@@ -2765,7 +2765,7 @@ function AddPurchase({ view, act, busy, done }: any) {
     rec.onend = () => {
       const said = finalText.trim();
       const parsed = said
-        ? parseVoiceCommand(said, active.map((m: any) => m.name)) : null;
+        ? parseVoiceCommand(said) : null;
       if (shouldRetryVoiceCommand({ parsed, attempt, stopped: stoppedRef.current, micBlocked })) {
         const other = otherVoiceLang(lang);
         setListenLang(other); setRetrying(true); setTranscript("");
@@ -2780,20 +2780,7 @@ function AddPurchase({ view, act, busy, done }: any) {
       }
       const merged = mergeVoiceCommand(first, parsed);
       const priced = merged.items.filter((it) => it.product && it.price > 0);
-      let splitSet = false;
-      if (merged.splitAll) { setSplitMode("all"); splitSet = true; }
-      else if (merged.hasSplit) {
-        const ids = [...new Set([
-          ...(merged.splitMe ? [view.me.id] : []),
-          ...merged.splitNames
-            .map((n) => active.find((m: any) => m.name === n)?.id)
-            .filter(Boolean),
-        ])];
-        if (ids.length > 0) {
-          setSplitMode("choose"); setSelected(ids); splitSet = true;
-        }
-      }
-      let filled = splitSet;
+      let filled = false;
       if (priced.length >= 2) {
         // Many items: preview list below, Add all adds each one.
         setVoiceItems(priced); filled = true;
@@ -2808,9 +2795,7 @@ function AddPurchase({ view, act, busy, done }: any) {
           ? t("Filled from your voice. Please check, then tap Add.")
           : t("Could not hear clearly. Please try again or write it."));
       } else {
-        setVoiceNote(splitSet
-          ? t("Split set from your voice. Please check.")
-          : t("Could not hear clearly. Please try again or write it."));
+        setVoiceNote(t("Could not hear clearly. Please try again or write it."));
       }
       if (filled && attempt === 1) chooseVoiceLang(lang); // remember what worked
     };

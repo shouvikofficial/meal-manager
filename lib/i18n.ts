@@ -300,8 +300,6 @@ export const BN: Record<string, string> = {
   "Add all {count} items": "সব {count}টি যোগ করুন",
   "{count} items · {amount}": "{count}টি জিনিস · {amount}",
   "{count} items added.": "{count}টি জিনিস যোগ হয়েছে।",
-  "Split set from your voice. Please check.":
-    "আপনার কথা থেকে ভাগ বসানো হয়েছে। দেখে নিন।",
   "Some items could not be added. Please try again.":
     "কিছু জিনিস যোগ করা যায়নি। আবার চেষ্টা করুন।",
   "Total": "মোট",
@@ -785,8 +783,8 @@ export const BN: Record<string, string> = {
   "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries.":
     "যোগ-এ ট্যাপ করে কী কিনেছেন ও দাম লিখুন। সব ফ্ল্যাটমেটের মধ্যে ভাগ করুন, বা শুধু কিছু মানুষ বেছে নিন। দাম পুরো টাকায় সমান ভাগ হয়, সবাই দেখতে পারে। নিজের এন্ট্রি বদলাতে বা মুছতে পারবেন।",
   "Add by voice": "বলে যোগ করুন",
-  "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. You can also say who splits it, like “only me and Siam”. Voice only fills the list — nothing is added until you check and tap Add.":
-    "যোগ পেজে “বলে যোগ করুন” ট্যাপ করে জিনিস আর দাম বলুন, যেমন “চাল ৫০০ টাকা” — অ্যাপ বাংলা বা English যেকোনো ভাষায় থাকুক, বাংলা ও English দুটোই চলবে। এক বাক্যে অনেক জিনিসও বলতে পারবেন, যেমন “চাল ৫০০, তেল ২০০, ডিম ১৫০”: একটি তালিকা আসবে, ভুল জিনিস বাদ দিয়ে সব যোগ করুন ট্যাপ করুন। কার কার মধ্যে ভাগ হবে তাও বলতে পারবেন, যেমন “শুধু আমি আর Siam”। ভয়েস শুধু তালিকা বসায় — দেখে নিয়ে যোগ করুন না চাপলে কিছুই যোগ হয় না।",
+  "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add.":
+    "যোগ পেজে “বলে যোগ করুন” ট্যাপ করে জিনিস আর দাম বলুন, যেমন “চাল ৫০০ টাকা” — অ্যাপ বাংলা বা English যেকোনো ভাষায় থাকুক, বাংলা ও English দুটোই চলবে। এক বাক্যে অনেক জিনিসও বলতে পারবেন, যেমন “চাল ৫০০, তেল ২০০, ডিম ১৫০”: একটি তালিকা আসবে, ভুল জিনিস বাদ দিয়ে সব যোগ করুন ট্যাপ করুন। ভয়েস শুধু তালিকা বসায় — দেখে নিয়ে যোগ করুন না চাপলে কিছুই যোগ হয় না।",
   "Pay due money and confirm": "বাকি টাকা দিন ও নিশ্চিত করুন",
   "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later.":
     "হোম ও বাকি পেজে কে কাকে টাকা দেবে দেখা যায়। বাকি সরাসরি দুইজনের মধ্যে হিসাব হয়: আপনি কারো কাছে বাকি থাকলে আর পরে তিনি আপনার কাছে ভাগের টাকা বাকি হলে, আগে দুইটা কাটাকাটি হয়। দিন-এ ট্যাপ করে পরিমাণ লিখে “আমি দিয়েছি” ট্যাপ করুন। যিনি টাকা পাবেন তিনি “আমি টাকা পেয়েছি” ট্যাপ করলেই শেষ হবে। এখন কিছু দিয়ে বাকিটা পরে দিতেও পারবেন।",

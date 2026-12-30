@@ -1932,10 +1932,9 @@ ok("voice parse: Bangla/English/mixed item+price, number words, fill-only");
 }
 ok("voice language: BN/EN retry once, merge best parse, no retry on stop/blocked");
 
-// Advanced voice: many items one sentence + split people by voice
+// Advanced voice: many items one sentence (product + price only)
 {
-  const names = ["Shouvik", "Siam", "Shihan", "Kamal"];
-  const items = (said) => parseVoiceCommand(said, names).items
+  const items = (said) => parseVoiceCommand(said).items
     .map((it) => [it.product, it.price]);
   assert.deepEqual(items("চাল ৫০০, তেল ২০০, ডিম ১৫০ টাকা"),
     [["চাল", 500], ["তেল", 200], ["ডিম", 150]], "BN multi digits");
@@ -1952,51 +1951,33 @@ ok("voice language: BN/EN retry once, merge best parse, no retry on stop/blocked
   assert.deepEqual(items("চাল পাঁচশো টাকা"), [["চাল", 500]],
     "single item unchanged");
 
-  const split = (said) => {
-    const c = parseVoiceCommand(said, names);
-    return [c.splitNames, c.splitMe, c.splitAll];
-  };
-  assert.deepEqual(split("চাল ৫০০ শুধু আমি আর Siam"),
-    [["Siam"], true, false], "BN split cue + Latin name");
-  assert.deepEqual(split("চাল ৫০০, তেল ২০০ শুধু আমি আর সিয়াম"),
-    [["Siam"], true, false], "BN split cue + Bangla-script name, multi items");
+  // Spoken names never change the split: product + price only.
+  assert.deepEqual(items("চাল ৫০০ শুধু আমি আর Siam"),
+    [["চাল", 500]], "names after price ignored, item kept");
   assert.deepEqual(items("চাল ৫০০, তেল ২০০ শুধু আমি আর সিয়াম"),
-    [["চাল", 500], ["তেল", 200]], "split clause not eaten as item");
-  assert.deepEqual(split("only me and Shihan"),
-    [["Shihan"], true, false], "EN split only, no items");
-  assert.deepEqual(split("শুধু আমি আর শিহান"),
-    [["Shihan"], true, false], "BN split only, no items");
-  assert.deepEqual(split("rice 500 only me and Shihan"),
-    [["Shihan"], true, false], "EN item + split");
-  assert.deepEqual(split("split between me and Kamal chicken 600"),
-    [["Kamal"], true, false], "split between cue first");
-  assert.deepEqual(items("split between me and Kamal chicken 600"),
-    [["Chicken", 600]], "item after split cue");
-  assert.deepEqual(split("আমি আর Siam এর মধ্যে ভাগ হবে চাল ৫০০"),
-    [["Siam"], true, false], "BN ভাগ clause");
-  assert.deepEqual(split("চাল ৫০০ আমি আর Siam"),
-    [["Siam"], true, false], "trailing names = split");
-  assert.deepEqual(split("সবার জন্য চাল ৫০০"),
-    [[], false, true], "everyone = all flatmates");
-  assert.deepEqual(split("চাল ৫০০, তেল ২০০"),
-    [[], false, false], "no split heard");
+    [["চাল", 500], ["তেল", 200]], "multi items, names ignored");
+  assert.deepEqual(items("rice 500 only me and Shihan"),
+    [["Rice", 500]], "EN names ignored, item kept");
+  assert.equal("splitNames" in parseVoiceCommand("চাল ৫০০ Siam"), false,
+    "no split fields on voice command");
 
-  // Retry/merge with commands: complete multi or split-only, no retry
-  const gib = parseVoiceCommand("blah blah", names);
+  // Retry/merge with commands: complete multi-item, no retry
+  const gib = parseVoiceCommand("blah blah");
   assert.equal(shouldRetryVoiceCommand(
     { parsed: gib, attempt: 0, stopped: false, micBlocked: false }), true);
   assert.equal(shouldRetryVoiceCommand(
-    { parsed: parseVoiceCommand("চাল ৫০০, তেল ২০০", names),
+    { parsed: parseVoiceCommand("চাল ৫০০, তেল ২০০"),
       attempt: 0, stopped: false, micBlocked: false }), false);
   assert.equal(shouldRetryVoiceCommand(
-    { parsed: parseVoiceCommand("only me and Shihan", names),
-      attempt: 0, stopped: false, micBlocked: false }), false,
-    "split-only is complete");
+    { parsed: parseVoiceCommand("only me and Shihan"),
+      attempt: 0, stopped: false, micBlocked: false }), true,
+    "names alone are not a complete command");
   assert.deepEqual(
-    mergeVoiceCommand(gib, parseVoiceCommand("চাল ৫০০ শুধু আমি আর Siam", names))
-      .splitNames, ["Siam"], "retry parse wins with split");
+    mergeVoiceCommand(gib, parseVoiceCommand("চাল ৫০০ শুধু আমি আর Siam"))
+      .items.map((it) => [it.product, it.price]), [["চাল", 500]],
+    "retry parse wins, names ignored");
 }
-ok("voice advanced: multi-item sentence + split by voice BN/EN/mixed");
+ok("voice advanced: multi-item sentence BN/EN/mixed, names never set split");
 
 
 // Regression: manager removal never deletes the account
