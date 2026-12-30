@@ -69,11 +69,14 @@ export type Account = {
   pushSubscriptions?: PushSubscriptionRecord[];
 };
 
-/** Last manual due reminder for one receiver→debtor pair in one flat,
- *  so the same pair can be reminded at most once an hour. */
+/** Last manual reminder in one flat, so the same pair/payment can
+ *  be reminded at most once an hour. kind "due": receiver reminds
+ *  debtor. kind "confirm": payer reminds receiver to confirm a
+ *  waiting payment (receiverMemberId = payer who sent it,
+ *  debtorMemberId = receiver who gets it, paymentId set). */
 export type RemindRecord = {
   flatId: string; receiverMemberId: string; debtorMemberId: string;
-  at: string;
+  at: string; kind?: "due" | "confirm"; paymentId?: string;
 };
 
 /** One separate flat group. Its members/records never mix with another flat. */
@@ -115,6 +118,9 @@ export const roundTakaCents = (cents: number): number =>
 export const money = (cents: number): string =>
   "৳" + (roundTakaCents(cents) / 100).toLocaleString("en-US");
 const BAD_CODE = "This code is not working. Ask manager for the new flat invite code.";
+/* Same one-time code, opened from an invite link (?invite=CODE):
+   the easy error names the link, so a used/old link is clear. */
+const BAD_LINK = "This invite link is not working. It may be used already. Ask manager for a new invite link.";
 /** Bangla digits (০-৯) typed in the app → English digits for storage.
  *  Display conversion lives in lib/i18n.ts; kept local here so the
  *  server core has no UI imports. */
@@ -496,6 +502,7 @@ export type PushSender = (
 export type RemindJob = {
   flatId: string; receiverMemberId: string; debtorMemberId: string;
   debtorName: string; targetAccountId: string; at: string;
+  kind?: "due" | "confirm"; paymentId?: string;
   subscriptions: PushSubscriptionRecord[]; payload: PushPayload;
 };
 
@@ -559,7 +566,7 @@ export function prepareRemind(
     (r) => now.getTime() - new Date(r.at).getTime() < 24 * 3600 * 1000);
   const last = root.remindLog.find((r) =>
     r.flatId === state.id && r.receiverMemberId === actor.id &&
-    r.debtorMemberId === debtor.id);
+    r.debtorMemberId === debtor.id && (r.kind ?? "due") === "due");
   if (last) {
     const waitMs = REMIND_COOLDOWN_MS - (now.getTime() - new Date(last.at).getTime());
     if (waitMs > 0) {
@@ -574,7 +581,7 @@ export function prepareRemind(
   const at = now.toISOString();
   root.remindLog = [
     ...root.remindLog.filter((r) => r !== last),
-    { flatId: state.id, receiverMemberId: actor.id, debtorMemberId: debtor.id, at },
+    { flatId: state.id, receiverMemberId: actor.id, debtorMemberId: debtor.id, at, kind: "due" },
   ];
   return {
     flatId: state.id, receiverMemberId: actor.id, debtorMemberId: debtor.id,
@@ -620,6 +627,85 @@ export async function deliverDueReminder(
   sender: PushSender, opts: { pushAvailable: boolean; now?: Date },
 ): Promise<{ message: string; sent: number }> {
   const job = prepareRemind(root, actorId, targetMemberId, opts);
+  let result: PushSendResult;
+  try {
+    result = await sender(job.subscriptions, job.payload);
+  } catch {
+    result = { sent: 0, goneEndpoints: [] };
+  }
+  finishRemind(root, job, result);
+  if (result.sent === 0)
+    fail("Reminder could not be sent. Please try again.");
+  return { message: `Reminder sent to ${job.debtorName}.`, sent: result.sent };
+}
+
+/**
+ * Payment-confirmation reminder (user-approved second notification,
+ * still manual only): the payer of a WAITING payment taps Remind and
+ * the receiver gets one push to confirm. Server verifies the payment
+ * is really waiting in the actor's flat and the actor is its payer;
+ * amount comes from the payment record. 1/hour per payment.
+ */
+export function prepareConfirmRemind(
+  root: State, actorId: string | null, paymentId: string,
+  opts: { pushAvailable: boolean; now?: Date },
+): RemindJob {
+  migrateToGroups(root);
+  migrateAccounts(root);
+  migrateWholeTaka(root);
+  const flat = flatOfMember(root, actorId);
+  if (!flat) fail("Please log in first.");
+  const state = flat as Flat;
+  const actor = requireMember(state, actorId);
+  if (actor.mustChangePassword) fail("Please set a new password first.");
+  if (!opts.pushAvailable)
+    fail("Notifications are not ready yet. Please try again later.");
+  const payment = state.payments.find((p) => p.id === clean(paymentId));
+  if (!payment || payment.status !== "waiting" || payment.fromId !== actor.id)
+    fail("You can remind only about your own waiting payment.");
+  const receiver = state.members.find((m) => m.id === payment.toId && m.active);
+  if (!receiver) fail("You can remind only about your own waiting payment.");
+  const now = opts.now ?? new Date();
+  root.remindLog = (root.remindLog ?? []).filter(
+    (r) => now.getTime() - new Date(r.at).getTime() < 24 * 3600 * 1000);
+  const last = root.remindLog.find((r) =>
+    r.flatId === state.id && r.kind === "confirm" && r.paymentId === payment.id);
+  if (last) {
+    const waitMs = REMIND_COOLDOWN_MS - (now.getTime() - new Date(last.at).getTime());
+    if (waitMs > 0) {
+      const mins = Math.max(1, Math.ceil(waitMs / 60000));
+      fail(`Please wait. You reminded ${receiver.name} a short time ago. You can remind again in ${mins} minutes.`);
+    }
+  }
+  const targetAccount = accountOfMember(root, receiver);
+  const subscriptions = targetAccount?.pushSubscriptions ?? [];
+  if (!targetAccount || subscriptions.length === 0)
+    fail(`${receiver.name} has not turned on notifications yet. Ask ${receiver.name} to turn it on in More → Your account.`);
+  const at = now.toISOString();
+  root.remindLog = [
+    ...root.remindLog.filter((r) => r !== last),
+    { flatId: state.id, receiverMemberId: actor.id, debtorMemberId: receiver.id,
+      at, kind: "confirm", paymentId: payment.id },
+  ];
+  return {
+    flatId: state.id, receiverMemberId: actor.id, debtorMemberId: receiver.id,
+    debtorName: receiver.name, targetAccountId: targetAccount.id, at,
+    kind: "confirm", paymentId: payment.id,
+    subscriptions: subscriptions.map((s) => ({ ...s, keys: { ...s.keys } })),
+    payload: {
+      title: "পেমেন্ট নিশ্চিত করুন · Flat Manager",
+      body: `${actor.name} ${toBanglaDigits(money(payment.amountCents))} দিয়েছে। ট্যাপ করে confirm করুন। (${state.name})`,
+      url: "/?section=due",
+      tag: `confirm-reminder-${state.id}-${payment.id}`,
+    },
+  };
+}
+
+export async function deliverConfirmReminder(
+  root: State, actorId: string | null, paymentId: string,
+  sender: PushSender, opts: { pushAvailable: boolean; now?: Date },
+): Promise<{ message: string; sent: number }> {
+  const job = prepareConfirmRemind(root, actorId, paymentId, opts);
   let result: PushSendResult;
   try {
     result = await sender(job.subscriptions, job.payload);
@@ -871,8 +957,10 @@ export function applyAction(
 
   if (action === "checkInviteCode") {
     // Logged-out visitors see no names until a flat invite code is correct.
+    // An invite link carries the same one-time code; checking it here
+    // does not burn it, only a successful join does.
     const flat = flatByCode(clean(args.code));
-    if (!flat) fail(BAD_CODE);
+    if (!flat) fail(args.viaLink === true ? BAD_LINK : BAD_CODE);
     const myAccount = actorAccountEarly();
     if (myAccount && alreadyInFlat(myAccount, flat as Flat))
       fail("You are already in this flat. Use Switch flat to open it.");
@@ -971,7 +1059,7 @@ export function applyAction(
         orig.members.some((m) => m.id === clean(args.memberId) && isMainAdmin(m)));
     const state: Flat | null = claimingOriginalMain
       ? (orig as Flat) : flatByCode(code);
-    if (!state) fail(BAD_CODE);
+    if (!state) fail(args.viaLink === true ? BAD_LINK : BAD_CODE);
     const flat = state as Flat;
     const account = identityFor(email, password);
     if (alreadyInFlat(account, flat))
@@ -2092,6 +2180,26 @@ export function publicView(
     // app hides the Remind buttons and shows notifications as
     // not ready instead of breaking.
     pushPublicKey: opts.vapidPublicKey ?? null,
+    // Remind countdown: only MY cooldowns in THIS flat (I am the
+    // receiver), so refresh / another device shows the same live
+    // countdown. serverNow lets the phone correct its own clock.
+    serverNow: new Date().toISOString(),
+    remindCooldowns: (root.remindLog ?? [])
+      .filter((r) => r.flatId === flat.id && r.receiverMemberId === me.id &&
+        (r.kind ?? "due") === "due")
+      .map((r) => ({
+        debtorMemberId: r.debtorMemberId,
+        until: new Date(new Date(r.at).getTime() + REMIND_COOLDOWN_MS).toISOString(),
+      }))
+      .filter((r) => new Date(r.until).getTime() > Date.now()),
+    confirmCooldowns: (root.remindLog ?? [])
+      .filter((r) => r.flatId === flat.id && r.receiverMemberId === me.id &&
+        r.kind === "confirm" && r.paymentId)
+      .map((r) => ({
+        paymentId: r.paymentId as string,
+        until: new Date(new Date(r.at).getTime() + REMIND_COOLDOWN_MS).toISOString(),
+      }))
+      .filter((r) => new Date(r.until).getTime() > Date.now()),
     flatName: flat.name,
     flatId: flat.id,
     // Flats this one account belongs to, for the Switch flat menu.

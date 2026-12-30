@@ -9,9 +9,36 @@
   "background_color": "#E9B13D",
   "theme_color": "#0a2e23",
   "icons": [
-    { "src": "/api/icon/192", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/api/icon/512", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/api/icon/512", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
-  ]
+    {
+      "src": "/api/icon/192",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/api/icon/512",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/api/icon/512",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://flatmanagerbd.vercel.app/manifest.webmanifest"
+    }
+  ],
+  "prefer_related_applications": false
 }

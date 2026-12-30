@@ -428,6 +428,44 @@ p{margin:0}
 .invite-actions .btn{min-height:44px;padding:10px 18px}
 .btn.invite-ghost{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.28);color:#fff;box-shadow:none}
 .btn.invite-ghost:hover{background:rgba(255,255,255,.18);color:#fff}
+.invite-actions .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+/* invite link: same one-time code as a shareable link */
+.invite-link-box{flex:1 1 100%;border-top:1px solid rgba(255,255,255,.14);padding-top:13px;
+  display:flex;flex-direction:column;gap:10px;min-width:0}
+.invite-link-head{display:flex;align-items:center;gap:11px;min-width:0}
+.invite-link-ico{display:flex;align-items:center;justify-content:center;width:38px;height:38px;flex:none;
+  border-radius:12px;background:rgba(255,217,138,.16);border:1px solid rgba(255,217,138,.45);color:#ffd98a}
+.invite-link-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.invite-link-text b{color:#fff;font-size:15.5px;letter-spacing:-.01em}
+.invite-link-text span{color:#b9d6c7;font-size:12.5px;line-height:1.45}
+.invite-link-url{font-size:13px;font-weight:650;color:#ffe9b3;background:rgba(255,255,255,.07);
+  border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:9px 12px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.invite-link-actions{display:flex;gap:8px}
+.invite-link-actions .btn{min-height:44px;padding:10px 12px;font-size:13.5px;display:inline-flex;
+  align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+.invite-link-actions .btn.gold{flex:1;min-width:0}
+.invite-link-actions .btn.invite-ghost{flex:none}
+/* invite-link banner on the join / create-account screen */
+.invite-banner{display:flex;align-items:center;gap:11px;margin:34px 0 14px;padding:11px 13px;
+  border-radius:16px;background:linear-gradient(135deg,var(--brand-soft),#fdf6e0);
+  border:1px solid var(--brand-soft-2);box-shadow:var(--shadow-s)}
+.invite-banner.bad{background:var(--danger-soft);border-color:#f2cfcc}
+.invite-banner-ico{display:flex;align-items:center;justify-content:center;width:38px;height:38px;flex:none;
+  border-radius:12px;background:var(--brand);color:#ffd98a}
+.invite-banner.bad .invite-banner-ico{background:var(--danger);color:#fff}
+.invite-banner-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.invite-banner-text b{font-size:14.5px;color:var(--ink);letter-spacing:-.01em}
+.invite-banner-text span{font-size:12.5px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
+.invite-banner.bad .invite-banner-text span{color:#8c3a34}
+/* logged-in invite link: brief checking state inside the dialog */
+.invite-checking{display:flex;align-items:center;justify-content:center;gap:11px;
+  padding:26px 10px 8px;color:var(--muted);font-weight:650;font-size:14.5px}
+.invite-checking-ico{display:flex;align-items:center;justify-content:center;width:42px;height:42px;
+  border-radius:14px;background:var(--brand-soft);border:1px solid var(--brand-soft-2);
+  color:var(--brand-dark);animation:invitePulse 1.1s ease-in-out infinite}
+@keyframes invitePulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
+@media(prefers-reduced-motion:reduce){.invite-checking-ico{animation:none}}
 .rename-row{flex:1 1 100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap;
   border-top:1px solid rgba(255,255,255,.14);padding-top:13px}
 .rename-row label{margin:0;color:#b9d6c7;font-size:13px;font-weight:700}
@@ -497,8 +535,9 @@ p{margin:0}
   .invite-card{padding:16px;gap:11px}
   .invite-code{flex:1 1 100%;order:2;font-size:24px}
   .invite-actions{flex:1 1 100%;order:3}
-  .invite-actions .btn{flex:1}
-  .rename-row{order:4}
+  .invite-actions .btn{flex:1;min-width:0}
+  .invite-link-box{order:4}
+  .rename-row{order:5}
   .rename-row label{flex:1 1 100%}
   .rename-row input{flex:1 1 0}
   .member-list{padding:2px 13px}
@@ -2849,17 +2888,66 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .pw-modal-head-text .modal-title{font-size:18px}
 }
 
-/* Leave / delete flat: no visible pill. Every flat row in
-   More → Your flats has a dots button; Remove/Delete lives in
-   its menu, disabled with a note on the flat he is in now. */
-.more2-flat-main{display:flex;align-items:center;gap:11px;flex:1;min-width:0;
-  text-align:left;border:0;background:transparent;padding:0;border-radius:14px}
+/* Your flats: uniform sub-card rows, current flat highlighted,
+   every dots button the same circle in the same place. Remove /
+   Delete lives in the dots menu; the current flat's menu shows
+   only a note (no remove option at all). */
+.more2-flat-list{display:flex;flex-direction:column;gap:7px;max-height:176px;padding:1px}
+.more2-flat-row{min-height:56px;padding:7px 7px 7px 10px;gap:8px;border-radius:15px;
+  background:linear-gradient(180deg,#fff,#fbfdfc);border:1px solid var(--line);
+  transition:border-color .15s,background .15s,box-shadow .15s}
+.more2-flat-row:hover{background:var(--brand-soft);border-color:var(--brand-soft-2)}
+.more2-flat-row.on{background:linear-gradient(120deg,var(--brand-soft),#fdf6e0);
+  border-color:var(--brand-soft-2);box-shadow:inset 3px 0 0 var(--brand),var(--shadow-s)}
+.more2-flat-row .more-row-ico{width:36px;height:36px;border-radius:11px;flex:none}
+.more2-flat-row.on .more-row-ico{background:var(--brand);border-color:var(--brand);color:#ffd98a}
+.more2-flat-main{display:flex;align-items:center;gap:10px;flex:1;min-width:0;
+  text-align:left;border:0;background:transparent;padding:0;border-radius:12px}
 .more2-flat-main:disabled{cursor:default}
-.more2-flat-dots{width:34px;height:34px;flex:none}
-.more2-flat-menu{position:fixed;z-index:70;width:248px}
-.more2-flat-menu button:disabled{opacity:.45;cursor:default}
-.more2-flat-menu button.danger:disabled:hover{background:none}
-.more2-flat-menu-note{margin:8px 12px;font-size:12.5px;line-height:1.45;color:var(--muted);white-space:nowrap}
+.more2-flat-main .more-item-text b{font-size:14.5px}
+.more2-flat-role{display:flex;align-items:center;gap:6px;min-width:0}
+.more2-flat-current{font-style:normal;flex:none;font-size:10px;font-weight:800;
+  letter-spacing:.02em;line-height:1.5;padding:1px 7px;border-radius:999px;
+  background:#ffd98a;color:#5c4303}
+.more2-flat-main .more-item-check{width:24px;height:24px}
+.more2-flat-dots{width:36px;height:36px;flex:none;border-radius:50%;
+  border:1px solid var(--line-strong);background:#fff;color:var(--muted);
+  box-shadow:var(--shadow-s);transition:background .15s,border-color .15s,color .15s}
+.more2-flat-dots:hover,.more2-flat-dots[aria-expanded="true"]{
+  background:var(--brand-soft);border-color:var(--brand-soft-2);color:var(--brand-dark)}
+.more2-flat-menu{position:fixed;z-index:70;width:244px;padding:6px;border-radius:16px}
+.more2-flat-menu button{min-height:46px;border-radius:11px;font-size:14px;font-weight:700}
+.more2-flat-menu button.danger{color:var(--danger)}
+.more2-flat-menu button.danger:hover{background:var(--danger-soft)}
+.more2-flat-menu-note{display:flex;align-items:center;gap:9px;margin:2px;padding:9px 10px;
+  border-radius:11px;background:var(--brand-soft);font-size:12.5px;font-weight:650;
+  line-height:1.45;color:var(--brand-dark)}
+.more2-flat-menu-note-ico{display:flex;align-items:center;justify-content:center;
+  width:22px;height:22px;flex:none;border-radius:50%;background:var(--brand);color:#fff}
+.more2-flat-actions{gap:8px;margin-top:9px;border-top:0}
+.more2-flat-actions button{min-height:40px;border-radius:12px;padding:8px 6px;
+  font-size:13px;line-height:1.25;white-space:nowrap}
+.more2-flat-actions button+button{border-left:0}
+.more2-flat-actions .more2-flat-join{background:linear-gradient(135deg,var(--brand-2),var(--brand-dark));
+  color:#fff;box-shadow:0 8px 16px -8px rgba(7,92,69,.55)}
+.more2-flat-actions .more2-flat-join:hover{background:linear-gradient(135deg,var(--brand-2),var(--brand-deep))}
+.more2-flat-actions .more2-flat-create{background:#fff;border:1px solid var(--line-strong);
+  color:var(--brand-dark)}
+.more2-flat-actions .more2-flat-create:hover{background:var(--brand-soft);border-color:var(--brand-soft-2)}
+@media(max-width:767px){
+  .more-page .more2-flat-list{max-height:122px;gap:6px}
+  .more-page .more2-flat-row{min-height:50px;padding:5px 5px 5px 8px}
+  .more-page .more2-flat-row .more-row-ico{width:32px;height:32px;border-radius:10px}
+  .more2-flat-main{gap:9px}
+  .more2-flat-main .more-item-text b{font-size:14px}
+  .more2-flat-dots{width:34px;height:34px}
+  .more-page .more2-flat-actions{margin-top:7px}
+  .more-page .more2-flat-actions button{min-height:36px;padding:6px 4px;font-size:12px}
+}
+@media(max-width:380px){
+  .more-page .more2-flat-actions button{font-size:11.5px;gap:5px}
+  .more2-flat-current{display:none}
+}
 
 /* No flat right now (left/deleted the last one): create/join screen */
 .noflat-wrap{min-height:100dvh;display:flex;align-items:center;justify-content:center;
@@ -2877,3 +2965,86 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 .noflat-logout{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;
   color:var(--danger);font-size:13.5px;font-weight:750;padding:8px 4px}
 .noflat-logout:disabled{opacity:.5;cursor:default}
+
+/* Login / create account advanced touches (approved design kept):
+   eye toggle inside the password field, remembered-email note,
+   clear inline errors, compact strength meter, loading button. */
+.auth-pw-wrap{position:relative}
+.auth-pw-wrap input{width:100%;padding-right:52px}
+.auth-pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+  width:40px;height:40px;border:0;border-radius:12px;background:transparent;
+  display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.auth-pw-eye:hover{background:var(--brand-soft);color:var(--brand-dark)}
+.auth-panel input.input-error{border-color:#e5a49e;background:#fff8f7}
+.auth-field-error{margin:6px 2px 0;font-size:12.5px;font-weight:650;color:var(--danger);line-height:1.4}
+.auth-remembered{display:flex;align-items:center;gap:5px;margin:6px 2px 0;
+  font-size:12px;font-weight:650;color:var(--brand-dark)}
+.auth-error{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;padding:10px 12px;
+  border-radius:13px;background:var(--danger-soft);border:1px solid #f2cfcc;
+  color:#8c3a34;font-size:13.5px;font-weight:650;line-height:1.45}
+.auth-error svg{flex:none;margin-top:1px}
+.pw-meter{display:flex;align-items:center;gap:9px;margin-top:8px;min-height:18px}
+.pw-meter-bars{display:flex;gap:4px;flex:none}
+.pw-meter-bars i{width:26px;height:5px;border-radius:999px;background:#e3e9e5}
+.pw-meter-bars i.on.s1{background:#e0655a}
+.pw-meter-bars i.on.s2{background:#e8a13c}
+.pw-meter-bars i.on.s3{background:#58b07e}
+.pw-meter-bars i.on.s4{background:var(--brand)}
+.pw-meter-text{font-size:12px;font-weight:650;color:var(--muted);line-height:1.35}
+.auth-submit{display:inline-flex;align-items:center;justify-content:center;gap:9px}
+.btn-spinner{width:17px;height:17px;flex:none;border-radius:50%;
+  border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff;
+  animation:btnSpin .7s linear infinite}
+@keyframes btnSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.btn-spinner{animation-duration:1.6s}}
+
+/* More one-screen compact (phone, two flats): tighter blocks so
+   Log out stays above the bottom nav without scrolling. */
+@media(max-width:767px){
+  .more-page .more2-profile{padding:6px 13px}
+  .more-page .more2-profile .avatar{width:34px;height:34px}
+  .more-page .more2-card{margin-top:5px;padding:7px 13px}
+  .more-page .more2-section{padding:3px 2px 2px;gap:2px}
+  .more-page .more2-section .more-tile-ico{width:28px;height:28px;border-radius:9px}
+  .more-page .more2-info-row{padding:4px 6px}
+  .more-page .more2-info-row .more-tile-ico{width:28px;height:28px;border-radius:9px}
+  .more-page .more2-flat-row{min-height:46px}
+  .more-page .more2-flat-actions button{min-height:34px}
+  .more-page .more2-number-row{padding:2px 2px}
+  .more-page .more2-privacy{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .more-page .more2-card .more-account-row{padding:2px 2px}
+  .more-page .more-account-row-ico{width:30px;height:30px}
+  .more-page .manager-mode-row{padding:2px 7px}
+  .more2-flat-menu{width:232px}
+}
+
+/* Remind countdown: disabled clock button, tabular digits, fits box. */
+.due-row.compact .due-remind.cooling{background:#eef3f0;color:var(--muted);
+  box-shadow:inset 0 0 0 1px var(--line-strong);cursor:default;gap:4px;
+  font-variant-numeric:tabular-nums;letter-spacing:.01em;white-space:nowrap}
+.due-row.compact .due-remind.cooling:disabled{opacity:1}
+@media(max-width:430px){
+  .due-row.compact .due-remind.cooling{font-size:12.5px;padding:0 4px}
+  .due-row.compact .due-remind.cooling svg{width:13px;height:13px}
+}
+/* Uniform flat rows: badge must not grow the current row. */
+.more2-flat-role{line-height:1.25;min-height:15px}
+.more2-flat-current{padding:0 7px;line-height:1.55}
+@media(max-width:767px){
+  .more-page .more2-privacy{display:none}
+}
+
+/* Confirm-remind button (Home waiting + Due Payments): same gold
+   Remind look, countdown fits, disabled while cooling. */
+.btn.due-remind.confirm-remind{display:inline-flex;align-items:center;justify-content:center;
+  gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.btn.due-remind.confirm-remind.cooling{background:#eef3f0;color:var(--muted);
+  box-shadow:inset 0 0 0 1px var(--line-strong);cursor:default}
+.btn.due-remind.confirm-remind.cooling:disabled{opacity:1}
+.install-waiting{margin:12px 0 0;text-align:center;font-size:13px;font-weight:650;color:var(--muted)}
+.install-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px}
+.payment-actions .btn.due-remind.confirm-remind{flex:none;min-width:128px}
+@media(max-width:767px){
+  .more-page .more2-info-text b{white-space:nowrap;font-size:12px}
+  .more-page .more2-info-row{gap:6px;padding:4px 5px}
+}

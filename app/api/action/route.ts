@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { mutate } from "@/lib/store";
 import {
   accountForToken, accountOfMember, applyAction, memberForToken,
-  publicView, AppError, prepareRemind, finishRemind,
+  publicView, AppError, prepareRemind, prepareConfirmRemind, finishRemind,
 } from "@/lib/core";
 import { pushConfigured, sendPushNotifications, vapidPublicKey } from "@/lib/push";
 
@@ -16,16 +16,20 @@ export async function POST(req: Request) {
     account?: NonNullable<Parameters<typeof publicView>[2]>["account"]) =>
     publicView(state, me, { vapidPublicKey: vapidPublicKey(), account });
   try {
-    // Manual due reminder: check + record the rate limit inside the
+    // Manual reminders (due + payment confirm): check + record rate limit inside the
     // locked transaction, send the push OUTSIDE it (never hold the
     // database lock while talking to push services), then prune
     // dead subscriptions / undo the rate limit if nothing delivered.
-    if (body.action === "remindDue") {
+    if (body.action === "remindDue" || body.action === "remindConfirm") {
       const job = await mutate((state) => {
         const me = memberForToken(state, token);
-        return prepareRemind(state, me?.id ?? null, String(body.args?.targetId ?? ""), {
-          pushAvailable: pushConfigured(),
-        });
+        return body.action === "remindConfirm"
+          ? prepareConfirmRemind(state, me?.id ?? null, String(body.args?.paymentId ?? ""), {
+              pushAvailable: pushConfigured(),
+            })
+          : prepareRemind(state, me?.id ?? null, String(body.args?.targetId ?? ""), {
+              pushAvailable: pushConfigured(),
+            });
       });
       let result = { sent: 0, goneEndpoints: [] as string[] };
       try {

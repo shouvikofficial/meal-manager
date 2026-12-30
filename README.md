@@ -8,7 +8,7 @@ Flat Manager is a professional, easy-to-use web app for flatmates. When anyone b
 
 ## Features
 
-- **Real accounts** — every flatmate creates an account with their own email and password. New flatmates join with the flat invite code (the flat is not fixed to a set number of people). The code is one-time use: it works for one flatmate only, and after they join a new code is made automatically for the manager.
+- **Real accounts** — every flatmate creates an account with their own email and password. New flatmates join with the flat invite link or invite code (the flat is not fixed to a set number of people). The link (`/?invite=CODE`) and code are one-time use: they work for one flatmate only, and after they join a new code and link are made automatically for the manager. Opening the link goes straight to the join flow (logged out: create account and pick a name; logged in: pick a name and confirm); names are shown only after the server checks the code, and a used/invalid link shows an easy error.
 - **Add what you bought** — compact one-screen form: product + price, smart name suggestions learned from your flat's most-bought items (name only — you write the price), split equally between current flatmates. A purchase is automatically "Paid by you"; only a manager can choose a different payer.
 - **Who will pay whom** — clear cards like "one flatmate will pay another ৳100", with a Pay button that fills in the person and amount automatically. Partial payments are supported; the remaining due stays.
 - **Payment proof** — tapping "I paid" does not clear a due. It waits until the receiver confirms **"I got the money"** from their own account (optional bKash TrxID/note). A flatmate can send **many payment requests, one amount at a time** — each waits separately and the receiver confirms or rejects each one. Together, waiting requests cannot pass the current due: the app shows "Your due … Waiting … You can pay now …", so if new purchases make the due bigger while a payment still waits, the new part can be paid right away. Once confirmed, a payment is finished and cannot be claimed again or deleted by flatmates.
@@ -21,7 +21,7 @@ Flat Manager is a professional, easy-to-use web app for flatmates. When anyone b
 - **Forgot password** — no email service is configured, so there is no email reset. A flat manager gives a one-time code from Members (works once, 24 hours); the flatmate logs in with email + code and sets a new password. A manager can never reset the main manager — if the main manager forgets and no other manager exists, an email service will be needed later. Logged-in users can also change their password in More → Your account.
 - **Works everywhere** — phone (bottom tabs), tablet (side rail), laptop/PC (sidebar). Fast, solid, simple interface.
 - **Installable app** — opened in a browser, a blurred full-screen popup offers **Install app** (real install, big button) on every refresh/open; **Skip / পরে করব** closes it for that view only and it comes back next time. On iPhone it shows easy Add to Home Screen steps. Never shown once installed/standalone.
-- **Due reminder notification** — the only notification: if a flatmate owes you money, tap **Remind / মনে করান** on that due line and their phone gets one push ("Shouvik তোমার কাছে ৳১০০ পাবে"). Nothing is ever sent automatically. On Home, a card asks to turn notifications on (with the reason) on every refresh/open until they are on; Skip closes it for that view only, and it never shows once on. Each person can also turn notifications on in More → Your account; the same pair can be reminded at most once an hour. Needs the `VAPID_*` environment variables (see below); without them the feature is hidden.
+- **Reminder notifications** — two, both manual only: if a flatmate owes you money, tap **Remind / মনে করান** on that due line and their phone gets one push ("Shouvik তোমার কাছে ৳১০০ পাবে"); if you paid and the payment is waiting, tap **Remind** on that waiting payment and the receiver gets a push to confirm ("Shihan ৳৬০ দিয়েছে। ট্যাপ করে confirm করুন।"). After sending, the button shows a live 1-hour countdown (server cooldown, so refresh/other devices match). Nothing is ever sent automatically. On Home, a card asks to turn notifications on (with the reason) on every refresh/open until they are on; Skip closes it for that view only, and it never shows once on. Each person can also turn notifications on in More → Your account; the same pair/payment can be reminded at most once an hour. Needs the `VAPID_*` environment variables (see below); without them the feature is hidden.
 
 ## Tech stack
 
@@ -50,8 +50,8 @@ Environment variables (see `.env.example`):
 
 1. Open the app → **Create account** → **I am the main manager**.
 2. Write your main manager email (the `ADMIN_EMAIL` you set) and create a password. No code is needed.
-3. Log in → **Members** → copy the **flat invite code** and give it to one flatmate. One code works for one flatmate only.
-4. The flatmate: **Create account** → write the invite code → choose their name → write email and password.
+3. Log in → **Members** (Manager mode on) → **Copy invite link** / **Share**, or copy the **flat invite code**, and give it to one flatmate. One link/code works for one flatmate only.
+4. The flatmate opens the invite link (or **Create account** → writes the invite code) → chooses their name → writes email and password.
 5. After they join, the old code stops working and a new code comes automatically in **Members**. Give the new code to the next flatmate (a later new flatmate chooses **+ New flatmate**).
 
 ## Deploy on Vercel

@@ -176,6 +176,18 @@ export const BN: Record<string, string> = {
     "আগে থেকে অ্যাকাউন্ট আছে? একই ইমেইল ও পাসওয়ার্ড ব্যবহার করুন — একই অ্যাকাউন্টেই যোগ দেবেন।",
   "Create my flat from backup": "ব্যাকআপ থেকে আমার ফ্ল্যাট তৈরি করুন",
   "Create my account": "আমার অ্যাকাউন্ট তৈরি করুন",
+  "Please wait…": "একটু অপেক্ষা করুন…",
+  "Email remembered on this device.": "এই ডিভাইসে ইমেইল মনে রাখা হয়েছে।",
+  "Please write a correct email.": "সঠিক ইমেইল লিখুন।",
+  "Please write your password.": "আপনার পাসওয়ার্ড লিখুন।",
+  "Password must be at least 6 letters or numbers.":
+    "পাসওয়ার্ড অন্তত ৬টি অক্ষর বা সংখ্যা হতে হবে।",
+  "Weak password": "দুর্বল পাসওয়ার্ড",
+  "Fair password": "মোটামুটি পাসওয়ার্ড",
+  "Good password": "ভালো পাসওয়ার্ড",
+  "Strong password": "শক্তিশালী পাসওয়ার্ড",
+  "Use letters and numbers for a stronger password.":
+    "শক্তিশালী পাসওয়ার্ডের জন্য অক্ষর ও সংখ্যা ব্যবহার করুন।",
 
   // reset code modal
   "One-time code for {name}": "{name}-এর একবারের কোড",
@@ -194,6 +206,7 @@ export const BN: Record<string, string> = {
   // More page
   "Sections": "বিভাগ",
   "Your flats": "আপনার ফ্ল্যাট",
+  "Current flat": "এখন এই ফ্ল্যাটে",
   "Flat options": "ফ্ল্যাটের অপশন",
   "Remove this flat": "এই ফ্ল্যাট সরান",
   "You are in this flat now.": "আপনি এখন এই ফ্ল্যাটে আছেন।",
@@ -554,6 +567,25 @@ export const BN: Record<string, string> = {
     "ম্যানেজাররা ফ্ল্যাট পরিচালনা করেন। প্রধান ম্যানেজারকে কখনো সরানো যাবে না।",
   "One code works for one flatmate only. After they join, a new code comes automatically.":
     "একটি কোড শুধু একজন ফ্ল্যাটমেটের জন্য কাজ করে। তিনি যোগ দিলে নতুন কোড নিজে থেকে আসবে।",
+  "Flat invite link": "ফ্ল্যাটের ইনভাইট লিংক",
+  "Send this link to one flatmate. Opening it joins this flat. It works one time only.":
+    "এই লিংকটি একজন ফ্ল্যাটমেটকে পাঠান। লিংক খুললেই এই ফ্ল্যাটে যোগ দেবেন। এটি একবারই কাজ করবে।",
+  "Copy invite link": "ইনভাইট লিংক কপি করুন",
+  "Share": "শেয়ার করুন",
+  "Invite link copied.": "ইনভাইট লিংক কপি হয়েছে।",
+  "Long-press the link to copy it.": "কপি করতে লিংকে লং-প্রেস করুন।",
+  "Join my flat on Flat Manager": "Flat Manager-এ আমার ফ্ল্যাটে যোগ দিন",
+  "Join {name} on Flat Manager. Open this link to join:":
+    "Flat Manager-এ {name}-এ যোগ দিন। যোগ দিতে এই লিংকটি খুলুন:",
+  "You opened an invite link": "আপনি একটি ইনভাইট লিংক খুলেছেন",
+  "Choose your name below, then create your account to join {name}.":
+    "নিচে আপনার নাম বেছে নিন, তারপর অ্যাকাউন্ট তৈরি করে {name}-এ যোগ দিন।",
+  "This invite link is for one flatmate. Create your account to join the flat.":
+    "এই ইনভাইট লিংকটি একজন ফ্ল্যাটমেটের জন্য। ফ্ল্যাটে যোগ দিতে অ্যাকাউন্ট তৈরি করুন।",
+  "Checking your invite link…": "আপনার ইনভাইট লিংক যাচাই হচ্ছে…",
+  "Invite link": "ইনভাইট লিংক",
+  "You were invited to join this flat. Choose your name, then tap Join this flat.":
+    "আপনাকে এই ফ্ল্যাটে যোগ দিতে ডাকা হয়েছে। আপনার নাম বেছে নিন, তারপর “এই ফ্ল্যাটে যোগ দিন” চাপুন।",
   "Make a new invite code?": "নতুন ইনভাইট কোড তৈরি করবেন?",
   "The old code will not work. Give the new code to new flatmates.":
     "পুরনো কোড কাজ করবে না। নতুন ফ্ল্যাটমেটদের নতুন কোড দিন।",
@@ -660,6 +692,9 @@ export const BN: Record<string, string> = {
   "Notifications could not be turned on. Please try again.":
     "নোটিফিকেশন চালু করা যায়নি। আবার চেষ্টা করুন।",
   "Remind": "মনে করান",
+  "You can remind {name} again in {time}": "{time} পরে আবার {name}-কে মনে করাতে পারবেন",
+  "Remind {name} to confirm the payment": "{name}-কে পেমেন্ট নিশ্চিত করতে মনে করান",
+  "You paid {to} {amount}": "আপনি {to}-কে {amount} দিয়েছেন",
   "Remind {name} about the due money":
     "{name}-কে বাকি টাকার কথা মনে করিয়ে দিন",
 
@@ -668,6 +703,7 @@ export const BN: Record<string, string> = {
   "One tap from your Home Screen. Fast, and works without internet too.":
     "হোম স্ক্রিন থেকে এক ট্যাপেই খুলবে। দ্রুত, ইন্টারনেট ছাড়াও চলবে।",
   "Install app": "অ্যাপ ইনস্টল করুন",
+  "Chrome is getting the install ready…": "Chrome ইনস্টল তৈরি করছে…",
   "Skip": "পরে করব",
   "Close install message": "ইনস্টলের বার্তা বন্ধ করুন",
   "Tap the Share button below": "নিচের Share বাটনে ট্যাপ করুন",
@@ -682,8 +718,8 @@ export const BN: Record<string, string> = {
 
   // notification Allow prompt (Home, after install modal)
   "Turn on": "চালু করুন",
-  "A flatmate you owe money to can remind you, so you do not forget the due money. Only this one notification will come.":
-    "কেউ আপনার কাছে টাকা পেলে মনে করিয়ে দিতে পারবে, যাতে বাকি টাকা ভুলে না যান। শুধু এই একটাই নোটিফিকেশন যাবে।",
+  "A flatmate can remind you about due money, or to confirm a payment you got. Only these manual reminders will come.":
+    "ফ্ল্যাটমেট বাকি টাকার কথা, অথবা পাওয়া পেমেন্ট নিশ্চিত করতে মনে করিয়ে দিতে পারবে। শুধু এই নিজে পাঠানো মনে করানোই যাবে।",
 
   // how to use + privacy & security (More)
   "How to use": "কিভাবে ব্যবহার করবেন",
@@ -696,8 +732,8 @@ export const BN: Record<string, string> = {
   "Your flat money is private. Here is how Flat Manager keeps it safe, in easy words.":
     "আপনার ফ্ল্যাটের হিসাব গোপনীয়। Flat Manager কিভাবে এটি নিরাপদ রাখে, সহজ কথায় এখানে আছে।",
   "Join a flat or create your own": "ফ্ল্যাটে যোগ দিন বা নিজের ফ্ল্যাট তৈরি করুন",
-  "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats, tap the dots button on a flat to remove it; the flat you are in now cannot be removed, so switch to another flat first. The main manager can delete the whole flat from the same menu.":
-    "যোগ দিতে ম্যানেজারের দেওয়া ইনভাইট কোড লিখুন ও আপনার নাম বেছে নিন। কোডটি একবারই কাজ করে। নতুন ফ্ল্যাট শুরু করতে ফ্ল্যাট তৈরি করুন, আপনি প্রধান ম্যানেজার হবেন। একটি অ্যাকাউন্ট অনেক ফ্ল্যাটে যোগ দিতে পারে — আরও থেকে ফ্ল্যাট বদলান। আরও → আপনার ফ্ল্যাটে কোনো ফ্ল্যাটের ডট বাটনে ট্যাপ করে সেটি সরাতে পারবেন; এখন যে ফ্ল্যাটে আছেন সেটি সরানো যাবে না, আগে অন্য ফ্ল্যাটে যান। প্রধান ম্যানেজার একই মেনু থেকে পুরো ফ্ল্যাট মুছে ফেলতে পারবেন।",
+  "To join, open the invite link your manager sent you, or write the invite code, and choose your name. The link and code work one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats, tap the dots button on a flat to remove it; the flat you are in now cannot be removed, so switch to another flat first. The main manager can delete the whole flat from the same menu.":
+    "যোগ দিতে ম্যানেজারের পাঠানো ইনভাইট লিংক খুলুন, বা ইনভাইট কোড লিখুন, তারপর আপনার নাম বেছে নিন। লিংক ও কোড একবারই কাজ করে। নতুন ফ্ল্যাট শুরু করতে ফ্ল্যাট তৈরি করুন, আপনি প্রধান ম্যানেজার হবেন। একটি অ্যাকাউন্ট অনেক ফ্ল্যাটে যোগ দিতে পারে — আরও থেকে ফ্ল্যাট বদলান। আরও → আপনার ফ্ল্যাটে কোনো ফ্ল্যাটের ডট বাটনে ট্যাপ করে সেটি সরাতে পারবেন; এখন যে ফ্ল্যাটে আছেন সেটি সরানো যাবে না, আগে অন্য ফ্ল্যাটে যান। প্রধান ম্যানেজার একই মেনু থেকে পুরো ফ্ল্যাট মুছে ফেলতে পারবেন।",
   "Add a purchase and split it": "কেনাকাটা যোগ করে ভাগ করুন",
   "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries.":
     "যোগ-এ ট্যাপ করে কী কিনেছেন ও দাম লিখুন। সব ফ্ল্যাটমেটের মধ্যে ভাগ করুন, বা শুধু কিছু মানুষ বেছে নিন। দাম পুরো টাকায় সমান ভাগ হয়, সবাই দেখতে পারে। নিজের এন্ট্রি বদলাতে বা মুছতে পারবেন।",
@@ -705,8 +741,8 @@ export const BN: Record<string, string> = {
   "Home and Due show who will pay whom. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later.":
     "হোম ও বাকি পেজে কে কাকে টাকা দেবে দেখা যায়। দিন-এ ট্যাপ করে পরিমাণ লিখে “আমি দিয়েছি” ট্যাপ করুন। যিনি টাকা পাবেন তিনি “আমি টাকা পেয়েছি” ট্যাপ করলেই শেষ হবে। এখন কিছু দিয়ে বাকিটা পরে দিতেও পারবেন।",
   "Remind about due money": "বাকি টাকার কথা মনে করান",
-  "If someone will pay you, tap Remind on that line. They get one notification on their phone. Turn notifications on in More → Your account so flatmates can remind you too.":
-    "কেউ আপনাকে টাকা দেবে এমন হলে সেই লাইনে মনে করান ট্যাপ করুন। তার ফোনে একটি নোটিফিকেশন যাবে। ফ্ল্যাটমেটরাও যেন আপনাকে মনে করাতে পারে, আরও → আপনার অ্যাকাউন্ট থেকে নোটিফিকেশন চালু করুন।",
+  "If someone will pay you, tap Remind on that line. They get one notification on their phone. Paid already and waiting? Tap Remind on that waiting payment, and the receiver gets a notification to confirm. Turn notifications on in More → Your account so flatmates can remind you too.":
+    "কেউ আপনাকে টাকা দেবে এমন হলে সেই লাইনে মনে করান ট্যাপ করুন। তার ফোনে একটি নোটিফিকেশন যাবে। টাকা দিয়ে অপেক্ষা করছেন? সেই অপেক্ষমাণ পেমেন্টে মনে করান ট্যাপ করুন, যিনি টাকা পেয়েছেন তিনি নিশ্চিত করার নোটিফিকেশন পাবেন। ফ্ল্যাটমেটরাও যেন আপনাকে মনে করাতে পারে, আরও → আপনার অ্যাকাউন্ট থেকে নোটিফিকেশন চালু করুন।",
   "Pay with bKash or Nagad": "bKash বা Nagad দিয়ে টাকা দিন",
   "Save your bKash / Nagad number in More → Your account. When you pay, tap “Copy number & open bKash/Nagad”, then use Send Money only — not Payment, not Cash Out. Come back and tap “I paid”.":
     "আরও → আপনার অ্যাকাউন্টে আপনার bKash / Nagad নম্বর সংরক্ষণ করুন। টাকা দেওয়ার সময় “নম্বর কপি করে bKash/Nagad খুলুন” ট্যাপ করুন, তারপর শুধু Send Money ব্যবহার করুন — Payment নয়, Cash Out নয়। ফিরে এসে “আমি দিয়েছি” ট্যাপ করুন।",
@@ -721,15 +757,15 @@ export const BN: Record<string, string> = {
   "Every flat is separate": "প্রতিটি ফ্ল্যাট আলাদা",
   "Only the members of a flat can see that flat's purchases, dues and history. People in other flats cannot see your flat, and logged-out visitors see no flat information.":
     "শুধু একটি ফ্ল্যাটের সদস্যরাই সেই ফ্ল্যাটের কেনাকাটা, বাকি ও ইতিহাস দেখতে পারে। অন্য ফ্ল্যাটের মানুষ আপনার ফ্ল্যাট দেখতে পারে না, আর লগ আউট থাকা অবস্থায় কোনো ফ্ল্যাটের তথ্য দেখা যায় না।",
-  "Invite code works one time": "ইনভাইট কোড একবারই কাজ করে",
-  "Each invite code can be used by one person only. After someone joins, a new code is made automatically. Share the code only with the flatmate who will join.":
-    "প্রতিটি ইনভাইট কোড শুধু একজনই ব্যবহার করতে পারে। কেউ যোগ দেওয়ার পর নিজে থেকে নতুন কোড তৈরি হয়। কোডটি শুধু যে ফ্ল্যাটমেট যোগ দেবে তাকেই দিন।",
+  "Invite link and code work one time": "ইনভাইট লিংক ও কোড একবারই কাজ করে",
+  "Each invite link and code can be used by one person only. After someone joins, a new code and link are made automatically. Share them only with the flatmate who will join.":
+    "প্রতিটি ইনভাইট লিংক ও কোড শুধু একজনই ব্যবহার করতে পারে। কেউ যোগ দেওয়ার পর নিজে থেকে নতুন কোড ও লিংক তৈরি হয়। শুধু যে ফ্ল্যাটমেট যোগ দেবে তাকেই দিন।",
   "bKash / Nagad numbers": "bKash / Nagad নম্বর",
   "Your number is shown only to your own flatmates when they pay you. Nobody else can see it. Adding or changing it needs your login password, and numbers are never put in a backup file.":
     "আপনার নম্বর শুধু আপনার নিজের ফ্ল্যাটমেটদের দেখানো হয়, যখন তারা আপনাকে টাকা দেয়। আর কেউ দেখতে পারে না। নম্বর যোগ বা বদলাতে আপনার লগইন পাসওয়ার্ড লাগে, আর নম্বর কখনো ব্যাকআপ ফাইলে রাখা হয় না।",
-  "Only one kind of notification": "শুধু এক ধরনের নোটিফিকেশন",
-  "The only notification is the due-money reminder a flatmate sends by tapping Remind. Nothing is sent automatically for purchases or payments. You can turn notifications off any time in More → Your account.":
-    "একমাত্র নোটিফিকেশন হলো বাকি টাকার মনে করানো, যা ফ্ল্যাটমেট মনে করান ট্যাপ করে পাঠায়। কেনাকাটা বা পেমেন্টের জন্য নিজে থেকে কিছু পাঠানো হয় না। আরও → আপনার অ্যাকাউন্ট থেকে যেকোনো সময় নোটিফিকেশন বন্ধ করতে পারবেন।",
+  "Only manual reminders": "শুধু নিজে পাঠানো মনে করানো",
+  "There are two notifications, both manual only: the due-money reminder, and the payment-confirmation reminder when a payer taps Remind on a waiting payment. Nothing is sent automatically for purchases or payments. You can turn notifications off any time in More → Your account.":
+    "দুই ধরনের নোটিফিকেশন আছে, দুটোই শুধু নিজে পাঠাতে হয়: বাকি টাকার মনে করানো, আর অপেক্ষমাণ পেমেন্টে টাকা দেওয়া ব্যক্তি মনে করান ট্যাপ করলে পেমেন্ট নিশ্চিত করার মনে করানো। কেনাকাটা বা পেমেন্টের জন্য নিজে থেকে কিছু পাঠানো হয় না। আরও → আপনার অ্যাকাউন্ট থেকে যেকোনো সময় নোটিফিকেশন বন্ধ করতে পারবেন।",
   "History is kept for 2 months": "ইতিহাস ২ মাস রাখা হয়",
   "History shows who did what in the last 2 months. Older history is removed automatically, a little at a time. Your purchases, payments and balances are not removed by this.":
     "ইতিহাসে শেষ ২ মাসে কে কী করেছে তা দেখা যায়। এর চেয়ে পুরনো ইতিহাস নিজে থেকে অল্প অল্প করে মুছে যায়। এতে আপনার কেনাকাটা, পেমেন্ট ও ব্যালেন্স মুছে যায় না।",
@@ -768,6 +804,8 @@ const SERVER_EXACT: Record<string, string> = {
   "Okay. The due is still there.": "ঠিক আছে। বাকি এখনো আছে।",
   "This code is not working. Ask manager for the new flat invite code.":
     "এই কোড কাজ করছে না। নতুন ফ্ল্যাট ইনভাইট কোডের জন্য ম্যানেজারকে জিজ্ঞেস করুন।",
+  "This invite link is not working. It may be used already. Ask manager for a new invite link.":
+    "এই ইনভাইট লিংক কাজ করছে না। এটি হয়তো আগেই ব্যবহার হয়ে গেছে। নতুন ইনভাইট লিংকের জন্য ম্যানেজারকে জিজ্ঞেস করুন।",
   "A finished payment cannot be deleted by flatmates. Only a manager can delete it if needed.":
     "শেষ হওয়া পেমেন্ট ফ্ল্যাটমেটরা মুছতে পারবে না। দরকার হলে শুধু ম্যানেজার মুছতে পারবেন।",
   "Admin secret code is not correct.": "অ্যাডমিন গোপন কোড সঠিক নয়।",

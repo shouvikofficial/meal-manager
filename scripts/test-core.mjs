@@ -6,7 +6,7 @@ import {
   buildBackupCsv as buildBackupCsvRaw, buildBackupJson as buildBackupJsonRaw,
   parseBackup,
   migrateToGroups, GROUPS_EPOCH, migrateAccounts, ACCOUNTS_EPOCH, membershipsOf,
-  deliverDueReminder, prepareRemind, memberTotalShareCents,
+  deliverDueReminder, deliverConfirmReminder, prepareRemind, memberTotalShareCents,
   money, roundTakaCents, splitShares, migrateWholeTaka, WHOLE_TAKA_EPOCH,
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
@@ -1349,6 +1349,22 @@ ok("history older than 2 months removed; money data stays");
       { pushAvailable: true, now: new Date(t0.getTime() + 123 * 60000) }),
     "has not turned on notifications yet");
 
+  // Countdown: server exposes MY cooldown per pair in the view, so
+  // refresh / another device shows the same live countdown.
+  applyAction(n, nSiam.id, "savePushSubscription", { subscription: sub("siam-phone2") }, SETUP);
+  const sentAt = Date.now();
+  await deliverDueReminder(n, nShouvik.id, nSiam.id, mockSender,
+    { pushAvailable: true, now: new Date(sentAt) });
+  const myView = publicView(n, nShouvik, { vapidPublicKey: "PUBKEY" });
+  const cd = myView.remindCooldowns.find((r) => r.debtorMemberId === nSiam.id);
+  assert(cd, "cooldown exposed to receiver");
+  assert(Math.abs(new Date(cd.until).getTime() - (sentAt + 3600000)) < 1000,
+    "cooldown ends exactly 1 hour after sending");
+  assert(myView.serverNow, "serverNow exposed for clock correction");
+  assert.equal(publicView(n, nSiam).remindCooldowns.length, 0,
+    "debtor does not see receiver cooldown");
+  assert(!("remindCooldowns" in publicView(n, null)), "logged-out view has no cooldowns");
+
   // Own remove works; same endpoint saved by another account moves.
   applyAction(n, nShihan.id, "savePushSubscription", { subscription: sub("shared") }, SETUP);
   applyAction(n, nSiam.id, "savePushSubscription", { subscription: sub("shared") }, SETUP);
@@ -1371,7 +1387,51 @@ ok("history older than 2 months removed; money data stays");
   assert(translateServerMessage(
     "Please wait. You reminded Shihan a short time ago. You can remind again in 30 minutes.", "bn")
     .includes("৩০ মিনিট"));
+  // Payment-confirm reminder: payer of a waiting payment reminds
+  // the receiver to confirm. Shihan pays Shouvik ৳60 (waiting).
+  applyAction(n, nShouvik.id, "savePushSubscription", { subscription: sub("shouvik-phone") }, SETUP);
+  applyAction(n, nShihan.id, "recordPayment", { toId: nShouvik.id, amount: 60 }, SETUP);
+  const waitingPay = n.groups[0].payments.find((x) => x.status === "waiting");
+  assert(waitingPay, "waiting payment exists");
+  // Receiver / third person / logged out cannot confirm-remind.
+  await throwsAsync(
+    () => deliverConfirmReminder(n, nShouvik.id, waitingPay.id, mockSender, { pushAvailable: true }),
+    "your own waiting payment");
+  await throwsAsync(
+    () => deliverConfirmReminder(n, nSiam.id, waitingPay.id, mockSender, { pushAvailable: true }),
+    "your own waiting payment");
+  await throwsAsync(
+    () => deliverConfirmReminder(n, null, waitingPay.id, mockSender, { pushAvailable: true }),
+    "log in");
+  await throwsAsync(
+    () => deliverConfirmReminder(n, nShihan.id, "nope", mockSender, { pushAvailable: true }),
+    "your own waiting payment");
+  const beforeConfirm = sent.length;
+  const cres = await deliverConfirmReminder(n, nShihan.id, waitingPay.id, mockSender,
+    { pushAvailable: true, now: new Date() });
+  assert.equal(cres.message, "Reminder sent to Shouvik.");
+  assert.equal(sent.length, beforeConfirm + 1);
+  assert.equal(sent[sent.length - 1].payload.title, "পেমেন্ট নিশ্চিত করুন · Flat Manager");
+  assert(sent[sent.length - 1].payload.body.includes("Shihan ৳৬০ দিয়েছে। ট্যাপ করে confirm করুন।"),
+    `confirm body: ${sent[sent.length - 1].payload.body}`);
+  assert.equal(sent[sent.length - 1].payload.url, "/?section=due");
+  // Cooldown: same payment again within the hour refused; view shows it.
+  await throwsAsync(
+    () => deliverConfirmReminder(n, nShihan.id, waitingPay.id, mockSender, { pushAvailable: true }),
+    "Please wait");
+  const payerView = publicView(n, nShihan, { vapidPublicKey: "PUBKEY" });
+  assert(payerView.confirmCooldowns.some((r) => r.paymentId === waitingPay.id),
+    "confirm cooldown exposed to payer");
+  assert.equal(publicView(n, nShouvik).confirmCooldowns.length, 0,
+    "receiver does not see payer confirm cooldown");
+  // Once confirmed, no more confirm reminders for that payment.
+  applyAction(n, nShouvik.id, "decidePayment", { id: waitingPay.id, confirm: true }, SETUP);
+  await throwsAsync(
+    () => deliverConfirmReminder(n, nShihan.id, waitingPay.id, mockSender,
+      { pushAvailable: true, now: new Date(Date.now() + 2 * 3600000) }),
+    "your own waiting payment");
   ok("due reminder push: receiver-only, real due, 1/hour per pair, own-account subscriptions, dead-device pruning, Bangla body/toasts");
+  ok("confirm reminder push: payer-only waiting payment, Bangla body, 1/hour per payment, countdown in view");
 }
 
 
@@ -1694,6 +1754,56 @@ ok("history older than 2 months removed; money data stays");
       sessionToken: shihanLeft.sessionToken });
   assert.equal(publicView(s, memberForToken(s, rejoined.sessionToken)).flatName, "Shouvik's flat");
   ok("leave/delete flat: current flat cannot be removed (switch first, server-enforced), other flats removed via dots menu, member+manager leave (Manager mode off ok), main cannot leave, delete needs main+Manager mode+password, session stays in current flat, account/other flats stay");
+}
+
+// Invite link: same one-time code in ?invite=CODE. Checking the
+// link does not burn it; joining through it burns it and a new
+// code/link is made; a used or wrong link gets the easy link error.
+{
+  const q = seedState();
+  const linkCode = q.groups[0].inviteCode;
+  throws(() => applyAction(q, null, "checkInviteCode",
+    { code: "WRONG", viaLink: true }, SETUP), "invite link is not working");
+  const checked = applyAction(q, null, "checkInviteCode",
+    { code: linkCode, viaLink: true }, SETUP);
+  assert.deepEqual(checked.joinOptions.map((o) => o.name),
+    ["Shihan", "Siam", "Kamal"], "names only after a correct link");
+  assert.equal(q.groups[0].inviteCode, linkCode, "checking the link must not burn it");
+  // Logged-out join through the link (create account, pick name)
+  const joined = applyAction(q, null, "createAccount",
+    { memberId: checked.joinOptions[0].id, email: "link@example.com",
+      password: "secret1", code: linkCode, viaLink: true }, SETUP);
+  assert(memberForToken(q, joined.sessionToken)?.name === "Shihan");
+  assert.notEqual(q.groups[0].inviteCode, linkCode,
+    "new code/link made after joining through the link");
+  // The used link now fails with the link error at check and join
+  throws(() => applyAction(q, null, "checkInviteCode",
+    { code: linkCode, viaLink: true }, SETUP), "invite link is not working");
+  throws(() => applyAction(q, null, "createAccount",
+    { memberId: q.groups[0].members[2].id, email: "late@example.com",
+      password: "secret1", code: linkCode, viaLink: true }, SETUP),
+    "invite link is not working");
+  // Logged-in join through a link: an account in another flat
+  // opens the link, picks his name and confirms; already-in and
+  // the burned link are blocked after that.
+  const own = applyAction(q, null, "createFlat",
+    { flatName: "Link Flat", name: "Siam", email: "siam-link@example.com",
+      password: "secret1" }, SETUP);
+  const ownId = memberForToken(q, own.sessionToken).id;
+  const freshLink = q.groups[0].inviteCode;
+  const loggedCheck = applyAction(q, ownId, "checkInviteCode",
+    { code: freshLink, viaLink: true }, SETUP);
+  const siamOption = loggedCheck.joinOptions.find((o) => o.name === "Siam");
+  assert(siamOption, "his name is offered after a correct link");
+  const loggedJoin = applyAction(q, ownId, "joinAnotherFlat",
+    { code: freshLink, viaLink: true, memberId: siamOption.id }, SETUP);
+  assert.equal(memberForToken(q, loggedJoin.sessionToken)?.name, "Siam");
+  assert.notEqual(q.groups[0].inviteCode, freshLink,
+    "logged-in join through the link burns it too");
+  throws(() => applyAction(q, siamOption.id, "checkInviteCode",
+    { code: q.groups[0].inviteCode, viaLink: true }, SETUP),
+    "already in this flat");
+  ok("invite link: check keeps code, join burns it + new code/link, used/wrong link easy error, already-in blocked");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

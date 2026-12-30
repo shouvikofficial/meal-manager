@@ -124,6 +124,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   more: <><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></>,
   wifiOff: <><path d="m3 3 18 18" /><path d="M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 3.2-2.2M12 20h.01M19 13a10 10 0 0 0-8.5-3.4" /></>,
   share: <><path d="M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5" /><path d="M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1" /></>,
+  link: <><path d="M10 14a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 10a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></>,
   book: <><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z" /><path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H19v3H6.5A1.5 1.5 0 0 1 5 19.5z" /><path d="M9 7.5h6" /></>,
   lock: <><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /><path d="M12 15v2" /></>,
   eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>,
@@ -258,6 +259,9 @@ function InstallPrompt({ onResolved, onShowChange }: {
   const [ios, setIos] = useState(false);
   const [show, setShow] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const waitingRef = useRef(false);
+  const waitTimerRef = useRef<any>(null);
   const resolvedRef = useRef(false);
   const resolve = useCallback(() => {
     if (resolvedRef.current) return;
@@ -284,7 +288,17 @@ function InstallPrompt({ onResolved, onShowChange }: {
     const onBeforeInstall = (e: any) => {
       e.preventDefault(); // we show our own modal instead
       setDeferred(e);
+      /* User already tapped Install and is waiting: fire the native
+         prompt the moment Chrome gives it (after uninstall Chrome
+         often sends this late, or not at all for a while). */
+      if (waitingRef.current) firePrompt(e);
     };
+    /* If the app is still installed, Chrome will not offer the
+       prompt again; getInstalledRelatedApps tells us (needs the
+       manifest related_applications entry). Modal still shows. */
+    (navigator as any).getInstalledRelatedApps?.()
+      .then((apps: any[]) => { if (apps?.length) setShowSteps(true); })
+      .catch(() => {});
     const onInstalled = () => {
       setDeferred(null);
       setShow(false);
@@ -314,9 +328,10 @@ function InstallPrompt({ onResolved, onShowChange }: {
     setShow(false);
     resolve();
   }, [resolve]);
-  const install = async () => {
-    if (!deferred) { setShowSteps(true); return; }
-    const promptEvent = deferred;
+  const firePrompt = async (promptEvent: any) => {
+    waitingRef.current = false;
+    setWaiting(false);
+    if (waitTimerRef.current) clearTimeout(waitTimerRef.current);
     setDeferred(null);
     try {
       await promptEvent.prompt();
@@ -326,6 +341,22 @@ function InstallPrompt({ onResolved, onShowChange }: {
         resolve();
       } else dismiss(); // cancelled the native box: ask again next open
     } catch { setShowSteps(true); }
+  };
+  const install = () => {
+    if (deferred) { firePrompt(deferred); return; }
+    if (waiting) return;
+    /* No prompt event yet: wait up to ~8s for Chrome to send it
+       (common right after uninstall/refresh) and auto-fire then.
+       Only after that, show the Chrome-menu steps. */
+    setShowSteps(false);
+    setWaiting(true);
+    waitingRef.current = true;
+    waitTimerRef.current = setTimeout(() => {
+      if (!waitingRef.current) return;
+      waitingRef.current = false;
+      setWaiting(false);
+      setShowSteps(true);
+    }, 8000);
   };
 
   if (!show) return null;
@@ -357,13 +388,19 @@ function InstallPrompt({ onResolved, onShowChange }: {
             <li><span className="install-step-num">{num(3)}</span>{t("Tap “Install” — done!")}</li>
           </ol>
         )}
+        {waiting && !ios && (
+          <p className="install-waiting" role="status">{t("Chrome is getting the install ready…")}</p>
+        )}
         <div className="install-actions">
           {ios
             ? <button type="button" className="btn install-btn" onClick={dismiss} autoFocus>
                 <Icon name="check" size={19} />{t("Okay")}
               </button>
-            : <button type="button" className="btn install-btn" onClick={install} autoFocus>
-                <Icon name="download" size={19} />{t("Install app")}
+            : <button type="button" className="btn install-btn" onClick={install}
+                disabled={waiting} autoFocus>
+                {waiting
+                  ? <><span className="btn-spinner" aria-hidden="true" />{t("Please wait…")}</>
+                  : <><Icon name="download" size={19} />{t("Install app")}</>}
               </button>}
           <button type="button" className="install-skip" onClick={dismiss}>
             {t("Skip")}
@@ -457,7 +494,7 @@ function NotificationPrompt({ view, act, busy, show, ready }: any) {
         <span className="notif-prompt-ico"><Icon name="bell" size={28} /></span>
         <div className="install-text">
           <b>{t("Turn notifications on")}</b>
-          <span>{t("A flatmate you owe money to can remind you, so you do not forget the due money. Only this one notification will come.")}</span>
+          <span>{t("A flatmate can remind you about due money, or to confirm a payment you got. Only these manual reminders will come.")}</span>
         </div>
       </div>
       <div className="install-actions">
@@ -526,6 +563,19 @@ export default function Page() {
   const onInstallResolved = useCallback(() => setInstallResolved(true), []);
   const onInstallShowChange = useCallback((v: boolean) => setInstallShowing(v), []);
   const [flatDialog, setFlatDialog] = useState<null | "switch" | "join" | "create">(null);
+  /* Invite link (?invite=CODE): the same one-time code as Members.
+     Kept in state (and in the URL until used/closed) so a refresh
+     or logging in first still lands in the join flow. Names are
+     only ever shown after the server checks the code. */
+  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const clearInvite = useCallback(() => {
+    setInviteCode(null);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("invite");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch { /* ignore */ }
+  }, []);
   const [resetCodeFor, setResetCodeFor] = useState<any>(null);
   const confirmResolve = useRef<((v: boolean) => void) | null>(null);
   const askConfirm = useCallback((opts: any) => new Promise<boolean>((resolve) => {
@@ -579,10 +629,16 @@ export default function Page() {
      the service worker asking the already-open app to show Due. */
   useEffect(() => {
     try {
-      const wanted = new URLSearchParams(window.location.search).get("section");
+      const params = new URLSearchParams(window.location.search);
+      const invite = (params.get("invite") ?? "").trim();
+      if (invite) setInviteCode(invite);
+      const wanted = params.get("section");
       if (wanted && NAV.some((n) => n.id === wanted)) {
         setSection(wanted);
-        window.history.replaceState(null, "", window.location.pathname);
+        params.delete("section");
+        const rest = params.toString();
+        window.history.replaceState(null, "",
+          window.location.pathname + (rest ? "?" + rest : ""));
       }
     } catch { /* ignore */ }
     if (!("serviceWorker" in navigator)) return;
@@ -631,11 +687,12 @@ export default function Page() {
       const data = await r.json();
       if (!data.ok) {
         if (!opts.silent) show(translateServerMessage(data.message, LANG), true);
-        return false;
+        return opts.returnError ? data : false;
       }
       // After login / account creation always land on Home, whatever
       // section was open before logout.
       if (["login", "createAccount", "createFlat", "restoreAsNewFlat", "logout", "switchFlat", "joinAnotherFlat", "leaveFlat", "deleteFlat"].includes(action)) setSection("home");
+      if (action === "joinAnotherFlat" || action === "createAccount") clearInvite();
       if (action === "logout") {
         // Forget the saved flat information on this device.
         navigator.serviceWorker?.controller?.postMessage({ type: "clear-state" });
@@ -649,7 +706,7 @@ export default function Page() {
         show(t("No internet. Changes need internet — please try again when internet is back."), true);
       return false;
     } finally { setBusy(false); }
-  }, [offline, managerMode]);
+  }, [offline, managerMode, clearInvite]);
 
   const confirmLogout = useCallback(async () => {
     if (await askConfirm({
@@ -658,6 +715,17 @@ export default function Page() {
       actionLabel: t("Log out"), danger: true, icon: "logout",
     })) act("logout");
   }, [askConfirm, act]);
+
+  /* Logged in (also no-flat) with an invite link: open the join
+     dialog with the code already checked, so he only picks his
+     name and confirms. Closing it clears the link. */
+  const inviteOpenedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!inviteCode || !view?.me || view.me.mustChangePassword) return;
+    if (inviteOpenedFor.current === inviteCode) return;
+    inviteOpenedFor.current = inviteCode;
+    setFlatDialog("join");
+  }, [inviteCode, view?.me, view?.me?.mustChangePassword]);
 
   if (!view || !splashDone) return (
     <div className="splash" role="status" aria-label={t("Loading Flat Manager")}>
@@ -672,7 +740,8 @@ export default function Page() {
   if (!view.me) return (
     <>
       {offline && <OfflineBanner />}
-      <Auth view={view} act={act} busy={busy} lang={lang} setLang={setLang} />
+      <Auth view={view} act={act} busy={busy} lang={lang} setLang={setLang}
+        inviteCode={inviteCode} show={show} />
       <InstallPrompt onResolved={onInstallResolved} onShowChange={onInstallShowChange} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
     </>
@@ -712,9 +781,12 @@ export default function Page() {
         </div>
       </div>
       {flatDialog && (
-        <FlatDialog key={flatDialog} view={view} act={act} busy={busy}
-          mode={flatDialog} setMode={setFlatDialog} close={() => setFlatDialog(null)}
-          allowSwitch={false} />
+        <FlatDialog key={flatDialog + (inviteCode ?? "")} view={view} act={act} busy={busy}
+          mode={flatDialog} setMode={setFlatDialog} show={show}
+          close={() => { setFlatDialog(null); if (inviteCode) clearInvite(); }}
+          allowSwitch={false}
+          initialCode={flatDialog === "join" ? inviteCode ?? "" : ""}
+          viaLink={!!inviteCode && flatDialog === "join"} />
       )}
       <InstallPrompt onResolved={onInstallResolved} onShowChange={onInstallShowChange} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
@@ -855,8 +927,11 @@ export default function Page() {
       </div></main>
 
       {flatDialog && (
-        <FlatDialog key={flatDialog} view={view} act={act} busy={busy}
-          mode={flatDialog} setMode={setFlatDialog} close={() => setFlatDialog(null)} />
+        <FlatDialog key={flatDialog + (inviteCode ?? "")} view={view} act={act} busy={busy}
+          mode={flatDialog} setMode={setFlatDialog} show={show}
+          close={() => { setFlatDialog(null); if (inviteCode) clearInvite(); }}
+          initialCode={flatDialog === "join" ? inviteCode ?? "" : ""}
+          viaLink={!!inviteCode && flatDialog === "join"} />
       )}
       <InstallPrompt onResolved={onInstallResolved} onShowChange={onInstallShowChange} />
       <NotificationPrompt view={view} act={act} busy={busy} show={show}
@@ -1015,17 +1090,41 @@ function BalanceText({ cents }: { cents: number }) {
 
 /* Switch flat / join another flat / create a new flat — one account,
    no second password. The server checks membership on every switch. */
-function FlatDialog({ view, act, busy, mode, setMode, close, allowSwitch = true }: any) {
-  const [code, setCode] = useState("");
+function FlatDialog({ view, act, busy, mode, setMode, close, allowSwitch = true, initialCode = "", viaLink = false, show }: any) {
+  const [code, setCode] = useState(initialCode);
   const [options, setOptions] = useState<any[] | null>(null);
   const [joinFlatName, setJoinFlatName] = useState("");
   const [picked, setPicked] = useState("");
   const [newName, setNewName] = useState(view.me.name ?? "");
   const [flatName, setFlatName] = useState("");
+  const [checkingLink, setCheckingLink] = useState(!!initialCode);
   const checkCode = async () => {
-    const data = await act("checkInviteCode", { code });
+    const data = await act("checkInviteCode", { code, viaLink });
     if (data) { setOptions(data.joinOptions ?? []); setJoinFlatName(data.flatName ?? ""); }
   };
+  /* Opened from an invite link while logged in: check the code at
+     once (names only after the server says it is correct), then he
+     picks his name and confirms. A used/invalid link, or already
+     being in that flat, shows the easy error and closes. */
+  const linkChecked = useRef(false);
+  useEffect(() => {
+    if (!initialCode || linkChecked.current) return;
+    linkChecked.current = true;
+    (async () => {
+      const data = await act("checkInviteCode",
+        { code: initialCode, viaLink: true }, { silent: true, returnError: true });
+      setCheckingLink(false);
+      if (data?.ok) {
+        setOptions(data.joinOptions ?? []);
+        setJoinFlatName(data.flatName ?? "");
+      } else {
+        show?.(translateServerMessage(data?.message ??
+          "This invite link is not working. It may be used already. Ask manager for a new invite link.", LANG), true);
+        close();
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const done = async (action: string, args: any) => {
     if (await act(action, args)) close();
   };
@@ -1043,7 +1142,11 @@ function FlatDialog({ view, act, busy, mode, setMode, close, allowSwitch = true 
             </h2>
             <p className="modal-msg">
               {mode === "switch" ? t("One account, all your flats. Tap a flat to open it.")
-                : mode === "join" ? (options ? t("Choose your name in this flat.") : t("Write the flat invite code. Ask manager for the code."))
+                : mode === "join" ? (checkingLink ? t("Checking your invite link…")
+                  : options ? t(viaLink
+                      ? "You were invited to join this flat. Choose your name, then tap Join this flat."
+                      : "Choose your name in this flat.")
+                  : t("Write the flat invite code. Ask manager for the code."))
                 : t("You will be the main manager. Then invite flatmates with a code.")}
             </p>
           </div>
@@ -1077,11 +1180,19 @@ function FlatDialog({ view, act, busy, mode, setMode, close, allowSwitch = true 
           </>
         )}
 
-        {mode === "join" && !options && (
+        {mode === "join" && checkingLink && (
+          <div className="invite-checking" role="status">
+            <span className="invite-checking-ico"><Icon name="link" size={22} /></span>
+            <span>{t("Checking your invite link…")}</span>
+          </div>
+        )}
+
+        {mode === "join" && !options && !checkingLink && (
           <>
             <label className="modal-label">{t("Flat invite code")}</label>
             <input value={num(code)} onChange={(e) => setCode(cleanCodeInput(e.target.value))}
-              placeholder={t("Write the code here")} autoCapitalize="characters" autoFocus
+              placeholder={t("Write the code here")} autoCapitalize="characters"
+              autoComplete="one-time-code" autoCorrect="off" spellCheck={false} autoFocus
               onKeyDown={(e) => { if (e.key === "Enter" && code.trim()) checkCode(); }} />
             <div className="modal-actions">
               <button className="btn ghost" disabled={busy} onClick={() => allowSwitch ? setMode("switch") : close()}>{t("Back")}</button>
@@ -1110,14 +1221,14 @@ function FlatDialog({ view, act, busy, mode, setMode, close, allowSwitch = true 
             {picked === "new" && (<>
               <label className="modal-label">{t("Your name in this flat")}</label>
               <input value={newName} onChange={(e) => setNewName(e.target.value)}
-                placeholder={t("Write your name")} />
+                placeholder={t("Write your name")} autoComplete="name" />
             </>)}
             <div className="modal-actions">
               <button className="btn ghost" disabled={busy}
                 onClick={() => { setOptions(null); setPicked(""); }}>{t("Back")}</button>
               <button className="btn" disabled={busy || !picked || (picked === "new" && !newName.trim())}
                 onClick={() => done("joinAnotherFlat", {
-                  code, memberId: picked === "new" ? "" : picked,
+                  code, viaLink, memberId: picked === "new" ? "" : picked,
                   name: picked === "new" ? newName : "",
                 })}>{t("Join this flat")}</button>
             </div>
@@ -1131,7 +1242,7 @@ function FlatDialog({ view, act, busy, mode, setMode, close, allowSwitch = true 
               placeholder={t("Example: Dhaka Flat, Sunrise Mess")} autoFocus />
             <label className="modal-label">{t("Your name in this flat")}</label>
             <input value={newName} onChange={(e) => setNewName(e.target.value)}
-              placeholder={t("Write your name")} />
+              placeholder={t("Write your name")} autoComplete="name" />
             <div className="modal-actions">
               <button className="btn ghost" disabled={busy} onClick={() => allowSwitch ? setMode("switch") : close()}>{t("Back")}</button>
               <button className="btn" disabled={busy || !flatName.trim() || !newName.trim()}
@@ -1144,18 +1255,90 @@ function FlatDialog({ view, act, busy, mode, setMode, close, allowSwitch = true 
   );
 }
 
-function Auth({ view, act, busy, lang, setLang }: any) {
-  const [tab, setTab] = useState<"login" | "create">("login");
+function Auth({ view, act, busy, lang, setLang, inviteCode, show }: any) {
+  /* Opened from an invite link: create-account join flow, code
+     already filled and checked. Names appear only after the
+     server says the one-time code is correct. */
+  const [tab, setTab] = useState<"login" | "create">(inviteCode ? "create" : "login");
   const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
-  const [mode, setMode] = useState<"choice" | "createFlat" | "code" | "names" | "manager" | "forgot" | "restore">("choice");
+  const [mode, setMode] = useState<"choice" | "createFlat" | "code" | "names" | "manager" | "forgot" | "restore">(inviteCode ? "code" : "choice");
   const [options, setOptions] = useState<any[] | null>(null);
   const [picked, setPicked] = useState<string>(""); const [newName, setNewName] = useState("");
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(inviteCode ?? "");
   const [flatName, setFlatName] = useState(""); const [joinFlatName, setJoinFlatName] = useState("");
+  const [linkState, setLinkState] = useState<"checking" | "ok" | "bad" | null>(
+    inviteCode ? "checking" : null);
+  const [linkError, setLinkError] = useState("");
+  const viaLink = !!inviteCode && code.trim().toUpperCase() === String(inviteCode).trim().toUpperCase();
   const checkCode = async () => {
-    const data = await act("checkInviteCode", { code });
-    if (data) { setOptions(data.joinOptions ?? []); setJoinFlatName(data.flatName ?? ""); setMode("names"); }
+    const data = await act("checkInviteCode", { code, viaLink });
+    if (data) {
+      setOptions(data.joinOptions ?? []); setJoinFlatName(data.flatName ?? "");
+      setMode("names"); if (viaLink) setLinkState("ok");
+    }
   };
+  const linkChecked = useRef(false);
+  useEffect(() => {
+    if (!inviteCode || linkChecked.current) return;
+    linkChecked.current = true;
+    (async () => {
+      const data = await act("checkInviteCode",
+        { code: inviteCode, viaLink: true }, { silent: true, returnError: true });
+      if (data?.ok) {
+        setOptions(data.joinOptions ?? []);
+        setJoinFlatName(data.flatName ?? "");
+        setLinkState("ok"); setMode("names");
+      } else {
+        setLinkState("bad"); setMode("code");
+        setLinkError(translateServerMessage(data?.message ??
+          "This invite link is not working. It may be used already. Ask manager for a new invite link.", LANG));
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /* Advanced touches, same approved design: show/hide password,
+     remembered email on this device (never the password), clear
+     inline errors, loading state on the main button. */
+  const [showPw, setShowPw] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [pwTouched, setPwTouched] = useState(false);
+  const [rememberedEmail, setRememberedEmail] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("flat-manager-email");
+      if (saved) { setEmail(saved); setRememberedEmail(true); }
+    } catch { /* private mode */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const pwScore = (() => {
+    let n = 0;
+    if (password.length >= 6) n++;
+    if (password.length >= 10) n++;
+    if (/[a-zA-Z]/.test(password) && /[0-9]/.test(password)) n++;
+    if (/[^a-zA-Z0-9]/.test(password) || (/[a-z]/.test(password) && /[A-Z]/.test(password))) n++;
+    return n;
+  })();
+  const submitAuth = async (action: string, args: any) => {
+    setEmailTouched(true); setPwTouched(true); setAuthError("");
+    if (!emailValid) { setAuthError(t("Please write a correct email.")); return; }
+    if (tab === "login" && !password) { setAuthError(t("Please write your password.")); return; }
+    if (tab === "create" && password.length < 6) {
+      setAuthError(t("Password must be at least 6 letters or numbers.")); return;
+    }
+    const data = await act(action, args, { silent: true, returnError: true });
+    if (data?.ok) {
+      if (data.message) show?.(translateServerMessage(data.message, LANG));
+      try { localStorage.setItem("flat-manager-email", email.trim().toLowerCase()); }
+      catch { /* private mode */ }
+    } else if (data) {
+      setAuthError(translateServerMessage(data.message, LANG));
+    }
+  };
+  const loadingBtn = (label: string) => busy
+    ? <><span className="btn-spinner" aria-hidden="true" />{t("Please wait…")}</>
+    : label;
   const [restoreText, setRestoreText] = useState("");
   const [restorePreview, setRestorePreview] = useState<any>(null);
   const restoreFileRef = useRef<HTMLInputElement>(null);
@@ -1170,7 +1353,7 @@ function Auth({ view, act, busy, lang, setLang }: any) {
     setMode("choice"); setOptions(null); setPicked("");
     setRestoreText(""); setRestorePreview(null);
   };
-  const tall = tab === "create" && (mode === "names" || mode === "createFlat" || (mode === "restore" && !!restorePreview));
+  const tall = tab === "create" && (!!inviteCode || mode === "names" || mode === "createFlat" || (mode === "restore" && !!restorePreview));
   return (
     <div className={"auth-wrap" + (tall ? " auth-tall" : "")}><div className="auth-split">
       <section className="auth-hero">
@@ -1187,6 +1370,21 @@ function Auth({ view, act, busy, lang, setLang }: any) {
       </section>
       <section className="auth-panel">
         <LangToggle lang={lang} setLang={setLang} className="auth" />
+      {inviteCode && tab === "create" && (
+        <div className={"invite-banner" + (linkState === "bad" ? " bad" : "")} role="status">
+          <span className="invite-banner-ico">
+            <Icon name={linkState === "bad" ? "alert" : "link"} size={20} />
+          </span>
+          <span className="invite-banner-text">
+            <b>{t("You opened an invite link")}</b>
+            <span>{linkState === "checking" ? t("Checking your invite link…")
+              : linkState === "bad" ? linkError
+              : joinFlatName
+                ? t("Choose your name below, then create your account to join {name}.", { name: joinFlatName })
+                : t("This invite link is for one flatmate. Create your account to join the flat.")}</span>
+          </span>
+        </div>
+      )}
       <h2>{tab === "login" && mode === "forgot" ? t("Forgot password?")
         : tab === "login" ? t("Welcome back")
         : mode === "createFlat" ? t("Create a new flat")
@@ -1228,7 +1426,7 @@ function Auth({ view, act, busy, lang, setLang }: any) {
             <button type="button" className="flat-choice primary" disabled={busy} onClick={() => setMode("code")}>
               <span className="flat-choice-ico"><Icon name="users" size={22} /></span>
               <span className="flat-choice-text">
-                <b>{t("Join a flat with invite code")} <span className="flat-choice-badge">{t("Most used")}</span></b>
+                <b>{t("Join a flat with invite code")} <span className="flat-choice-badge">{t(inviteCode ? "Invite link" : "Most used")}</span></b>
                 <span>{t("Your flat is already here. Ask manager for the code.")}</span>
               </span>
               <Icon name="chevR" size={19} />
@@ -1251,9 +1449,9 @@ function Auth({ view, act, busy, lang, setLang }: any) {
           <>
             <label>{t("Flat name")}</label>
             <input value={flatName} onChange={(e) => setFlatName(e.target.value)}
-              placeholder={t("Example: Dhaka Flat, Sunrise Mess")} />
+              placeholder={t("Example: Dhaka Flat, Sunrise Mess")} autoComplete="off" />
             <label>{t("Your name")}</label>
-            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t("Write your name")} />
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t("Write your name")} autoComplete="name" />
           </>
         )}
         {tab === "create" && mode === "restore" && (
@@ -1286,7 +1484,7 @@ function Auth({ view, act, busy, lang, setLang }: any) {
                 </div>
                 <label>{t("Your name")}</label>
                 <input value={newName} onChange={(e) => setNewName(e.target.value)}
-                  placeholder={t("Write your name")} />
+                  placeholder={t("Write your name")} autoComplete="name" />
               </>
             )}
           </>
@@ -1299,8 +1497,8 @@ function Auth({ view, act, busy, lang, setLang }: any) {
               onKeyDown={(e) => { if (e.key === "Enter") checkCode(); }} />
             <p className="muted code-hint" style={{ marginTop: 7 }}>{t("Ask manager for the flat invite code. You need it one time to join the flat.")}</p>
             <div style={{ height: 8 }} />
-            <button className="btn" style={{ width: "100%" }} disabled={busy || !code.trim()}
-              onClick={checkCode}>{t("Continue")}</button>
+            <button className="btn" style={{ width: "100%" }} disabled={busy || !code.trim() || linkState === "checking"}
+              onClick={checkCode}>{t(linkState === "checking" ? "Checking your invite link…" : "Continue")}</button>
             <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
               onClick={backToChoice}>{t("Back")}</button>
           </>
@@ -1328,7 +1526,7 @@ function Auth({ view, act, busy, lang, setLang }: any) {
             </button>
             </div>
             {picked === "new" && (<><label>{t("Your name")}</label>
-              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t("Write your name")} /></>)}
+              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t("Write your name")} autoComplete="name" /></>)}
           </>
         )}
         {tab === "login" && mode === "forgot" && (
@@ -1345,13 +1543,62 @@ function Auth({ view, act, busy, lang, setLang }: any) {
         {((tab === "login" && mode !== "forgot") || (tab === "create" && mode !== "code" && mode !== "choice" && !(mode === "restore" && !restorePreview))) && (
           <>
             <label>{t(tab === "create" && mode === "manager" ? "Your email (main manager email)" : "Your email")}</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("Example: you@example.com")} autoComplete="email" />
+            <input type="email" value={email}
+              onChange={(e) => { setEmail(e.target.value); setAuthError(""); }}
+              onBlur={() => setEmailTouched(true)}
+              placeholder={t("Example: you@example.com")}
+              autoComplete={tab === "login" ? "username" : "email"}
+              inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+              aria-invalid={emailTouched && email && !emailValid ? "true" : undefined}
+              className={emailTouched && email && !emailValid ? "input-error" : undefined} />
+            {emailTouched && email && !emailValid
+              ? <p className="auth-field-error" role="alert">{t("Please write a correct email.")}</p>
+              : tab === "login" && rememberedEmail && email
+                ? <p className="auth-remembered"><Icon name="check" size={13} />{t("Email remembered on this device.")}</p>
+                : null}
             <label>{t(tab === "login" ? "Your password" : "Create a password")}</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-              placeholder={t(tab === "login" ? "Write your password or one-time code" : "Make a password only you know")}
-              autoComplete={tab === "login" ? "current-password" : "new-password"}
-              onKeyDown={(e) => { if (e.key === "Enter" && tab === "login") act("login", { email, password }); }} />
-            {tab === "create" && (
+            <div className="auth-pw-wrap">
+              <input type={showPw ? "text" : "password"} value={password}
+                onChange={(e) => { setPassword(e.target.value); setAuthError(""); }}
+                onBlur={() => setPwTouched(true)}
+                placeholder={t(tab === "login" ? "Write your password or one-time code" : "Make a password only you know")}
+                autoComplete={tab === "login" ? "current-password" : "new-password"}
+                autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                aria-invalid={tab === "create" && pwTouched && password && password.length < 6 ? "true" : undefined}
+                className={tab === "create" && pwTouched && password && password.length < 6 ? "input-error" : undefined}
+                onKeyDown={(e) => { if (e.key === "Enter" && tab === "login") submitAuth("login", { email, password }); }} />
+              <button type="button" className="auth-pw-eye" tabIndex={-1}
+                aria-label={t(showPw ? "Hide password" : "Show password")}
+                title={t(showPw ? "Hide password" : "Show password")}
+                onClick={() => setShowPw(!showPw)}>
+                <Icon name={showPw ? "eyeOff" : "eye"} size={20} />
+              </button>
+            </div>
+            {tab === "create" && password && (
+              <div className="pw-meter" aria-live="polite">
+                <span className="pw-meter-bars" aria-hidden="true">
+                  {[1, 2, 3, 4].map((n) => (
+                    <i key={n} className={n <= pwScore ? `on s${pwScore}` : ""} />
+                  ))}
+                </span>
+                <span className="pw-meter-text">
+                  {t(pwScore <= 1 ? "Weak password" : pwScore === 2 ? "Fair password"
+                    : pwScore === 3 ? "Good password" : "Strong password")}
+                  {pwScore < 3 && <> · {t("Use letters and numbers for a stronger password.")}</>}
+                </span>
+              </div>
+            )}
+            {tab === "create" && pwTouched && password && password.length < 6 && (
+              <p className="auth-field-error" role="alert">
+                {t("Password must be at least 6 letters or numbers.")}
+              </p>
+            )}
+            {authError && (
+              <p className="auth-error" role="alert">
+                <Icon name="alert" size={16} /><span>{authError}</span>
+              </p>
+            )}
+            {tab === "create" && !password && (
               <p className="muted auth-hint">
                 {t("Already have an account? Use the same email and password — you will join with the same account.")}
               </p>
@@ -1359,29 +1606,29 @@ function Auth({ view, act, busy, lang, setLang }: any) {
             <div style={{ height: 8 }} />
             {tab === "login" ? (
               <>
-              <button className="btn" style={{ width: "100%" }} disabled={busy}
-                onClick={() => act("login", { email, password })}>{t("Log in")}</button>
+              <button className="btn auth-submit" style={{ width: "100%" }} disabled={busy}
+                onClick={() => submitAuth("login", { email, password })}>{loadingBtn(t("Log in"))}</button>
               <button type="button" className="forgot-link" disabled={busy}
                 onClick={() => setMode("forgot")}>{t("Forgot password?")}</button>
               </>
             ) : mode === "createFlat" ? (
-              <button className="btn" style={{ width: "100%" }} disabled={busy}
-                onClick={() => act("createFlat", { flatName, name: newName, email, password })}>{t("Create my flat")}</button>
+              <button className="btn auth-submit" style={{ width: "100%" }} disabled={busy}
+                onClick={() => submitAuth("createFlat", { flatName, name: newName, email, password })}>{loadingBtn(t("Create my flat"))}</button>
             ) : mode === "restore" ? (
-              <button className="btn" style={{ width: "100%" }} disabled={busy}
-                onClick={() => act("restoreAsNewFlat",
+              <button className="btn auth-submit" style={{ width: "100%" }} disabled={busy}
+                onClick={() => submitAuth("restoreAsNewFlat",
                   { backup: restoreText, name: newName, email, password })}>
-                Create my flat from backup</button>
+                {loadingBtn(t("Create my flat from backup"))}</button>
             ) : mode === "manager" ? (
-              <button className="btn" style={{ width: "100%" }} disabled={busy}
-                onClick={() => act("createAccount", { email, password, mainManager: true })}>{t("Create my account")}</button>
+              <button className="btn auth-submit" style={{ width: "100%" }} disabled={busy}
+                onClick={() => submitAuth("createAccount", { email, password, mainManager: true })}>{loadingBtn(t("Create my account"))}</button>
             ) : (
-              <button className="btn" style={{ width: "100%" }} disabled={busy || !picked}
-                onClick={() => act("createAccount", {
-                  email, password, code,
+              <button className="btn auth-submit" style={{ width: "100%" }} disabled={busy || !picked}
+                onClick={() => submitAuth("createAccount", {
+                  email, password, code, viaLink,
                   memberId: picked === "new" ? "" : picked,
                   name: picked === "new" ? newName : "",
-                })}>{t("Create my account")}</button>
+                })}>{loadingBtn(t("Create my account"))}</button>
             )}
             {tab === "create" && (
               <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy}
@@ -1789,7 +2036,12 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
                 className="more2-flat-main"
                 onClick={() => { if (!f.current) act("switchFlat", { flatId: f.id }); }}>
                 <span className="more-row-ico tone-flat"><Icon name="building" size={19} /></span>
-                <span className="more-item-text"><b>{f.name}</b><span>{t(f.role)}</span></span>
+                <span className="more-item-text">
+                  <b>{f.name}</b>
+                  <span className="more2-flat-role">{t(f.role)}
+                    {f.current && <em className="more2-flat-current">{t("Current flat")}</em>}
+                  </span>
+                </span>
                 {f.current
                   ? <span className="more-item-check"><Icon name="check" size={15} /></span>
                   : <span className="more-item-chev"><Icon name="chevR" size={16} /></span>}
@@ -1799,7 +2051,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
                   aria-label={t("Flat options")} aria-haspopup="menu"
                   aria-expanded={flatMenu?.id === f.id}
                   onClick={(e) => openFlatMenu(e, f)}>
-                  <Icon name="dots" size={20} />
+                  <Icon name="dots" size={18} />
                 </button>
                 {flatMenu?.id === f.id && (
                   <>
@@ -1809,6 +2061,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
                       style={{ right: flatMenu.right, top: flatMenu.top, bottom: flatMenu.bottom }}>
                       {f.current ? (
                         <p className="more2-flat-menu-note">
+                          <span className="more2-flat-menu-note-ico"><Icon name="check" size={14} /></span>
                           {t("You are in this flat now.")}
                         </p>
                       ) : (
@@ -1845,10 +2098,10 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
           ))}
         </div>
         <div className="more2-flat-actions">
-          <button type="button" disabled={busy} onClick={() => setFlatDialog("join")}>
+          <button type="button" className="more2-flat-join" disabled={busy} onClick={() => setFlatDialog("join")}>
             <Icon name="users" size={16} />{t("Join another flat")}
           </button>
-          <button type="button" disabled={busy} onClick={() => setFlatDialog("create")}>
+          <button type="button" className="more2-flat-create" disabled={busy} onClick={() => setFlatDialog("create")}>
             <Icon name="plus" size={16} />{t("Create a new flat")}
           </button>
         </div>
@@ -1863,13 +2116,13 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
    Every line is plain and true to how the app actually works. */
 const HELP_ITEMS = [
   { icon: "users", title: "Join a flat or create your own",
-    text: "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats, tap the dots button on a flat to remove it; the flat you are in now cannot be removed, so switch to another flat first. The main manager can delete the whole flat from the same menu." },
+    text: "To join, open the invite link your manager sent you, or write the invite code, and choose your name. The link and code work one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats, tap the dots button on a flat to remove it; the flat you are in now cannot be removed, so switch to another flat first. The main manager can delete the whole flat from the same menu." },
   { icon: "receipt", title: "Add a purchase and split it",
     text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
   { icon: "swap", title: "Pay due money and confirm",
     text: "Home and Due show who will pay whom. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later." },
   { icon: "bell", title: "Remind about due money",
-    text: "If someone will pay you, tap Remind on that line. They get one notification on their phone. Turn notifications on in More → Your account so flatmates can remind you too." },
+    text: "If someone will pay you, tap Remind on that line. They get one notification on their phone. Paid already and waiting? Tap Remind on that waiting payment, and the receiver gets a notification to confirm. Turn notifications on in More → Your account so flatmates can remind you too." },
   { icon: "wallet", title: "Pay with bKash or Nagad",
     text: "Save your bKash / Nagad number in More → Your account. When you pay, tap “Copy number & open bKash/Nagad”, then use Send Money only — not Payment, not Cash Out. Come back and tap “I paid”." },
   { icon: "shield", title: "Manager mode",
@@ -1882,12 +2135,12 @@ const PRIVACY_ITEMS = [
     text: "Your password is saved only in a protected (hashed) form. Nobody can see your real password — not flatmates, not the manager. If you forget it, a manager can give you a one-time code to set a new one." },
   { icon: "building", title: "Every flat is separate",
     text: "Only the members of a flat can see that flat's purchases, dues and history. People in other flats cannot see your flat, and logged-out visitors see no flat information." },
-  { icon: "users", title: "Invite code works one time",
-    text: "Each invite code can be used by one person only. After someone joins, a new code is made automatically. Share the code only with the flatmate who will join." },
+  { icon: "users", title: "Invite link and code work one time",
+    text: "Each invite link and code can be used by one person only. After someone joins, a new code and link are made automatically. Share them only with the flatmate who will join." },
   { icon: "wallet", title: "bKash / Nagad numbers",
     text: "Your number is shown only to your own flatmates when they pay you. Nobody else can see it. Adding or changing it needs your login password, and numbers are never put in a backup file." },
-  { icon: "bell", title: "Only one kind of notification",
-    text: "The only notification is the due-money reminder a flatmate sends by tapping Remind. Nothing is sent automatically for purchases or payments. You can turn notifications off any time in More → Your account." },
+  { icon: "bell", title: "Only manual reminders",
+    text: "There are two notifications, both manual only: the due-money reminder, and the payment-confirmation reminder when a payer taps Remind on a waiting payment. Nothing is sent automatically for purchases or payments. You can turn notifications off any time in More → Your account." },
   { icon: "history", title: "History is kept for 2 months",
     text: "History shows who did what in the last 2 months. Older history is removed automatically, a little at a time. Your purchases, payments and balances are not removed by this." },
   { icon: "download", title: "Backup files",
@@ -1940,6 +2193,7 @@ function InfoPage({ kind, go }: any) {
 function Home({ view, name, goPay, act, busy, askConfirm }: any) {
   const me = view.members.find((m: any) => m.id === view.me.id);
   const waitingForMe = view.payments.filter((p: any) => p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin));
+  const waitingByMe = view.payments.filter((p: any) => p.status === "waiting" && p.fromId === view.me.id);
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   return (
     <>
@@ -1961,11 +2215,26 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
           <div className="stat-note">{t("Every purchase is split equally.")}</div>
         </div>
       </div>
-      {waitingForMe.length > 0 && (
+      {(waitingForMe.length > 0 || waitingByMe.length > 0) && (
         <div className="card attn compact">
           <div className="attn-head">
-            <h2>{t("Please confirm")}</h2>
+            <h2>{t(waitingForMe.length > 0 ? "Please confirm" : "Waiting for confirmation")}</h2>
           </div>
+          {waitingByMe.map((p: any) => (
+            <div className="attn-row" key={p.id}>
+              <Avatar name={name(p.toId)} small />
+              <div className="attn-main">
+                <b>{t("You paid {to} {amount}", { to: name(p.toId), amount: money(p.amountCents) })}</b>
+                <span>{t("Waiting for {name}", { name: name(p.toId) })} · {fmtTime(p.createdAt)}</span>
+              </div>
+              <div className="attn-actions">
+                {!!view.pushPublicKey && (
+                  <ConfirmRemindButton view={view} payment={p} receiverName={name(p.toId)}
+                    act={act} busy={busy} className="btn attn-btn due-remind confirm-remind" />
+                )}
+              </div>
+            </div>
+          ))}
           {waitingForMe.map((p: any) => (
             <div className="attn-row" key={p.id}>
               <Avatar name={name(p.fromId)} small />
@@ -2023,6 +2292,48 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
   );
 }
 
+/* Live countdown from a server cooldown end (due + confirm
+   reminders share this): ticks each second, BN digits, serverNow
+   corrects the phone clock. */
+function useCountdown(view: any, until?: string) {
+  const offsetRef = useRef<number | null>(null);
+  if (offsetRef.current === null)
+    offsetRef.current = view.serverNow
+      ? new Date(view.serverNow).getTime() - Date.now() : 0;
+  const clockOffset = offsetRef.current;
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const remainMs = until ? new Date(until).getTime() - (nowTick + clockOffset) : 0;
+  useEffect(() => {
+    if (!until || remainMs <= 0) return;
+    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [until, remainMs > 0]);
+  const total = Math.max(0, Math.ceil(remainMs / 1000));
+  const text = num(`${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`);
+  return { cooling: remainMs > 0, text };
+}
+
+/* Payer's Remind on a waiting payment: receiver gets a push to
+   confirm. Same 1-hour countdown as the due Remind. */
+function ConfirmRemindButton({ view, payment, receiverName, act, busy, className }: any) {
+  const until = (view.confirmCooldowns ?? [])
+    .find((r: any) => r.paymentId === payment.id)?.until;
+  const { cooling, text } = useCountdown(view, until);
+  const label = cooling
+    ? t("You can remind {name} again in {time}", { name: receiverName, time: text })
+    : t("Remind {name} to confirm the payment", { name: receiverName });
+  return (
+    <button type="button"
+      className={(className ?? "btn small due-pay due-remind") + (cooling ? " cooling" : "")}
+      disabled={busy || cooling} aria-label={label} title={label}
+      onClick={() => act("remindConfirm", { paymentId: payment.id })}>
+      <Icon name={cooling ? "clock" : "bell"} size={15} />
+      <span>{cooling ? text : t("Remind")}</span>
+    </button>
+  );
+}
+
 function DueRow({ view, name, line, goPay, act, busy }: any) {
   const waitingList = view.payments.filter((p: any) => p.status === "waiting" && p.fromId === line.fromId && p.toId === line.toId);
   const waiting = waitingOf(view, line);
@@ -2032,6 +2343,13 @@ function DueRow({ view, name, line, goPay, act, busy }: any) {
   // debtor (the only notification in the app). Hidden until push is
   // configured on the server (pushPublicKey present).
   const canRemind = line.toId === view.me.id && !mine && !!view.pushPublicKey && !!act;
+  // Live countdown after a reminder: server gives the cooldown end
+  // per pair, so refresh / another device shows the same time.
+  const cooldownUntil = (view.remindCooldowns ?? [])
+    .find((r: any) => r.debtorMemberId === line.fromId)?.until;
+  const cd = useCountdown(view, cooldownUntil);
+  const cooling = canRemind && cd.cooling;
+  const countdown = cd.text;
   // A manager who is also the receiver gets Remind, not Pay: paying
   // yourself on the debtor's behalf is the rare case (still possible
   // from Record a payment below).
@@ -2070,11 +2388,18 @@ function DueRow({ view, name, line, goPay, act, busy }: any) {
         : <span className="due-kind">{t(mine ? "Your due" : line.toId === view.me.id ? "You get this" : "Flat due")}</span>}
       <div className="due-amount">{money(line.amountCents)}</div>
       {canRemind
-        ? <button type="button" className="btn small due-pay due-remind" disabled={busy}
-            aria-label={t("Remind {name} about the due money", { name: from })}
-            title={t("Remind {name} about the due money", { name: from })}
+        ? <button type="button"
+            className={"btn small due-pay due-remind" + (cooling ? " cooling" : "")}
+            disabled={busy || cooling}
+            aria-label={cooling
+              ? t("You can remind {name} again in {time}", { name: from, time: countdown })
+              : t("Remind {name} about the due money", { name: from })}
+            title={cooling
+              ? t("You can remind {name} again in {time}", { name: from, time: countdown })
+              : t("Remind {name} about the due money", { name: from })}
             onClick={() => act("remindDue", { targetId: line.fromId })}>
-            <Icon name="bell" size={15} /><span>{t("Remind")}</span>
+            <Icon name={cooling ? "clock" : "bell"} size={15} />
+            <span>{cooling ? countdown : t("Remind")}</span>
           </button>
         : canPay
         ? (payable > 0
@@ -2644,6 +2969,12 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
           <div className="payment-amount">{money(p.amountCents)}</div>
           {!canDecide && deleteBtn}
         </div>
+        {!canDecide && p.status === "waiting" && p.fromId === view.me.id && !!view.pushPublicKey && (
+          <div className="payment-actions">
+            <ConfirmRemindButton view={view} payment={p} receiverName={name(p.toId)}
+              act={act} busy={busy} className="btn payment-action-btn due-remind confirm-remind" />
+          </div>
+        )}
         {canDecide && (
           <div className="payment-actions">
             <button className="btn payment-action-btn" disabled={busy}
@@ -3349,9 +3680,45 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
   const [downloading, setDownloading] = useState(false);
   const [flatNameInput, setFlatNameInput] = useState(view.flatName ?? "");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const copyText = async (text: string): Promise<boolean> => {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove(); return ok;
+      } catch { return false; }
+    }
+  };
   const copyCode = async () => {
-    try { await navigator.clipboard.writeText(view.inviteCode); show(t("Invite code copied.")); }
-    catch { show(t("Long-press the code to copy it."), true); }
+    if (await copyText(view.inviteCode)) show(t("Invite code copied."));
+    else show(t("Long-press the code to copy it."), true);
+  };
+  /* Invite link = same one-time code in a link. Opening it goes
+     straight to the join flow; after one join a new code (and so
+     a new link) is made automatically. */
+  const inviteLink = typeof window !== "undefined" && view.inviteCode
+    ? `${window.location.origin}/?invite=${encodeURIComponent(view.inviteCode)}` : "";
+  const copyInviteLink = async () => {
+    if (await copyText(inviteLink)) show(t("Invite link copied."));
+    else show(t("Long-press the link to copy it."), true);
+  };
+  const shareInviteLink = async () => {
+    const shareData = {
+      title: "Flat Manager",
+      text: t("Join {name} on Flat Manager. Open this link to join:",
+        { name: view.flatName ?? "Flat Manager" }),
+      url: inviteLink,
+    };
+    if (navigator.share) {
+      try { await navigator.share(shareData); return; }
+      catch (e: any) {
+        if (e?.name === "AbortError") return; // he closed the share sheet
+      }
+    }
+    await copyInviteLink();
   };
   const backupFileRef = useRef<HTMLInputElement>(null);
   const downloadBackup = async (kind: "json" | "excel") => {
@@ -3419,11 +3786,31 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
           </div>
           <div className="invite-code">{num(view.inviteCode)}</div>
           <div className="invite-actions">
-            <button className="btn gold" onClick={copyCode}>{t("Copy code")}</button>
+            <button className="btn gold" onClick={copyCode}>
+              <Icon name="copy" size={16} />{t("Copy code")}
+            </button>
             <button className="btn invite-ghost" disabled={busy}
               onClick={async () => { if (await askConfirm({ title: t("Make a new invite code?"), message: t("The old code will not work. Give the new code to new flatmates."), actionLabel: t("Make new code") })) act("newInviteCode"); }}>
               {t("Make new code")}
             </button>
+          </div>
+          <div className="invite-link-box">
+            <div className="invite-link-head">
+              <span className="invite-link-ico"><Icon name="link" size={17} /></span>
+              <div className="invite-link-text">
+                <b>{t("Flat invite link")}</b>
+                <span>{t("Send this link to one flatmate. Opening it joins this flat. It works one time only.")}</span>
+              </div>
+            </div>
+            <div className="invite-link-url" title={inviteLink}>{inviteLink}</div>
+            <div className="invite-link-actions">
+              <button className="btn gold" disabled={busy || !inviteLink} onClick={copyInviteLink}>
+                <Icon name="link" size={16} />{t("Copy invite link")}
+              </button>
+              <button className="btn invite-ghost" disabled={busy || !inviteLink} onClick={shareInviteLink}>
+                <Icon name="share" size={16} />{t("Share")}
+              </button>
+            </div>
           </div>
           {view.me.isMainAdmin && (
             <div className="rename-row">
