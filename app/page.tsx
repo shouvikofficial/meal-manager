@@ -2085,14 +2085,14 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
         <p>{t("Recent first. Search or filter by who paid.")}</p>
       </div>
       <div className="due-summary purchase-summary" role="status">
-        <div className="due-stat get"><span>{t("Your total spent")}</span><b>{money(myTotal)}</b>
+        <div className="due-stat get"><span className="purchase-stat-label"><Icon name="receipt" size={13} />{t("Your total spent")}</span><b>{money(myTotal)}</b>
           <small>{t("{count} purchases · Flat {amount}", { count: myPurchaseCount, amount: money(flatTotal) })}</small></div>
-        <div className="due-stat"><span>{t("Your share this month")}</span><b>{money(monthTotal)}</b>
+        <div className="due-stat month"><span className="purchase-stat-label"><Icon name="calendar" size={13} />{t("Your share this month")}</span><b>{money(monthTotal)}</b>
           <small>{fmtDate(todayStr()).replace(/^[0-9০-৯]+ /, "")}</small></div>
-        <div className="due-stat wait"><span>{t("You paid")}</span><b>{money(youPaid)}</b>
+        <div className="due-stat wait"><span className="purchase-stat-label"><Icon name="wallet" size={13} />{t("You paid")}</span><b>{money(youPaid)}</b>
           <small>{t("All time")}</small></div>
       </div>
-      <div className="card purchase-card">
+      <div className="card purchase-tools-card">
         <div className="purchase-tools">
           <div className="purchase-search">
             <Icon name="search" size={17} />
@@ -2114,12 +2114,22 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
             ))}
           </select>
         </div>
+        {(query || payerFilter !== "all") && view.expenses.length > 0 && (
+          <div className="purchase-tools-note">
+            <span>{t("{count} purchases", { count: filtered.length })}</span>
+            <button type="button" onClick={() => { setQuery(""); setPayerFilter("all"); setVisibleCount(15); }}>
+              {t("Clear search")}
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="purchase-groups">
         {view.expenses.length === 0
           ? <Empty icon="receipt" title={t("Nothing bought yet")} text={t("Add your first purchase from the Add purchase section.")} />
           : filtered.length === 0
             ? <Empty icon="search" title={t("No purchase found")} text={t("Try another item or person name.")} />
             : groups.map((g) => (
-              <section className="purchase-group" key={g.date} aria-label={dayLabel(g.date)}>
+              <section className="card purchase-group" key={g.date} aria-label={dayLabel(g.date)}>
                 <div className="purchase-group-head">
                   <h3>{dayLabel(g.date)}</h3>
                   <span>{g.myTotal === g.total
@@ -2134,15 +2144,9 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                       <Avatar name={name(e.payerId)} small />
                       <div className="purchase-main">
                         <b title={e.product}>{e.product}</b>
-                        <span title={t("Paid by {name}", { name: name(e.payerId) })}>
-                          {name(e.payerId)} · {shareOf(e, view.me.id) > 0
-                            ? t("Your share {amount}", { amount: money(shareOf(e, view.me.id)) })
-                            : t("You are not in this split")}
-                          {subset
-                            ? t(" · Split: {names}", { names: splitIds.map((id: string) => name(id)).join(", ") })
-                            : t(" · {count} people", { count: splitIds.length })}
-                        </span>
+                        <span className="purchase-payer">{t("Paid by {name}", { name: name(e.payerId) })}</span>
                       </div>
+                      <div className="purchase-side">
                       <div className="purchase-amount">{money(e.priceCents)}</div>
                       {canTouch(e) && editId !== e.id ? (
                         <div className="purchase-actions">
@@ -2157,6 +2161,20 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                           </button>
                         </div>
                       ) : <span className="purchase-actions-spacer" aria-hidden="true" />}
+                      </div>
+                        <span className="purchase-tags">
+                          <span className={shareOf(e, view.me.id) > 0 ? "purchase-tag share" : "purchase-tag out"}>
+                            {shareOf(e, view.me.id) > 0
+                              ? t("Your share {amount}", { amount: money(shareOf(e, view.me.id)) })
+                              : t("You are not in this split")}
+                          </span>
+                          <span className="purchase-tag split">
+                            <Icon name="users" size={11} />
+                            {subset
+                              ? t("Split: {names}", { names: splitIds.map((id: string) => name(id)).join(", ") })
+                              : t("{count} people", { count: splitIds.length })}
+                          </span>
+                        </span>
                       {editId === e.id && (
                         <div className="purchase-edit">
                           <div className="edit-grid">

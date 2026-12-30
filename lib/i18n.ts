@@ -504,6 +504,7 @@ export const BN: Record<string, string> = {
   "{name} added {product}": "{name} {product} যোগ করেছেন",
   "Each person pays {amount}": "প্রত্যেকে দেবে {amount}",
   "Split: {names}": "ভাগ: {names}",
+  "{count} people": "{count} জন",
   "{name} changed a purchase": "{name} একটি কেনাকাটা বদলেছেন",
   "No change.": "কোনো বদল নেই।",
   "Name": "নাম",
