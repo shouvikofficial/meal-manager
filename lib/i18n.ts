@@ -339,6 +339,8 @@ export const BN: Record<string, string> = {
     "রসিদ থেকে বসানো হয়েছে। দেখে নিয়ে যোগ করুন চাপুন।",
   "Only the total was found. Write the item name, check, then tap Add.":
     "শুধু মোট টাকা পাওয়া গেছে। জিনিসের নাম লিখে দেখে নিয়ে যোগ করুন চাপুন।",
+  "This photo is HEIC and this browser cannot open it. Please take the photo as JPG, or write it.":
+    "এই ছবি HEIC, এই ব্রাউজার খুলতে পারছে না। JPG হিসেবে ছবি তুলুন, অথবা লিখে দিন।",
   "Could not read this photo. Take a clear, straight photo, or write it.":
     "এই ছবি পড়া যায়নি। পরিষ্কার, সোজা করে ছবি তুলুন, অথবা লিখে দিন।",
   "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it.":

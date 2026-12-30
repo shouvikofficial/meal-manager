@@ -2877,7 +2877,24 @@ async function shrinkPhoto(file: File): Promise<Blob> {
     try {
       bmp = await createImageBitmap(file,
         { imageOrientation: "from-image" } as ImageBitmapOptions);
-    } catch { bmp = await createImageBitmap(file); }
+    } catch {
+      try { bmp = await createImageBitmap(file); } catch { bmp = null; }
+    }
+  }
+  if (!bmp) {
+    /* createImageBitmap fails on some phone camera files
+       (HEIC, huge progressive JPEG) that <img> decodes fine.
+       Last resort: return the original bytes — vision can
+       still try; never dead-end with "could not read". */
+    try {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      await new Promise((res, rej) => {
+        img.onload = res; img.onerror = rej; img.src = url;
+      });
+      bmp = await createImageBitmap(img);
+      URL.revokeObjectURL(url);
+    } catch { return file; }
   }
   try {
     /* If the browser ignored EXIF (bitmap aspect still matches
@@ -3587,6 +3604,14 @@ function AddPurchase({ view, act, busy, done }: any) {
         showOcrNote(t("Could not read this photo. Take a clear, straight photo, or write it."), "error");
         return;
       }
+      if (/heic|heif/i.test(image.type) || /\.(heic|heif)$/i.test((image as File).name || "")) {
+        /* Browser could not decode HEIC (Android Chrome):
+           vision route would reject the type. Clear message
+           instead of a generic could-not-read. */
+        setOcr("idle"); setPhotoThumb(null);
+        showOcrNote(t("This photo is HEIC and this browser cannot open it. Please take the photo as JPG, or write it.") + " (heic)", "error");
+        return;
+      }
       if (ocrCancelledRef.current) return;
       setPhotoThumb(image);
       setOcrPct(6);
@@ -3768,35 +3793,33 @@ function AddPurchase({ view, act, busy, done }: any) {
         };
         try {
           setOcrStage("read"); setOcrPct(20);
-          /* Build the scan crop first (local, fast; also warms
-             the preprocessing the OCR passes reuse). */
           await getPre();
           const scan = pre ? await (pre as Preprocessed).makeScan().catch(() => null) : null;
           if (ocrCancelledRef.current) return;
           const scanOk = scan && scan.size <= VISION_MAX_BYTES ? scan : null;
           setOcrPct(35);
-          /* Stagger the second call past the route's 500ms
-             per-member gap; both still run in parallel. */
-          const [origData, scanData] = await Promise.all([
-            tryVision(image),
-            scanOk
-              ? new Promise((r) => setTimeout(r, 600))
-                  .then(() => tryVision(scanOk))
-              : Promise.resolve(null),
-          ]);
-          if (ocrCancelledRef.current) return;
-          const data = combineVisionData(origData, scanData);
-          const outcome = visionOutcome(data);
-          if (outcome === "not-list") {
-            showReceiptResult({ items: [], total: null });
-            return;
+          /* Scan FIRST, original only if scan fails/not-list:
+             halves Groq calls (dual+verify hit rate limits). */
+          const diag: string[] = [];
+          const codeOf = (d: any) => !d ? "net"
+            : d.ok ? (d.isList === false ? "notlist"
+              : d.items?.length ? "items" : "empty")
+            : String(d.code || "fail");
+          let data: any = null;
+          if (scanOk) {
+            data = await tryVision(scanOk);
+            diag.push("scan:" + codeOf(data));
           }
+          if (ocrCancelledRef.current) return;
+          if (visionOutcome(data) !== "items") {
+            const orig = await tryVision(image);
+            diag.push("orig:" + codeOf(orig));
+            data = combineVisionData(orig, data);
+          }
+          if (ocrCancelledRef.current) return;
+          const outcome = visionOutcome(data);
           if (outcome === "items" && data?.items) {
             let items = data.items;
-            /* Cross-check prices against the parallel OCR
-               passes: vision names win, a clearly-agreed OCR
-               price wins over a vision digit misread (১০০->200).
-               Bounded wait so a slow phone cannot hang the list. */
             setOcrPct(70);
             const ocrDone = await withTimeout(ocrPromise, 45000, "ocr")
               .catch(() => null);
@@ -3806,9 +3829,27 @@ function AddPurchase({ view, act, busy, done }: any) {
             showReceiptResult({ items, total: null });
             return;
           }
+          /* Both vision readings failed / said not-a-list, but
+             on-device OCR (strict gate: certificates yield no
+             items) found a list — show it instead of erroring.
+             This was the raw-camera dead end. */
+          const ocrDone = await withTimeout(ocrPromise, 60000, "ocr")
+            .catch(() => null);
+          if (ocrCancelledRef.current) return;
+          const ocrBest = ocrDone && "r" in ocrDone ? ocrDone.r?.best : null;
+          if (ocrBest && (ocrBest.items.length > 0 || ocrBest.total)) {
+            showReceiptResult(ocrBest);
+            return;
+          }
+          diag.push("ocr:0");
+          setOcr("idle");
+          showOcrNote(t(outcome === "not-list"
+            ? "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."
+            : "Could not read this photo. Take a clear, straight photo, or write it.")
+            + ` (${diag.join(" ")})`, "error");
+          return;
         } catch {
           if (ocrCancelledRef.current) return;
-          /* fall through to on-device OCR */
         }
       }
       /* Vision could not read it: use the OCR result that has
@@ -3950,7 +3991,7 @@ function AddPurchase({ view, act, busy, done }: any) {
                   try { localStorage.removeItem("flat-manager-receipt-picking"); } catch { /* noop */ }
                 });
               }
-            }} type="file" accept="image/*" hidden
+            }} type="file" accept="image/*,.heic,.heif,.HEIC,.HEIF,.jpg,.JPG,.jpeg,.JPEG" hidden
             aria-label={t("Add from a receipt photo")}
             onChange={(e) => {
               const f = e.target.files?.[0];
