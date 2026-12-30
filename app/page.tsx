@@ -1505,7 +1505,7 @@ function AddPurchase({ view, act, busy, done }: any) {
                   if (splitMode === "choose" && !selected.includes(e.target.value))
                     setSelected([e.target.value, ...selected]);
                 }}>
-                  {active.map((m: any) => <option key={m.id} value={m.id}>{m.id === view.me.id ? t("{name} (you)", { name: m.name }) : m.name}</option>)}
+                  {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
               ) : (
                 <div className="paid-by-box compact">
@@ -1736,6 +1736,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   const [toId, setToId] = useState(""); const [amount, setAmount] = useState(""); const [note, setNote] = useState("");
   const [method, setMethod] = useState<"cash" | "bkash" | "nagad">("cash");
+  const [showNote, setShowNote] = useState(false);
   const [fromId, setFromId] = useState(view.me.id);
   const [showAllPayments, setShowAllPayments] = useState(false);
   useEffect(() => {
@@ -1886,69 +1887,103 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
         {view.dues.length === 0 && <Empty icon="check" title={t("All settled")} text={t("Nobody has any due. Great — the flat money is fully clear.")} />}
         {view.dues.map((d: any, i: number) => (
           <DueRow key={i} view={view} name={name} line={d}
-            goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(payableOf(view, l) / 100)); window.scrollTo({ top: 99999, behavior: "smooth" }); }} />
+            goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(payableOf(view, l) / 100));
+              requestAnimationFrame(() => document.getElementById("record-payment")
+                ?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />
         ))}
       </div>
-      <div className="card due-card" style={{ maxWidth: 560 }}>
-        <div className="card-head compact"><div>
-          <h2>{t("Record a payment")}</h2>
-          <p className="sub">{t("Paid part of your due? Change only the amount. The rest stays as due.")}</p>
-        </div></div>
-        {view.me.isAdmin && (<><label>{t("Who paid?")}</label>
-          <select value={fromId} onChange={(e) => { setFromId(e.target.value); setToId(""); setAmount(""); }}>
-            {view.members.filter((m: any) => m.active).map((m: any) => <option key={m.id} value={m.id}>{m.id === view.me.id ? t("{name} (you)", { name: m.name }) : m.name}</option>)}
-          </select></>)}
+      <div className="card due-card record-pay-card" id="record-payment" style={{ maxWidth: 560 }}>
+        <div className="record-pay-head">
+          <span className="record-pay-ico" aria-hidden="true"><Icon name="wallet" size={19} /></span>
+          <div className="record-pay-title">
+            <h2>{t("Record a payment")}</h2>
+            <p>{t("Paid part of your due? Change only the amount. The rest stays as due.")}</p>
+          </div>
+          {chosenDue && chosenPayable > 0 && (
+            <div className="record-pay-can">
+              <span>{t("Can pay now")}</span><b>{money(chosenPayable)}</b>
+            </div>
+          )}
+        </div>
         {payerDues.length === 0 ? (
           <Empty icon="check" title={t("No due")} text={fromId === view.me.id ? t("You have no due. Nothing to pay.") : t("{name} has no due.", { name: name(fromId) })} />
         ) : (
           <>
-            <label>{t("Paid to")}</label>
-            <select value={toId} onChange={(e) => {
-              setToId(e.target.value);
-              const d = payerDues.find((x: any) => x.toId === e.target.value);
-              if (d) setAmount(String(payableOf(view, d) / 100));
-            }}>
-              <option value="">{t("Choose a person")}</option>
-              {payerDues.map((d: any) => (
-                <option key={d.toId} value={d.toId}>
-                  {t("{name} — due {amount}", { name: name(d.toId), amount: money(d.amountCents) })}
-                  {waitingOf(view, d) > 0 ? t(", can pay now {amount}", { amount: money(payableOf(view, d)) }) : ""}
-                </option>
-              ))}
-            </select>
-            {chosenDue && (
-              <div className="pay-breakdown">
-                <div><span>{mine ? t("Your due to {name}", { name: name(toId) }) : t("{from}'s due to {to}", { from: name(fromId), to: name(toId) })}</span><b>{money(chosenDue.amountCents)}</b></div>
-                {chosenWaiting > 0 && (
-                  <div><span>{t("Waiting for {name} to confirm", { name: name(toId) })}</span><b>{money(chosenWaiting)}</b></div>
-                )}
-                <div className="pay-breakdown-now">
-                  <span>{mine ? t("You can pay now") : t("{name} can pay now", { name: name(fromId) })}</span><b>{money(chosenPayable)}</b>
+            <div className="record-who" aria-label={t("Who will pay whom")}>
+              <div className="record-person">
+                <Avatar name={name(fromId)} small />
+                <div className="record-person-main">
+                  <span>{t("Who paid?")}</span>
+                  {view.me.isAdmin ? (
+                    <select aria-label={t("Who paid?")} value={fromId}
+                      onChange={(e) => { setFromId(e.target.value); setToId(""); setAmount(""); }}>
+                      {view.members.filter((m: any) => m.active).map((m: any) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <b>{name(fromId)}</b>
+                  )}
                 </div>
               </div>
-            )}
+              <span className="record-who-arrow" aria-hidden="true"><Icon name="arrow" size={17} /></span>
+              <div className="record-person">
+                <Avatar name={toId ? name(toId) : "?"} small />
+                <div className="record-person-main">
+                  <span>{t("Paid to")}</span>
+                  <select aria-label={t("Paid to")} value={toId} onChange={(e) => {
+                    setToId(e.target.value);
+                    const d = payerDues.find((x: any) => x.toId === e.target.value);
+                    if (d) setAmount(String(payableOf(view, d) / 100));
+                  }}>
+                    <option value="">{t("Choose a person")}</option>
+                    {payerDues.map((d: any) => (
+                      <option key={d.toId} value={d.toId}>
+                        {name(d.toId)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
             {chosenDue && chosenPayable <= 0 ? (
-              <p className="pay-all-waiting">
-                {mine
+              <p className="pay-all-waiting record-all-waiting">
+                <Icon name="clock" size={17} />
+                <span>{mine
                   ? t("All your due is waiting for {name} to confirm.", { name: name(toId) })
-                  : t("All of {from}'s due is waiting for {to} to confirm.", { from: name(fromId), to: name(toId) })}
+                  : t("All of {from}'s due is waiting for {to} to confirm.", { from: name(fromId), to: name(toId) })}</span>
               </p>
             ) : (
               <>
-                <label>{t("Amount (৳)")}</label>
-                <input type="text" inputMode="decimal"
-                  value={num(amount)} onChange={(e) => setAmount(cleanMoneyInput(e.target.value))} />
-                {amountTooMuch && (
-                  <p className="pay-error">
+                <div className="record-amount-head">
+                  <label htmlFor="record-amount">{t("Amount (৳)")}</label>
+                  {chosenDue && (
+                    <span className="record-due-meta">
+                      {t("Due {amount}", { amount: money(chosenDue.amountCents) })}
+                      {chosenWaiting > 0 && <> · {t("Waiting {amount}", { amount: money(chosenWaiting) })}</>}
+                    </span>
+                  )}
+                </div>
+                <div className="price-wrap record-amount">
+                  <span className="price-prefix">৳</span>
+                  <input id="record-amount" type="text" inputMode="decimal"
+                    aria-describedby={amountTooMuch ? "record-amount-error" : undefined}
+                    value={num(amount)} onChange={(e) => setAmount(cleanMoneyInput(e.target.value))} />
+                </div>
+                {amountTooMuch ? (
+                  <p className="pay-error record-amount-note" id="record-amount-error">
                     {mine ? t("You can pay now {amount} only.", { amount: money(chosenPayable) })
                       : t("{name} can pay now {amount} only.", { name: name(fromId), amount: money(chosenPayable) })}
                     {chosenWaiting > 0 ? t(" {amount} is already waiting for {name} to confirm.", { amount: money(chosenWaiting), name: name(toId) }) : ""}
                   </p>
-                )}
-                {chosenDue && Number(amount) > 0 && !amountTooMuch && amountCents < chosenPayable &&
-                  <p style={{ marginTop: 10 }}><span className="pill wait">{mine ? t("After this, you can still pay {amount}.", { amount: money(chosenPayable - amountCents) }) : t("After this, {name} can still pay {amount}.", { name: name(fromId), amount: money(chosenPayable - amountCents) })}</span></p>}
-                <label>{t("How did you pay?")}</label>
-                <div className="date-quick pay-method" role="group" aria-label={t("How did you pay?")}>
+                ) : chosenDue && Number(amount) > 0 && amountCents < chosenPayable ? (
+                  <p className="record-amount-note">
+                    {t("After this, {amount} will stay due.", { amount: money(chosenPayable - amountCents) })}
+                  </p>
+                ) : null}
+                <div className="date-quick pay-method record-method" role="group" aria-label={t("How did you pay?")}>
                   {(["cash", "bkash", "nagad"] as const).map((m) => (
                     <button type="button" key={m} className={method === m ? "on" : ""}
                       aria-pressed={method === m} onClick={() => setMethod(m)}>
@@ -1957,11 +1992,11 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                   ))}
                 </div>
                 {method !== "cash" && chosenDue && (
-                  <div className="pay-send-box">
+                  <div className="pay-send-box record-send-box">
                     {receiverNumber ? (
                       <>
                         <div className="pay-send-top">
-                          <div>
+                          <div className="pay-send-number-wrap">
                             <span>{t("{name}'s {app} number", { name: name(toId), app: appName })}</span>
                             <b className="pay-send-number">{num(receiverNumber)}</b>
                           </div>
@@ -1970,21 +2005,26 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                             <b>{Number(amount) > 0 ? money(amountCents) : "—"}</b>
                           </div>
                         </div>
-                        <p className="pay-send-only">{t("Use Send Money only. Not Payment, not Cash Out.")}</p>
-                        <ol className="pay-steps">
-                          <li>{t("Tap the button below. The number will copy and {app} will open.", { app: appName })}</li>
-                          <li>{t("Tap Send Money only, then paste the number.")}</li>
-                          <li>{t("Write the amount {amount} and your PIN.", { amount: Number(amount) > 0 ? money(amountCents) : "৳…" })}</li>
-                          <li>{t("Come back here and tap “I paid”. {name} will confirm.", { name: name(toId) })}</li>
+                        <p className="pay-send-only">
+                          <Icon name="alert" size={16} />
+                          <span>{t("Use Send Money only. Not Payment, not Cash Out.")}</span>
+                        </p>
+                        <ol className="pay-steps record-steps">
+                          <li>{t("Copy the number and open {app}.", { app: appName })}</li>
+                          <li>{t("Tap Send Money and paste the number.")}</li>
+                          <li>{t("Write {amount} and your PIN.", { amount: Number(amount) > 0 ? money(amountCents) : "৳…" })}</li>
+                          <li>{t("Come back and tap “I paid”.")}</li>
                         </ol>
-                        <div className="pay-send-actions">
+                        <div className="pay-send-actions record-send-actions">
                           <button type="button" className="btn pay-open-btn" disabled={busy}
                             onClick={copyAndOpenApp}>
-                            <Icon name="copy" size={16} />{t("Copy number & open {app}", { app: appName })}
+                            <Icon name="copy" size={16} />{t("Copy & open {app}", { app: appName })}
                           </button>
-                          <button type="button" className="btn ghost small" disabled={busy || !(Number(amount) > 0)}
+                          <button type="button" className="btn ghost record-copy-amount"
+                            aria-label={t("Copy amount")} title={t("Copy amount")}
+                            disabled={busy || !(Number(amount) > 0)}
                             onClick={() => copyText(String(Number(amount)), t("Amount copied: {amount}", { amount: money(amountCents) }))}>
-                            {t("Copy amount")}
+                            <Icon name="copy" size={15} />{t("Amount")}
                           </button>
                         </div>
                       </>
@@ -1996,14 +2036,35 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                     )}
                   </div>
                 )}
-                <label>{t("Note / bKash TrxID (if you want)")}</label>
-                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("Example: bKash TrxID 9HX7…")} />
-                <div style={{ height: 16 }} />
-                <button className="btn" style={{ width: "100%" }}
-                  disabled={busy || !toId || amountTooMuch || !(Number(amount) > 0)}
-                  onClick={async () => { if (await act("recordPayment", { fromId, toId, amount, note, method })) { setAmount(""); setNote(""); setToId(""); setMethod("cash"); } }}>
-                  {toId ? t("I paid {name}", { name: name(toId) }) : t("I paid")}
+                <button type="button" className="record-note-toggle"
+                  aria-expanded={showNote}
+                  onClick={() => setShowNote((v) => !v)}>
+                  <Icon name={showNote || note ? "edit" : "plus"} size={15} />
+                  <span>{t("Add note / TrxID (optional)")}</span>
+                  <Icon name="chevD" size={15} />
                 </button>
+                {showNote && (
+                  <input className="record-note-input" value={note}
+                    aria-label={t("Note / bKash TrxID (if you want)")}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder={t("Example: bKash TrxID 9HX7…")} />
+                )}
+                <button className="btn record-paid-btn"
+                  disabled={busy || !toId || amountTooMuch || !(Number(amount) > 0)}
+                  onClick={async () => {
+                    if (await act("recordPayment", { fromId, toId, amount, note, method })) {
+                      setAmount(""); setNote(""); setToId(""); setMethod("cash"); setShowNote(false);
+                    }
+                  }}>
+                  <Icon name="check" size={19} />
+                  <span>{toId ? t("I paid {name}", { name: name(toId) }) : t("I paid")}</span>
+                  {Number(amount) > 0 && <b>{money(amountCents)}</b>}
+                </button>
+                {toId && (
+                  <p className="record-confirm-note">
+                    {t("{name} will confirm after you tap “I paid”.", { name: name(toId) })}
+                  </p>
+                )}
               </>
             )}
           </>

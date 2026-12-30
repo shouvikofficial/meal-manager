@@ -360,6 +360,8 @@ export const BN: Record<string, string> = {
     " {amount} ইতিমধ্যে {name}-এর নিশ্চিত করার অপেক্ষায় আছে।",
   "After this, you can still pay {amount}.": "এরপরও আপনি {amount} দিতে পারবেন।",
   "After this, {name} can still pay {amount}.": "এরপরও {name} {amount} দিতে পারবে।",
+  "Can pay now": "এখন দেওয়া যাবে",
+  "After this, {amount} will stay due.": "এরপর {amount} বাকি থাকবে।",
   "How did you pay?": "কীভাবে টাকা দিলেন?",
   "Cash": "ক্যাশ",
   "bKash": "bKash",
@@ -376,8 +378,14 @@ export const BN: Record<string, string> = {
     "পরিমাণ {amount} আর আপনার PIN লিখুন।",
   "Come back here and tap “I paid”. {name} will confirm.":
     "এখানে ফিরে এসে “আমি দিয়েছি”-তে ট্যাপ করুন। {name} নিশ্চিত করবেন।",
+  "Copy the number and open {app}.": "নম্বর কপি করে {app} খুলুন।",
+  "Tap Send Money and paste the number.": "Send Money-তে ট্যাপ করে নম্বর পেস্ট করুন।",
+  "Write {amount} and your PIN.": "{amount} আর আপনার PIN লিখুন।",
+  "Come back and tap “I paid”.": "ফিরে এসে “আমি দিয়েছি” ট্যাপ করুন।",
   "Copy number & open {app}": "নম্বর কপি করে {app} খুলুন",
   "Copy amount": "পরিমাণ কপি করুন",
+  "Copy & open {app}": "কপি করে {app} খুলুন",
+  "Amount": "পরিমাণ",
   "{app} number copied: {number}": "{app} নম্বর কপি হয়েছে: {number}",
   "Amount copied: {amount}": "পরিমাণ কপি হয়েছে: {amount}",
   "Long-press the number to copy it.": "নম্বরটি লং-প্রেস করে কপি করুন।",
@@ -401,6 +409,9 @@ export const BN: Record<string, string> = {
   "For safety, write your login password. Then you can add or change your bKash / Nagad numbers.":
     "নিরাপত্তার জন্য আপনার লগইন পাসওয়ার্ড লিখুন। তারপর bKash / Nagad নম্বর যোগ বা বদল করতে পারবেন।",
   "Note / bKash TrxID (if you want)": "নোট / bKash TrxID (চাইলে)",
+  "Add note / TrxID (optional)": "নোট / TrxID যোগ করুন (চাইলে)",
+  "{name} will confirm after you tap “I paid”.":
+    "“আমি দিয়েছি” ট্যাপ করার পর {name} নিশ্চিত করবেন।",
   "Example: bKash TrxID 9HX7…": "উদাহরণ: bKash TrxID 9HX7…",
   "I paid": "আমি দিয়েছি",
   "I paid {name}": "আমি {name}-কে দিয়েছি",

@@ -5,7 +5,7 @@
    Offline: the shell and static assets come from cache, and the last
    successful /api/state answer (this device only) is shown read-only
    with an offline banner. Writes are never cached or queued. */
-const VERSION = "flat-manager-v1-2026-12-30";
+const VERSION = "flat-manager-v2-2026-12-30";
 const SHELL_CACHE = VERSION + "-shell";
 const STATE_CACHE = VERSION + "-state";
 const SHELL = ["/", "/manifest.webmanifest", "/logo.svg"];
