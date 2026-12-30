@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { smartItemSuggestions } from "../lib/suggestions";
+import { parseVoicePurchase } from "../lib/voice-parse";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
   type Lang,
@@ -129,6 +130,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   lock: <><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /><path d="M12 15v2" /></>,
   eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>,
   play: <path d="M8 5.5v13l11-6.5z" />,
+  mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></>,
   eyeOff: <><path d="m4 4 16 16" /><path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3.2 3.7M6.1 8A16.9 16.9 0 0 0 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.7" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
@@ -1416,29 +1418,23 @@ function FlatDialog({ view, act, busy, mode, setMode, close, allowSwitch = true,
               {options.map((m: any) => (
                 <button key={m.id} type="button"
                   className={"choice" + (picked === m.id ? " picked" : "")}
-                  onClick={() => setPicked(m.id)}>
+                  onClick={() => { setPicked(m.id); setNewName(""); }}>
                   <Avatar name={m.name} /><span>{m.name}</span><span className="spacer" />
                   <span className="check">{picked === m.id && <Icon name="check" size={14} />}</span>
                 </button>
               ))}
-              <button type="button" className={"choice" + (picked === "new" ? " picked" : "")}
-                onClick={() => setPicked("new")}>
-                <div className="avatar plus">+</div><span>{t("New flatmate")}</span><span className="spacer" />
-                <span className="check">{picked === "new" && <Icon name="check" size={14} />}</span>
-              </button>
             </div>
-            {picked === "new" && (<>
-              <label className="modal-label">{t("Your name in this flat")}</label>
-              <input value={newName} onChange={(e) => setNewName(e.target.value)}
-                placeholder={t("Write your name")} autoComplete="name" />
-            </>)}
+            <label className="modal-label">{t("Your name in this flat")}</label>
+            <input value={newName}
+              onChange={(e) => { setNewName(e.target.value); if (e.target.value) setPicked(""); }}
+              placeholder={t("Write your name")} autoComplete="name" />
             <div className="modal-actions">
               <button className="btn ghost" disabled={busy}
                 onClick={() => { setOptions(null); setPicked(""); }}>{t("Back")}</button>
-              <button className="btn" disabled={busy || !picked || (picked === "new" && !newName.trim())}
+              <button className="btn" disabled={busy || (!picked && !newName.trim())}
                 onClick={() => done("joinAnotherFlat", {
-                  code, viaLink, memberId: picked === "new" ? "" : picked,
-                  name: picked === "new" ? newName : "",
+                  code, viaLink, memberId: picked,
+                  name: picked ? "" : newName,
                 })}>{t("Join this flat")}</button>
             </div>
           </>
@@ -1715,27 +1711,23 @@ function Auth({ view, act, busy, lang, setLang, inviteCode, show }: any) {
         {tab === "create" && mode === "names" && (
           <>
             <h3>{t("Choose your name")}</h3>
-            <p className="sub choose-sub">{t("Tap your name below. New flatmate? Tap “New flatmate”.")}</p>
+            <p className="sub choose-sub">{t("Tap your name, or write your name below.")}</p>
             <div className="choice-grid">
             {(options ?? []).map((m: any) => (
               <button key={m.id}
                 className={"choice" + (picked === m.id ? " picked" : "")}
-                onClick={() => setPicked(m.id)}>
+                onClick={() => { setPicked(m.id); setNewName(""); }}>
                 <Avatar name={m.name} />
                 <span>{m.name}</span>
                 <span className="spacer" />
                 <span className="check">{picked === m.id && <Icon name="check" size={14} />}</span>
               </button>
             ))}
-            {(options ?? []).length === 0 && (
-              <p className="sub">{t("Everyone in the flat already has an account. New flatmate? Tap “New flatmate” below.")}</p>
-            )}
-            <button className={"choice" + (picked === "new" ? " picked" : "")} onClick={() => setPicked("new")}>
-              <div className="avatar plus">+</div><span>{t("New flatmate")}</span><span className="spacer" /><span className="check">{picked === "new" && <Icon name="check" size={14} />}</span>
-            </button>
             </div>
-            {picked === "new" && (<><label>{t("Your name")}</label>
-              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={t("Write your name")} autoComplete="name" /></>)}
+            <label>{t("Your name")}</label>
+            <input value={newName}
+              onChange={(e) => { setNewName(e.target.value); if (e.target.value) setPicked(""); }}
+              placeholder={t("Write your name")} autoComplete="name" />
           </>
         )}
         {tab === "login" && mode === "forgot" && (
@@ -1832,11 +1824,12 @@ function Auth({ view, act, busy, lang, setLang, inviteCode, show }: any) {
               <button className="btn auth-submit" style={{ width: "100%" }} disabled={busy}
                 onClick={() => submitAuth("createAccount", { email, password, mainManager: true })}>{loadingBtn(t("Create my account"))}</button>
             ) : (
-              <button className="btn auth-submit" style={{ width: "100%" }} disabled={busy || !picked}
+              <button className="btn auth-submit" style={{ width: "100%" }}
+                disabled={busy || (!picked && !newName.trim())}
                 onClick={() => submitAuth("createAccount", {
                   email, password, code, viaLink,
-                  memberId: picked === "new" ? "" : picked,
-                  name: picked === "new" ? newName : "",
+                  memberId: picked,
+                  name: picked ? "" : newName,
                 })}>{loadingBtn(t("Create my account"))}</button>
             )}
             {tab === "create" && (
@@ -2709,6 +2702,54 @@ function AddPurchase({ view, act, busy, done }: any) {
   // Name only: tapping a chip fills the name; the user writes the price.
   const pick = (s: any) => setProduct(s.name);
   const ready = product.trim().length > 0 && priceNum > 0;
+  /* Voice entry: say "চাল পাঁচশো টাকা" / "rice five hundred taka".
+     Fills the fields only — never submits; the user checks and taps
+     Add. Bangla and English number words parse in either UI language. */
+  const [voice, setVoice] = useState<"idle" | "listening" | "error">("idle");
+  const [transcript, setTranscript] = useState("");
+  const [voiceNote, setVoiceNote] = useState("");
+  const recRef = useRef<any>(null);
+  useEffect(() => () => { try { recRef.current?.abort(); } catch { /* noop */ } }, []);
+  const stopVoice = () => { try { recRef.current?.stop(); } catch { /* noop */ } };
+  const startVoice = () => {
+    const SR = (window as any).SpeechRecognition
+      || (window as any).webkitSpeechRecognition;
+    if (!SR) { setVoice("error"); setVoiceNote(t("Voice is not supported in this browser. Please write it.")); return; }
+    const rec = new SR();
+    recRef.current = rec;
+    rec.lang = LANG === "bn" ? "bn-BD" : "en-US";
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    let finalText = "";
+    rec.onresult = (e: any) => {
+      let interim = "";
+      for (const r of e.results) {
+        if (r.isFinal) finalText += r[0].transcript;
+        else interim += r[0].transcript;
+      }
+      setTranscript((finalText + interim).trim());
+    };
+    rec.onerror = (e: any) => {
+      setVoice("error");
+      setVoiceNote(t(e?.error === "not-allowed" || e?.error === "service-not-allowed"
+        ? "Microphone is blocked. Allow microphone for this site, or write it."
+        : "Could not hear clearly. Please try again or write it."));
+    };
+    rec.onend = () => {
+      setVoice((v) => (v === "listening" ? "idle" : v));
+      const said = finalText.trim();
+      if (!said) return;
+      const parsed = parseVoicePurchase(said);
+      if (parsed.product) setProduct(parsed.product);
+      if (parsed.price) setPrice(String(parsed.price));
+      setVoiceNote(parsed.product || parsed.price
+        ? t("Filled from your voice. Please check, then tap Add.")
+        : t("Could not hear clearly. Please try again or write it."));
+    };
+    setTranscript(""); setVoiceNote("");
+    try { rec.start(); setVoice("listening"); }
+    catch { setVoice("error"); setVoiceNote(t("Could not hear clearly. Please try again or write it.")); }
+  };
   const save = async () => {
     if (saved) return;
     const args: any = { product, price, date, payerId };
@@ -2725,6 +2766,29 @@ function AddPurchase({ view, act, busy, done }: any) {
         <p>{t("Tap a suggestion or write your own.")}</p>
       </div>
       <div className="add-layout">
+        <div className={"voice-bar" + (voice === "listening" ? " listening" : "")} role="status">
+          {voice === "listening" ? (
+            <>
+              <span className="voice-mic pulse" aria-hidden="true"><Icon name="mic" size={19} /></span>
+              <span className="voice-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+              <span className="voice-text">
+                <b>{t("Listening… say item and price")}</b>
+                {transcript && <span>{num(transcript)}</span>}
+              </span>
+              <button type="button" className="voice-stop" onClick={stopVoice}>{t("Stop")}</button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="voice-mic-btn" onClick={startVoice}
+                aria-label={t("Say it to add")}>
+                <Icon name="mic" size={19} /><span>{t("Say it to add")}</span>
+              </button>
+              <span className="voice-text">
+                <span>{voiceNote || t("Say item and price, like “Rice 500 taka”")}</span>
+              </span>
+            </>
+          )}
+        </div>
         <div className="card add-card compact buy-steps-card">
           <section className="buy-step">
             <div className="buy-step-head">

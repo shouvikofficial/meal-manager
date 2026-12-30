@@ -11,6 +11,7 @@ import {
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
+import { parseVoicePurchase } from "../lib/voice-parse.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
 /* Existing checks run as a manager with Manager mode ON (the app
@@ -1867,5 +1868,30 @@ for (const memberCount of [3, 4]) {
   }
 }
 ok("settlement: 500 waiting + 389 to Siam, then 3000 split all — Siam's share offsets Shouvik's due first (3 and 4 members), no rerouting");
+
+// Voice purchase parsing: Bangla + English + mixed, either UI language
+{
+  const cases = [
+    ["চাল ৫০০ টাকা", "চাল", 500],
+    ["চাল পাঁচশো টাকা", "চাল", 500],
+    ["rice 500 taka", "Rice", 500],
+    ["rice five hundred taka", "Rice", 500],
+    ["মুরগি এক হাজার দুইশো পঞ্চাশ টাকা", "মুরগি", 1250],
+    ["৫০০ টাকার চাল", "চাল", 500],
+    ["তেল সাড়ে তিনশো", "তেল", 350],
+    ["ডিম দেড়শো টাকা", "ডিম", 150],
+    ["chicken two thousand five hundred", "Chicken", 2500],
+    ["আলু পঁচাত্তর টাকা", "আলু", 75],
+    ["oil আড়াইশো টাকা", "Oil", 250],
+    ["চাল কিনেছি পাঁচ শো টাকা দিয়ে", "চাল", 500],
+    ["চাল", "চাল", null],
+  ];
+  for (const [said, product, price] of cases) {
+    const got = parseVoicePurchase(said);
+    assert.equal(got.product, product, `voice "${said}" product`);
+    assert.equal(got.price, price, `voice "${said}" price`);
+  }
+}
+ok("voice parse: Bangla/English/mixed item+price, number words, fill-only");
 
 console.log(`\nAll ${passed} core checks passed.`);

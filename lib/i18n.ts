@@ -106,7 +106,6 @@ export const BN: Record<string, string> = {
     "আপনি প্রধান ম্যানেজার হবেন। তারপর কোড দিয়ে ফ্ল্যাটমেটদের ডাকুন।",
   "Flat invite code": "ফ্ল্যাটের ইনভাইট কোড",
   "Write the code here": "কোডটি এখানে লিখুন",
-  "New flatmate": "নতুন ফ্ল্যাটমেট",
   "Your name in this flat": "এই ফ্ল্যাটে আপনার নাম",
   "Write your name": "আপনার নাম লিখুন",
   "Join this flat": "এই ফ্ল্যাটে যোগ দিন",
@@ -158,10 +157,8 @@ export const BN: Record<string, string> = {
   "Ask manager for the flat invite code. You need it one time to join the flat.":
     "ফ্ল্যাটের ইনভাইট কোডের জন্য ম্যানেজারকে জিজ্ঞেস করুন। ফ্ল্যাটে যোগ দিতে একবারই লাগবে।",
   "Choose your name": "আপনার নাম বেছে নিন",
-  "Tap your name below. New flatmate? Tap “New flatmate”.":
-    "নিচে আপনার নামে ট্যাপ করুন। নতুন ফ্ল্যাটমেট? “নতুন ফ্ল্যাটমেট”-এ ট্যাপ করুন।",
-  "Everyone in the flat already has an account. New flatmate? Tap “New flatmate” below.":
-    "ফ্ল্যাটের সবার অ্যাকাউন্ট আছে। নতুন ফ্ল্যাটমেট? নিচে “নতুন ফ্ল্যাটমেট”-এ ট্যাপ করুন।",
+  "Tap your name, or write your name below.":
+    "আপনার নামে ট্যাপ করুন, অথবা নিচে নিজের নাম লিখুন।",
   "Ask your flat manager. The manager can give you a one-time code from Members.":
     "আপনার ফ্ল্যাট ম্যানেজারকে জিজ্ঞেস করুন। ম্যানেজার সদস্য পেজ থেকে একবারের কোড দিতে পারবেন।",
   "Then log in with your email and that code, and set a new password.":
@@ -285,6 +282,18 @@ export const BN: Record<string, string> = {
     "মানুষ যোগ বা বাদ দিতে নামে ট্যাপ করুন।",
 
   // Add purchase
+  "Say it to add": "বলে যোগ করুন",
+  "Say item and price, like “Rice 500 taka”": "জিনিস আর দাম বলুন, যেমন “চাল ৫০০ টাকা”",
+  "Listening… say item and price": "শুনছি… জিনিস আর দাম বলুন",
+  "Stop": "থামুন",
+  "Filled from your voice. Please check, then tap Add.":
+    "আপনার কথা থেকে বসানো হয়েছে। দেখে নিয়ে যোগ করুন চাপুন।",
+  "Could not hear clearly. Please try again or write it.":
+    "ঠিকমতো শোনা যায়নি। আবার বলুন অথবা লিখে দিন।",
+  "Voice is not supported in this browser. Please write it.":
+    "এই ব্রাউজারে ভয়েস চলবে না। লিখে দিন।",
+  "Microphone is blocked. Allow microphone for this site, or write it.":
+    "মাইক্রোফোন বন্ধ আছে। এই সাইটের জন্য মাইক্রোফোন Allow করুন, অথবা লিখে দিন।",
   "Tap a suggestion or write your own.": "সাজেশনে ট্যাপ করুন অথবা নিজে লিখুন।",
   "What did you buy?": "কী কিনেছেন?",
   "Rice, Chicken, Oil": "চাল, মুরগি, তেল",

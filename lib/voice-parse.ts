@@ -1,0 +1,129 @@
+/* Voice purchase parsing: "চাল পাঁচশো টাকা" / "rice five hundred taka"
+   -> { product: "চাল", price: 500 }. Pure, unit-tested.
+   Bangla and English (and mixed) work in either UI language: the
+   recognizer is set to the UI language, but number words from both
+   languages are always understood. Fill-only: never submits. */
+const toEnglishDigits = (v: string): string =>
+  v.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d)));
+
+const BN_ONES: Record<string, number> = {
+  "শূন্য": 0, "এক": 1, "দুই": 2, "দু": 2, "তিন": 3, "চার": 4, "পাঁচ": 5,
+  "ছয়": 6, "সাত": 7, "আট": 8, "নয়": 9, "দশ": 10, "এগারো": 11, "বারো": 12,
+  "তেরো": 13, "চৌদ্দ": 14, "পনেরো": 15, "ষোলো": 16, "সতেরো": 17,
+  "আঠারো": 18, "উনিশ": 19, "বিশ": 20, "একুশ": 21, "বাইশ": 22, "তেইশ": 23,
+  "চব্বিশ": 24, "পঁচিশ": 25, "ছাব্বিশ": 26, "সাতাশ": 27, "আঠাশ": 28,
+  "ঊনত্রিশ": 29, "ত্রিশ": 30, "একত্রিশ": 31, "বত্রিশ": 32, "তেত্রিশ": 33,
+  "চৌত্রিশ": 34, "পঁয়ত্রিশ": 35, "ছত্রিশ": 36, "সাঁইত্রিশ": 37,
+  "আটত্রিশ": 38, "ঊনচল্লিশ": 39, "চল্লিশ": 40, "একচল্লিশ": 41,
+  "বিয়াল্লিশ": 42, "তেতাল্লিশ": 43, "চুয়াল্লিশ": 44, "পঁয়তাল্লিশ": 45,
+  "ছেচল্লিশ": 46, "সাতচল্লিশ": 47, "আটচল্লিশ": 48, "ঊনপঞ্চাশ": 49,
+  "পঞ্চাশ": 50, "একান্ন": 51, "বাহান্ন": 52, "তিপ্পান্ন": 53, "চুয়ান্ন": 54,
+  "পঞ্চান্ন": 55, "ছাপ্পান্ন": 56, "সাতান্ন": 57, "আটান্ন": 58, "ঊনষাট": 59,
+  "ষাট": 60, "একষট্টি": 61, "বাষট্টি": 62, "তেষট্টি": 63, "চৌষট্টি": 64,
+  "পঁয়ষট্টি": 65, "ছেষট্টি": 66, "সাতষট্টি": 67, "আটষট্টি": 68,
+  "ঊনসত্তর": 69, "সত্তর": 70, "একাত্তর": 71, "বাহাত্তর": 72, "তিয়াত্তর": 73,
+  "চুয়াত্তর": 74, "পঁচাত্তর": 75, "ছিয়াত্তর": 76, "সাতাত্তর": 77,
+  "আটাত্তর": 78, "ঊনআশি": 79, "আশি": 80, "একাশি": 81, "বিরাশি": 82,
+  "তিরাশি": 83, "চুরাশি": 84, "পঁচাশি": 85, "ছিয়াশি": 86, "সাতাশি": 87,
+  "আটাশি": 88, "ঊননব্বই": 89, "নব্বই": 90, "একানব্বই": 91, "বিরানব্বই": 92,
+  "তিরানব্বই": 93, "চুরানব্বই": 94, "পঁচানব্বই": 95, "ছিয়ানব্বই": 96,
+  "সাতানব্বই": 97, "আটানব্বই": 98, "নিরানব্বই": 99,
+  // common spoken variants / Roman Bangla
+  "পাচ": 5, "ছয়শো": 600, "ek": 1, "dui": 2, "tin": 3, "char": 4,
+  "pach": 5, "choy": 6, "sat": 7, "at": 8, "noy": 9, "dosh": 10,
+  "bish": 20, "trish": 30, "chollish": 40, "ponchash": 50,
+};
+const EN_ONES: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+  seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30,
+  forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+/* Multipliers; attached forms like পাঁচশো are split before lookup. */
+const MULT: Record<string, number> = {
+  "শো": 100, "শত": 100, "sho": 100, "hundred": 100,
+  "হাজার": 1000, "hajar": 1000, "thousand": 1000,
+  "লাখ": 100000, "lakh": 100000, "lac": 100000,
+};
+/* Attached hundred forms: পাঁচশো, দুইশো, দেড়শো (150), আড়াইশো (250) */
+const ATTACHED: Record<string, number> = {
+  "একশো": 100, "দুইশো": 200, "দুশো": 200, "তিনশো": 300, "চারশো": 400,
+  "পাঁচশো": 500, "ছয়শো": 600, "সাতশো": 700, "আটশো": 800, "নয়শো": 900,
+  "দেড়শো": 150, "আড়াইশো": 250, "pachsho": 500, "duisho": 200,
+};
+const FRACTIONS: Record<string, number> = {
+  "দেড়": 1.5, "আড়াই": 2.5, "সাড়ে": 0.5, // সাড়ে তিনশো handled via +0.5*mult
+};
+const FILLER = new Set([
+  "টাকা", "টাকার", "টাকায়", "taka", "tk", "৳", "কিনেছি", "কিনলাম",
+  "কিনে", "কিনছি", "দাম", "দিয়ে", "দিয়া", "আর", "এবং", "bought",
+  "buy", "for", "price", "cost", "please", "আমি", "একটা", "কেজি",
+  "kg", "লিটার", "পিস", "টা", "টি", "er", "ta",
+]);
+
+function tokenValue(tok: string): { kind: "num" | "mult"; value: number } | null {
+  if (/^\d+(\.\d+)?$/.test(tok)) return { kind: "num", value: Number(tok) };
+  if (tok in ATTACHED) return { kind: "num", value: ATTACHED[tok] };
+  if (tok in BN_ONES) return { kind: "num", value: BN_ONES[tok] };
+  if (tok in EN_ONES) return { kind: "num", value: EN_ONES[tok] };
+  if (tok in FRACTIONS) return { kind: "num", value: FRACTIONS[tok] };
+  if (tok in MULT) return { kind: "mult", value: MULT[tok] };
+  return null;
+}
+
+/** Value of a run of number tokens, e.g. [পাঁচ, শো, পঞ্চাশ] = 550,
+    [two, thousand, five, hundred] = 2500, [সাড়ে, তিন, শো] = 350. */
+function phraseValue(tokens: string[]): number | null {
+  let total = 0, current = 0, seen = false, halfPending = false;
+  for (const tok of tokens) {
+    if (tok === "সাড়ে") { halfPending = true; seen = true; continue; }
+    const v = tokenValue(tok);
+    if (!v) return null;
+    seen = true;
+    if (v.kind === "mult") {
+      const base = current === 0 ? 1 : current;
+      if (v.value >= 1000) { total += base * v.value; current = 0; }
+      else current = base * v.value + (halfPending ? v.value / 2 : 0);
+      halfPending = false;
+    } else if (halfPending && v.value >= 100) {
+      // সাড়ে তিনশো = 350: attached hundred form + half a hundred
+      current += v.value + 50; halfPending = false;
+    } else if (current >= 100 && v.value < 100) current += v.value;
+    else current += v.value;
+  }
+  if (!seen) return null;
+  return Math.round(total + current);
+}
+
+export function parseVoicePurchase(raw: string):
+  { product: string; price: number | null } {
+  const text = toEnglishDigits(String(raw ?? ""))
+    .toLowerCase()
+    .replace(/[৳,।.!?;:()"']/g, " ")
+    .replace(/(\d)\s*(টাকা|taka|tk)/g, "$1 $2")
+    .trim();
+  const tokens = text.split(/\s+/).filter(Boolean);
+  // Find the longest number phrase (prefer the last one on a tie,
+  // since price usually comes after the item name).
+  let best: { start: number; end: number; value: number } | null = null;
+  for (let i = 0; i < tokens.length; i++) {
+    if (!tokenValue(tokens[i]) && tokens[i] !== "সাড়ে") continue;
+    for (let j = i + 1; j <= tokens.length; j++) {
+      const slice = tokens.slice(i, j);
+      if (!slice.every((tk) => tokenValue(tk) || tk === "সাড়ে")) break;
+      const value = phraseValue(slice);
+      if (value == null || value <= 0) continue;
+      if (!best || j - i >= best.end - best.start)
+        best = { start: i, end: j, value };
+    }
+  }
+  const rest = tokens.filter((_, i) =>
+    !best || i < best.start || i >= best.end)
+    .filter((tk) => !FILLER.has(tk));
+  const product = rest.join(" ").trim();
+  return {
+    product: product ? product[0].toUpperCase() + product.slice(1) : "",
+    price: best ? best.value : null,
+  };
+}
