@@ -1671,9 +1671,12 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
           <DueRow key={i} view={view} name={name} line={d} goPay={goPay} act={act} busy={busy} />
         ))}
       </div>
-      <div className="card">
-        <div className="card-head"><div><h2>{t("Everyone")}</h2>
-        <p className="sub">{t("Each flatmate's money right now.")}</p></div></div>
+      <div className="card everyone-card">
+        <div className="card-head everyone-head">
+          <span className="who-pay-ico" aria-hidden="true"><Icon name="users" size={20} /></span>
+          <div><h2>{t("Everyone")}</h2>
+          <p className="sub">{t("Each flatmate's money right now.")}</p></div>
+        </div>
         {view.members.filter((m: any) => m.active).map((m: any) => (
           <div className="member-row" key={m.id}>
             <Avatar name={m.name} />
@@ -2862,7 +2865,8 @@ function History({ view }: any) {
               <button key={f.id} type="button" aria-pressed={filter === f.id}
                 className={"history-chip" + (filter === f.id ? " on" : "")}
                 onClick={() => { setFilter(f.id); setVisibleCount(15); }}>
-                {t(f.label)}<span>{num(counts[f.id])}</span>
+                <span className="history-chip-label">{t(f.label)}</span>
+                <span className="history-chip-count">{num(counts[f.id])}</span>
               </button>
             ))}
           </div>

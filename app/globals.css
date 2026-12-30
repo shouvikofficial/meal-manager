@@ -2270,3 +2270,103 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .due-row.compact{grid-template-columns:0 minmax(0,1fr) auto auto 70px}
   .due-row.compact .due-pay,.due-row.compact .due-pay-spacer{width:70px}
 }
+
+/* ---------- Alignment fixes: Add date row + History filter chips ----------
+   Date row is a grid whose middle segment and date field can both
+   shrink (minmax(0,…)), so nothing can spill outside the white card.
+   History chips: label can ellipsis, count never shrinks; on phones
+   they sit in a clear 2×2 grid so every word is fully visible. */
+.add-date-row{display:grid;grid-template-columns:auto minmax(0,1.1fr) minmax(0,1fr);
+  align-items:center;column-gap:12px}
+.add-date-row .date-quick.compact{min-width:0;width:100%}
+.add-date-row .date-quick.compact button{min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.add-date-row .date-field-wrap{flex:none;width:100%;min-width:0}
+.date-field{min-width:0}
+.date-field>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.history-chip{min-width:0}
+.history-chip-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:inherit;font-weight:inherit;padding:0;border-radius:0;background:none;color:inherit}
+.history-chip.on .history-chip-label{background:none;color:#fff}
+.history-chip-count{flex:none;white-space:nowrap}
+@media(max-width:767px){
+  .add-date-row{grid-template-columns:auto minmax(0,1fr) 126px;column-gap:8px}
+  .add-date-row>label{width:auto;font-size:13px;white-space:nowrap}
+  .add-date-row .date-quick.compact button{font-size:12.5px;padding:8px 2px}
+  .add-date-row .date-field{min-height:40px;padding:8px 8px;font-size:12.5px;gap:5px}
+  .add-date-row .date-field svg{width:16px;height:16px}
+}
+@media(max-width:380px){
+  .add-date-row{grid-template-columns:auto minmax(0,1fr) 122px;column-gap:7px}
+}
+@media(min-width:561px) and (max-width:767px){
+  .history-filters{display:flex;overflow:visible}
+  .history-chip{flex:1 1 0;justify-content:center}
+}
+@media(max-width:560px){
+  .history-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:7px;overflow:visible;padding-bottom:0}
+  .history-chip{flex:none;width:100%;justify-content:center;gap:6px;
+    min-height:38px;padding:7px 10px;font-size:13px;overflow:hidden}
+  .history-chip-count{font-size:11.5px;padding:1px 7px}
+}
+.date-field-native{min-width:0;max-width:100%}
+@media(max-width:380px){
+  html[lang="en"] .add-date-row{grid-template-columns:auto minmax(0,1fr) 114px}
+}
+
+/* Bangla Remind button: "মনে করান" is wider than "Remind", so in
+   Bangla the action column is a touch wider and the button text/icon
+   a touch smaller — the word sits fully inside the box, uniform. */
+.btn.due-remind{white-space:nowrap}
+.btn.due-remind span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:767px){
+  html[lang="bn"] .due-row.compact{grid-template-columns:0 minmax(0,1fr) auto auto 78px}
+  html[lang="bn"] .due-row.compact .due-pay,
+  html[lang="bn"] .due-row.compact .due-pay-spacer{width:78px}
+  html[lang="bn"] .btn.due-remind{gap:2px;padding:0 3px;font-size:11px;letter-spacing:-.01em}
+  html[lang="bn"] .btn.due-remind svg{width:12px;height:12px}
+}
+@media(max-width:380px){
+  html[lang="bn"] .due-row.compact{grid-template-columns:0 minmax(0,1fr) auto auto 76px}
+  html[lang="bn"] .due-row.compact .due-pay,
+  html[lang="bn"] .due-row.compact .due-pay-spacer{width:76px}
+  html[lang="bn"] .btn.due-remind{font-size:10.5px}
+}
+
+/* Home "Everyone": compact beautiful like Who-pays — icon head,
+   uniform sub-card rows, amount right on the same line always. */
+.card.everyone-card{padding:15px 16px 12px}
+.everyone-head{align-items:center;gap:10px;margin-bottom:4px}
+.everyone-head h2{margin:0;font-size:18px;line-height:1.25}
+.everyone-head .sub{margin:1px 0 0;font-size:12.5px;color:var(--muted)}
+.everyone-card .member-row{grid-template-columns:38px minmax(0,1fr) auto;
+  column-gap:10px;min-height:56px;padding:8px 11px;margin-top:8px;
+  background:linear-gradient(180deg,#fff,#fbfdfc);border:1px solid var(--line);
+  border-radius:14px}
+.everyone-card .member-row .avatar{width:38px;height:38px;font-size:15px}
+.everyone-card .member-row-id{flex-wrap:nowrap;gap:7px}
+.everyone-card .member-row-name{font-size:14.5px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;overflow-wrap:normal;min-width:0}
+.everyone-card .member-row .pill{flex:none;font-size:10.5px;padding:2px 8px}
+.everyone-card .member-row-money{font-size:13.5px;line-height:1.3}
+@media(max-width:767px){
+  .card.everyone-card{padding:13px 12px 10px;border-radius:18px}
+  .everyone-head h2{font-size:17px}
+  .everyone-card .member-row{min-height:54px;padding:7px 10px;margin-top:7px}
+  .everyone-card .member-row-name{font-size:14px}
+  .everyone-card .member-row-money{font-size:13px}
+}
+@media(max-width:380px){
+  .everyone-card .member-row{grid-template-columns:34px minmax(0,1fr) auto;column-gap:8px}
+  .everyone-card .member-row .avatar{width:34px;height:34px;font-size:14px}
+  .everyone-card .member-row-name{font-size:13.5px}
+  .everyone-card .member-row-money{font-size:12.5px}
+  .everyone-card .member-row .pill{font-size:10px;padding:2px 7px}
+}
+/* Everyone: name on top, role pill under it — name never truncates
+   beside the pill; rows stay one uniform height. */
+.everyone-card .member-row{min-height:60px}
+.everyone-card .member-row-id{flex-direction:column;align-items:flex-start;gap:2px}
+.everyone-card .member-row-name{max-width:100%}
+@media(max-width:767px){.everyone-card .member-row{min-height:58px}}
