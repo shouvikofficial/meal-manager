@@ -1511,3 +1511,90 @@ html[lang="bn"] .payment-group-head h3,html[lang="bn"] .more-group-label{
   .purchase-icon-btn{width:30px;height:30px}
   .purchase-actions-spacer{width:65px}
 }
+
+/* ---------- Your account on the More page (compact, one screen) ----------
+   Profile header, section tiles, flats, join/create, then the account
+   card — all inside one phone screen. Only the flat list may scroll
+   internally when there are many flats. Change password is a dialog,
+   so opening it never stretches the page. */
+.more-account-card{margin-top:14px;padding:13px 14px 14px}
+.more-account-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.more-account-head .pill{font-size:11px;padding:2px 8px;flex:none}
+.more-account-email{margin-top:5px;min-width:0}
+.more-account-email span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more-account-numbers{margin-top:11px;padding-top:11px}
+.more-account-numbers .account-numbers-head span{font-size:12px}
+.more-account-numbers .account-numbers-grid{gap:9px}
+.more-account-numbers .account-numbers-grid label{margin-top:9px;font-size:12.5px}
+.more-account-numbers .account-numbers-grid input{min-height:44px;padding:10px 11px}
+.more-account-actions{display:grid;grid-template-columns:1fr 1.25fr .85fr;gap:8px;margin-top:12px}
+.more-account-actions .btn{min-height:44px;padding:9px 8px;font-size:13px;white-space:nowrap}
+.change-pw-modal{text-align:left}
+.change-pw-modal .modal-title{text-align:center}
+@media(max-width:767px){
+  /* tighten the whole More page so account fits without page scroll */
+  .more-page-head{margin-bottom:8px}
+  .more-page-head h1{font-size:22px}
+  .more-profile-card{padding:10px 13px}
+  .more-profile-card .avatar{width:42px;height:42px;font-size:17px}
+  .more-group-label{margin:12px 4px 6px}
+  .more-tile{padding:9px 5px 8px;gap:5px;font-size:13px}
+  .more-tile-ico{width:38px;height:38px;border-radius:12px}
+  .more-row{padding:7px 9px}
+  .more-row .more-row-ico{width:35px;height:35px}
+  .more-flat-list{max-height:132px}
+  .more-flat-actions{margin-top:8px}
+  .btn.more-small-btn{min-height:44px}
+  .more-account-card{margin-top:12px}
+}
+@media(max-width:380px){
+  .more-account-actions{grid-template-columns:1fr 1.2fr .8fr;gap:6px}
+  .more-account-actions .btn{font-size:12px;padding:8px 5px;gap:5px}
+  .more-account-numbers .account-numbers-grid{gap:7px}
+  .more-account-numbers .account-numbers-grid label{font-size:11.5px}
+  .more-account-numbers .account-numbers-grid input{padding:10px 8px}
+}
+
+/* More on phones: everything incl. account above the bottom bar */
+.more-account-actions .btn{min-width:0;overflow:hidden}
+@media(max-width:767px){
+  .more-page{margin-top:-10px}
+  .more-page-head{align-items:center;margin-bottom:7px}
+  .more-page-head .eyebrow{display:none}
+  .more-page-head h1{font-size:21px}
+  .lang-toggle.more{margin-top:0}
+  .more-profile-card{padding:8px 12px;gap:10px}
+  .more-profile-card .avatar{width:38px;height:38px;font-size:16px}
+  .more-profile-text b{font-size:15px}
+  .more-profile-text span{font-size:12px}
+  .more-group-label{margin:10px 4px 5px;font-size:10.5px}
+  .more-grid{gap:7px}
+  .more-tile{flex-direction:row;justify-content:center;padding:8px 4px;gap:7px;font-size:13px;border-radius:15px}
+  .more-tile-ico{width:32px;height:32px;border-radius:10px}
+  .more-row{padding:6px 8px;gap:9px}
+  .more-row .more-row-ico{width:32px;height:32px;border-radius:10px}
+  .more-item-text b{font-size:14px}
+  .more-item-text span{font-size:11.5px}
+  .more-flat-list{max-height:104px}
+  .more-flat-actions{gap:7px;margin-top:7px}
+  .btn.more-small-btn{min-height:41px;padding:7px 6px}
+  .more-account-card{margin-top:10px;padding:11px 12px 12px}
+  .more-account-email{margin-top:4px;font-size:12.5px}
+  .more-account-numbers{margin-top:9px;padding-top:9px}
+  .more-account-numbers .account-numbers-head b{font-size:13.5px}
+  .more-account-numbers .account-numbers-head span{font-size:11.5px;line-height:1.35}
+  .more-account-numbers .account-numbers-grid label{margin-top:8px}
+  .more-account-numbers .account-numbers-grid input{min-height:42px}
+  .more-account-actions{margin-top:10px;gap:7px}
+  .more-account-actions .btn{min-height:42px;font-size:12.5px;padding:8px 6px;gap:5px}
+}
+@media(max-width:380px){
+  .more-tile{font-size:12px;gap:5px}
+  .more-tile-ico{width:29px;height:29px}
+  .btn.more-small-btn{font-size:11.5px}
+  .more-account-actions .btn{font-size:11.5px}
+  .more-account-actions .btn svg{display:none}
+}
+@media(min-width:768px){
+  .more-flat-list{max-height:150px}
+}

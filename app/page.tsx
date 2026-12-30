@@ -27,9 +27,11 @@ const NAV = [
   { id: "monthly", label: "Monthly", icon: "calendar" },
   { id: "history", label: "History", icon: "history" },
   { id: "members", label: "Members", icon: "users" },
+  { id: "more", label: "More", icon: "more" },
 ] as const;
 // Phone bottom bar: five clean tabs only, Add raised in the centre.
-// Monthly, History and Members live on the "More" page.
+// Monthly, History and Members also live on the "More" page,
+// together with Your account (numbers, password, log out).
 const PHONE_TABS = [
   { id: "home", label: "Home", icon: "home" },
   { id: "purchases", label: "Purchases", icon: "receipt" },
@@ -335,7 +337,7 @@ export default function Page() {
         {section === "due" && <DueMoney view={view} name={name} act={act} busy={busy} show={show} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
         {section === "monthly" && <Monthly view={view} name={name} />}
         {section === "history" && <History view={view} />}
-        {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} confirmLogout={confirmLogout} />}
+        {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
         {section === "more" && <MorePage view={view} act={act} busy={busy} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />}
       </div></main>
 
@@ -892,6 +894,91 @@ const payableOf = (view: any, line: any): number =>
 /* More is a normal page section, like every other tab — compact enough
    to fit one phone screen. Only the flat list itself may scroll, and
    only when the user belongs to many flats. */
+
+/* Your account lives on the More page: email + role, bKash/Nagad
+   numbers, change password (dialog, so More stays one screen) and
+   the red Log out with its confirmation. */
+function AccountCard({ view, act, busy, confirmLogout }: any) {
+  const [showChangePw, setShowChangePw] = useState(false);
+  const [bkashInput, setBkashInput] = useState(view.me.bkashNumber ?? "");
+  const [nagadInput, setNagadInput] = useState(view.me.nagadNumber ?? "");
+  const [curPw, setCurPw] = useState(""); const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const role = view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member";
+  return (
+    <div className="account-card more-account-card">
+      <div className="more-account-head">
+        <div className="account-eyebrow">{t("Your account")}</div>
+        <span className="pill admin">{t(role)}</span>
+      </div>
+      {view.me.email && (
+        <div className="account-email more-account-email">
+          <Icon name="mail" size={15} /><span>{view.me.email}</span>
+        </div>
+      )}
+      <div className="account-numbers more-account-numbers">
+        <div className="account-numbers-head">
+          <b>{t("Your bKash / Nagad numbers")}</b>
+          <span>{t("Flatmates see your number when they pay you. Nobody else can see it.")}</span>
+        </div>
+        <div className="account-numbers-grid">
+          <div>
+            <label htmlFor="bkash-number">{t("bKash")}</label>
+            <input id="bkash-number" aria-label={t("bKash number (if you want)")} value={bkashInput} inputMode="tel" autoComplete="tel"
+              placeholder="01712345678" onChange={(e) => setBkashInput(e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="nagad-number">{t("Nagad")}</label>
+            <input id="nagad-number" aria-label={t("Nagad number (if you want)")} value={nagadInput} inputMode="tel" autoComplete="tel"
+              placeholder="01712345678" onChange={(e) => setNagadInput(e.target.value)} />
+          </div>
+        </div>
+      </div>
+      <div className="more-account-actions">
+        <button className="btn small more-account-save" disabled={busy}
+          onClick={() => act("savePaymentNumbers", { bkashNumber: bkashInput, nagadNumber: nagadInput })}>
+          {t("Save")}
+        </button>
+        <button className="btn ghost small" disabled={busy} onClick={() => setShowChangePw(true)}>
+          <Icon name="shield" size={16} />{t("Change password")}
+        </button>
+        <button className="btn small logout-btn" disabled={busy} onClick={confirmLogout}>
+          <Icon name="logout" size={16} />{t("Log out")}
+        </button>
+      </div>
+      {showChangePw && (
+        <div className="modal-backdrop" onClick={() => setShowChangePw(false)}>
+          <div className="modal-card change-pw-modal" role="dialog" aria-modal="true"
+            aria-label={t("Change password")} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-ico"><Icon name="shield" size={26} /></div>
+            <h2 className="modal-title">{t("Change password")}</h2>
+            <label className="modal-label">{t("Current password")}</label>
+            <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)}
+              placeholder={t("Write your current password")} autoComplete="current-password" />
+            <label className="modal-label">{t("New password")}</label>
+            <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)}
+              placeholder={t("Make a password only you know")} autoComplete="new-password" />
+            <label className="modal-label">{t("Write the new password again")}</label>
+            <input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)}
+              placeholder={t("Same password again")} autoComplete="new-password" />
+            <div className="modal-actions">
+              <button className="btn ghost" disabled={busy}
+                onClick={() => setShowChangePw(false)}>{t("Cancel")}</button>
+              <button className="btn" disabled={busy}
+                onClick={async () => {
+                  if (await act("changePassword",
+                    { currentPassword: curPw, newPassword: newPw, confirm: confirmPw })) {
+                    setShowChangePw(false); setCurPw(""); setNewPw(""); setConfirmPw("");
+                  }
+                }}>{t("Save new password")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MorePage({ view, act, busy, go, setFlatDialog, confirmLogout, lang, setLang }: any) {
   const role = view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member";
   return (
@@ -908,7 +995,6 @@ function MorePage({ view, act, busy, go, setFlatDialog, confirmLogout, lang, set
         <div className="more-profile-text">
           <b>{view.me.name}</b>
           <span>{view.flatName} · {t(role)}</span>
-          {view.me.email && <span className="more-profile-email">{view.me.email}</span>}
         </div>
       </div>
 
@@ -948,9 +1034,7 @@ function MorePage({ view, act, busy, go, setFlatDialog, confirmLogout, lang, set
         </button>
       </div>
 
-      <button type="button" className="btn logout-btn more-logout-btn" onClick={confirmLogout}>
-        <Icon name="logout" size={17} />{t("Log out")}
-      </button>
+      <AccountCard view={view} act={act} busy={busy} confirmLogout={confirmLogout} />
     </div>
   );
 }
@@ -1712,7 +1796,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                       </>
                     ) : (
                       <p className="pay-send-missing">
-                        {t("{name} has not saved a {app} number yet. Ask {name} to add it in Members → Your account. You can still pay cash, then tap “I paid”.",
+                        {t("{name} has not saved a {app} number yet. Ask {name} to add it in More → Your account. You can still pay cash, then tap “I paid”.",
                           { name: name(toId), app: appName })}
                       </p>
                     )}
@@ -1952,14 +2036,9 @@ function History({ view }: any) {
   );
 }
 
-function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLogout }: any) {
+function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
   const [downloading, setDownloading] = useState(false);
   const [flatNameInput, setFlatNameInput] = useState(view.flatName ?? "");
-  const [showChangePw, setShowChangePw] = useState(false);
-  const [bkashInput, setBkashInput] = useState(view.me.bkashNumber ?? "");
-  const [nagadInput, setNagadInput] = useState(view.me.nagadNumber ?? "");
-  const [curPw, setCurPw] = useState(""); const [newPw, setNewPw] = useState("");
-  const [confirmPw, setConfirmPw] = useState("");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const copyCode = async () => {
     try { await navigator.clipboard.writeText(view.inviteCode); show(t("Invite code copied.")); }
@@ -2159,78 +2238,6 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor, confirmLo
           </div>
         </div>
       )}
-      <div className="account-card">
-        <div className="account-main">
-          <span className="member-avatar account-avatar"><Avatar name={view.me.name} /></span>
-          <div className="account-id">
-            <div className="account-eyebrow">{t("Your account")}</div>
-            <div className="member-name">{view.me.name}</div>
-            <div className="account-meta">
-              {view.me.isMainAdmin ? <span className="pill admin">{t("Main manager")}</span>
-                : view.me.isAdmin ? <span className="pill admin">{t("Manager")}</span>
-                : <span className="pill">{t("Member")}</span>}
-              <span className="account-email"><Icon name="mail" size={15} />{view.me.email}</span>
-            </div>
-          </div>
-          <div className="account-actions">
-            {!showChangePw && (
-              <button className="btn ghost small" disabled={busy}
-                onClick={() => setShowChangePw(true)}>
-                <Icon name="shield" size={16} />{t("Change password")}
-              </button>
-            )}
-            <button className="btn small logout-btn account-logout" disabled={busy} onClick={confirmLogout}>
-              <Icon name="logout" size={16} />{t("Log out")}
-            </button>
-          </div>
-        </div>
-        <div className="account-numbers">
-          <div className="account-numbers-head">
-            <b>{t("Your bKash / Nagad numbers")}</b>
-            <span>{t("Flatmates see your number when they pay you. Nobody else can see it.")}</span>
-          </div>
-          <div className="account-numbers-grid">
-            <div>
-              <label htmlFor="bkash-number">{t("bKash number (if you want)")}</label>
-              <input id="bkash-number" value={bkashInput} inputMode="tel" autoComplete="tel"
-                placeholder="01712345678" onChange={(e) => setBkashInput(e.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="nagad-number">{t("Nagad number (if you want)")}</label>
-              <input id="nagad-number" value={nagadInput} inputMode="tel" autoComplete="tel"
-                placeholder="01712345678" onChange={(e) => setNagadInput(e.target.value)} />
-            </div>
-          </div>
-          <button className="btn ghost small account-numbers-save" disabled={busy}
-            onClick={() => act("savePaymentNumbers", { bkashNumber: bkashInput, nagadNumber: nagadInput })}>
-            {t("Save numbers")}
-          </button>
-        </div>
-        {showChangePw && (
-          <div className="change-pw">
-            <label>{t("Current password")}</label>
-            <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)}
-              placeholder={t("Write your current password")} autoComplete="current-password" />
-            <label>{t("New password")}</label>
-            <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)}
-              placeholder={t("Make a password only you know")} autoComplete="new-password" />
-            <label>{t("Write the new password again")}</label>
-            <input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)}
-              placeholder={t("Same password again")} autoComplete="new-password" />
-            <div className="row" style={{ marginTop: 16 }}>
-              <button className="btn small" disabled={busy}
-                onClick={async () => {
-                  if (await act("changePassword",
-                    { currentPassword: curPw, newPassword: newPw, confirm: confirmPw })) {
-                    setShowChangePw(false); setCurPw(""); setNewPw(""); setConfirmPw("");
-                  }
-                }}>{t("Save new password")}</button>
-              <button className="btn ghost small" disabled={busy}
-                onClick={() => setShowChangePw(false)}>{t("Cancel")}</button>
-            </div>
-          </div>
-        )}
-      </div>
     </>
   );
 }

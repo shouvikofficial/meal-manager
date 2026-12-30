@@ -354,8 +354,8 @@ export const BN: Record<string, string> = {
   "{app} number copied: {number}": "{app} নম্বর কপি হয়েছে: {number}",
   "Amount copied: {amount}": "পরিমাণ কপি হয়েছে: {amount}",
   "Long-press the number to copy it.": "নম্বরটি লং-প্রেস করে কপি করুন।",
-  "{name} has not saved a {app} number yet. Ask {name} to add it in Members → Your account. You can still pay cash, then tap “I paid”.":
-    "{name} এখনো {app} নম্বর সংরক্ষণ করেননি। {name}-কে সদস্য → আপনার অ্যাকাউন্টে নম্বর যোগ করতে বলুন। আপনি ক্যাশে টাকা দিয়ে “আমি দিয়েছি”-তে ট্যাপ করতে পারবেন।",
+  "{name} has not saved a {app} number yet. Ask {name} to add it in More → Your account. You can still pay cash, then tap “I paid”.":
+    "{name} এখনো {app} নম্বর সংরক্ষণ করেননি। {name}-কে আরও → আপনার অ্যাকাউন্টে নম্বর যোগ করতে বলুন। আপনি ক্যাশে টাকা দিয়ে “আমি দিয়েছি”-তে ট্যাপ করতে পারবেন।",
   "Your bKash / Nagad numbers": "আপনার bKash / Nagad নম্বর",
   "Flatmates see your number when they pay you. Nobody else can see it.":
     "ফ্ল্যাটমেটরা আপনাকে টাকা দেওয়ার সময় নম্বরটি দেখবে। আর কেউ দেখতে পারবে না।",
