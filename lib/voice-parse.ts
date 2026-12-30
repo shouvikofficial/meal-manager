@@ -59,7 +59,8 @@ const FILLER = new Set([
   "টাকা", "টাকার", "টাকায়", "taka", "tk", "৳", "কিনেছি", "কিনলাম",
   "কিনে", "কিনছি", "দাম", "দিয়ে", "দিয়া", "আর", "এবং", "bought",
   "buy", "for", "price", "cost", "please", "আমি", "একটা", "কেজি",
-  "kg", "লিটার", "পিস", "টা", "টি", "er", "ta",
+  "kg", "লিটার", "পিস", "টা", "টি", "er", "ta", "and", "ও",
+  "শুধু", "only", "split", "between",
 ]);
 
 function tokenValue(tok: string): { kind: "num" | "mult"; value: number } | null {
@@ -163,5 +164,276 @@ export function mergeVoiceParse(
   return {
     product: (second?.product || first?.product || "").trim(),
     price: second?.price ?? first?.price ?? null,
+  };
+}
+
+/* --- Advanced voice: many items in one sentence, and split people
+   by voice. "চাল ৫০০, তেল ২০০, ডিম ১৫০ টাকা শুধু আমি আর Siam" /
+   "rice 500, oil 200 only me and Shihan" ->
+   items [{চাল,500},{তেল,200},{ডিম,150}], split me + Siam.
+   Still fill/preview only — never submits. --- */
+export type VoiceItem = { product: string; price: number };
+export type VoiceCommand = {
+  items: VoiceItem[];
+  /** Canonical flatmate names heard for the split (not including me). */
+  splitNames: string[];
+  splitMe: boolean;
+  splitAll: boolean;
+  hasSplit: boolean;
+};
+const EMPTY_COMMAND: VoiceCommand = {
+  items: [], splitNames: [], splitMe: false, splitAll: false, hasSplit: false,
+};
+/* Bangla recognizer often writes Latin flatmate names in Bangla script. */
+const NAME_ALIASES: Record<string, string[]> = {
+  siam: ["সিয়াম"], shihan: ["শিহান"], shouvik: ["শৌভিক", "শোভিক"],
+  kamal: ["কামাল"], nabil: ["নাবিল"], rahim: ["রহিম"], karim: ["করিম"],
+};
+const ME_TOKENS = new Set(["আমি", "আমাকে", "আমার", "me", "myself"]);
+const JOIN_TOKENS = new Set(["আর", "এবং", "ও", "and", ","]);
+const ALL_TOKENS = new Set([
+  "সবাই", "সবাইকে", "সবার", "everyone", "everybody",
+]);
+
+type NameVariant = { name: string; tokens: string[] };
+function nameVariants(memberNames: string[]): NameVariant[] {
+  const out: NameVariant[] = [];
+  for (const name of memberNames) {
+    const clean = name.trim();
+    if (!clean) continue;
+    const variants = new Set<string>([
+      clean.toLowerCase(), clean.split(/\s+/)[0].toLowerCase(),
+      ...(NAME_ALIASES[clean.toLowerCase()] ?? []),
+      ...(NAME_ALIASES[clean.split(/\s+/)[0].toLowerCase()] ?? []),
+    ]);
+    for (const v of variants)
+      out.push({ name: clean, tokens: v.split(/\s+/) });
+  }
+  // Longest first so "Md Rakib" wins over "Md".
+  return out.sort((a, b) => b.tokens.length - a.tokens.length);
+}
+function matchNameAt(tokens: string[], i: number,
+  variants: NameVariant[]): { name: string; end: number } | null {
+  for (const v of variants) {
+    if (v.tokens.every((tk, k) => tokens[i + k] === tk))
+      return { name: v.name, end: i + v.tokens.length };
+  }
+  return null;
+}
+
+/** Consume a split clause starting at i: names, me, joiners.
+    Returns where it stopped and who was heard; null if nobody. */
+function consumeSplitClause(tokens: string[], i: number,
+  variants: NameVariant[]):
+  { end: number; names: string[]; me: boolean } | null {
+  const names: string[] = [];
+  let me = false;
+  let j = i;
+  while (j < tokens.length) {
+    const tok = tokens[j];
+    if (JOIN_TOKENS.has(tok) || tok === "for" || tok === "জন্য") { j++; continue; }
+    if (ME_TOKENS.has(tok)) { me = true; j++; continue; }
+    const m = matchNameAt(tokens, j, variants);
+    if (m) {
+      if (!names.includes(m.name)) names.push(m.name);
+      j = m.end; continue;
+    }
+    break;
+  }
+  if (!me && names.length === 0) return null;
+  return { end: j, names, me };
+}
+
+export function parseVoiceCommand(raw: string,
+  memberNames: string[] = []): VoiceCommand {
+  const text = toEnglishDigits(String(raw ?? ""))
+    .toLowerCase()
+    .replace(/[৳।.!?;:()"']/g, " ")
+    .replace(/,/g, " , ")
+    .replace(/(\d)\s*(টাকা|taka|tk)/g, "$1 $2")
+    .trim();
+  let tokens = text.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return { ...EMPTY_COMMAND, items: [] };
+  const variants = nameVariants(memberNames);
+  let splitNames: string[] = [];
+  let splitMe = false;
+  let splitAll = false;
+
+  const dropRange = (start: number, end: number) => {
+    tokens = [...tokens.slice(0, start), ...tokens.slice(end)];
+  };
+
+  // "সবাই / everyone / সবার জন্য" -> split between all flatmates.
+  const allAt = tokens.findIndex((tk) => ALL_TOKENS.has(tk));
+  if (allAt >= 0) {
+    splitAll = true;
+    let end = allAt + 1;
+    if (tokens[end] === "জন্য" || tokens[end] === "for") end++;
+    const start = tokens[allAt - 1] === "শুধু" || tokens[allAt - 1] === "only"
+      ? allAt - 1 : allAt;
+    dropRange(start, end);
+  }
+
+  // Cue clause: "শুধু আমি আর Siam" / "only me and Shihan" /
+  // "split between me and Shihan" / "split with Siam".
+  if (!splitAll) {
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok !== "শুধু" && tok !== "only" && tok !== "split") continue;
+      let j = i + 1;
+      let withMe = false;
+      while (["between", "with", "এর", "মধ্যে", "for", "জন্য"].includes(tokens[j])) {
+        if (tokens[j] === "with") withMe = true;
+        j++;
+      }
+      const clause = consumeSplitClause(tokens, j, variants);
+      if (!clause) continue;
+      splitNames = clause.names;
+      splitMe = clause.me || withMe;
+      dropRange(i, clause.end);
+      break;
+    }
+  }
+
+  // "আমি আর Siam এর মধ্যে ভাগ হবে" — ভাগ clause, names anywhere.
+  if (!splitAll && splitNames.length === 0 && !splitMe
+      && tokens.includes("ভাগ")) {
+    const keep: string[] = [];
+    for (let i = 0; i < tokens.length;) {
+      const tok = tokens[i];
+      if (ME_TOKENS.has(tok)) { splitMe = true; i++; continue; }
+      const m = matchNameAt(tokens, i, variants);
+      if (m) {
+        if (!splitNames.includes(m.name)) splitNames.push(m.name);
+        i = m.end; continue;
+      }
+      if (["ভাগ", "মধ্যে", "এর", "হবে", "করে", "দাও", "between"]
+          .includes(tok)) { i++; continue; }
+      keep.push(tok); i++;
+    }
+    if (splitMe || splitNames.length > 0) tokens = keep;
+    else { splitMe = false; splitNames = []; }
+  }
+
+  // Trailing names after the price: "চাল ৫০০ আমি আর Siam".
+  if (!splitAll && splitNames.length === 0 && !splitMe
+      && tokens.some((tk) => tokenValue(tk))) {
+    let end = tokens.length;
+    const names: string[] = [];
+    let me = false;
+    while (end > 0) {
+      const tok = tokens[end - 1];
+      if (ME_TOKENS.has(tok)) { me = true; end--; continue; }
+      if (JOIN_TOKENS.has(tok) || FILLER.has(tok)) { end--; continue; }
+      let matched = false;
+      for (const v of variants) {
+        const start = end - v.tokens.length;
+        if (start >= 0 && v.tokens.every((tk, k) => tokens[start + k] === tk)) {
+          if (!names.includes(v.name)) names.unshift(v.name);
+          end = start; matched = true; break;
+        }
+      }
+      if (!matched) break;
+    }
+    // Only a real split if a name was heard and items remain before it.
+    if (names.length > 0 && end > 0
+        && tokens.slice(0, end).some((tk) => tokenValue(tk))) {
+      splitNames = names; splitMe = me;
+      tokens = tokens.slice(0, end);
+    }
+  }
+
+  // Items: name tokens then a price phrase, repeated.
+  // "চাল ৫০০ তেল দুইশো ডিম ১৫০ টাকা" / "rice 500, oil two hundred".
+  const items: VoiceItem[] = [];
+  let nameTokens: string[] = [];
+  let pendingPrice: number | null = null; // price-first: "৫০০ টাকার চাল"
+  const cleanProduct = (tks: string[]) => {
+    const p = tks.filter((tk) => !FILLER.has(tk) && tk !== ",")
+      .join(" ").trim();
+    return p ? p[0].toUpperCase() + p.slice(1) : "";
+  };
+  const isDigit = (tk: string) => /^\d+(\.\d+)?$/.test(tk);
+  for (let i = 0; i < tokens.length;) {
+    const tok = tokens[i];
+    if (tok === ",") { i++; continue; }
+    if (!tokenValue(tok) && tok !== "সাড়ে") {
+      nameTokens.push(tok); i++; continue;
+    }
+    // Consume one price phrase.
+    let j = i + 1;
+    if (isDigit(tok)) {
+      // "500" alone, or "5 hundred fifty" — never merge "500 200".
+      if (j < tokens.length && tokenValue(tokens[j])?.kind === "mult") {
+        j++;
+        while (j < tokens.length && !isDigit(tokens[j])
+            && tokenValue(tokens[j])?.kind === "num"
+            && (tokenValue(tokens[j])?.value ?? 0) < 100) j++;
+      }
+    } else {
+      while (j < tokens.length && !isDigit(tokens[j])
+          && (tokenValue(tokens[j]) || tokens[j] === "সাড়ে")) j++;
+    }
+    const price = phraseValue(tokens.slice(i, j));
+    i = j;
+    if (price == null || price <= 0) continue;
+    const product = cleanProduct(nameTokens);
+    nameTokens = [];
+    if (product && pendingPrice != null) {
+      // Price-first run: this name belongs to the earlier price,
+      // and the price just heard starts the next item.
+      items.push({ product, price: pendingPrice });
+      pendingPrice = price;
+    } else if (product) items.push({ product, price });
+    else if (pendingPrice == null) pendingPrice = price;
+  }
+  if (pendingPrice != null) {
+    const product = cleanProduct(nameTokens);
+    if (product) items.push({ product, price: pendingPrice });
+    nameTokens = [];
+  }
+  // One unpriced item heard ("চাল"): keep it so the field still fills,
+  // matching the single-item flow. Price 0 marks "no price heard".
+  if (items.length === 0) {
+    const product = cleanProduct(nameTokens);
+    if (product) items.push({ product, price: 0 });
+    else if (pendingPrice != null)
+      items.push({ product: "", price: pendingPrice });
+  }
+  return {
+    items, splitNames, splitMe, splitAll,
+    hasSplit: splitAll || splitMe || splitNames.length > 0,
+  };
+}
+
+export const isCompleteVoiceCommand = (c: VoiceCommand | null): boolean =>
+  !!c && ((c.items.length > 0 && c.items.every((it) => it.product && it.price > 0))
+    || (c.hasSplit && c.items.length === 0));
+
+export function shouldRetryVoiceCommand(o: {
+  parsed: VoiceCommand | null; attempt: number;
+  stopped: boolean; micBlocked: boolean;
+}): boolean {
+  return o.attempt === 0 && !o.stopped && !o.micBlocked
+    && !isCompleteVoiceCommand(o.parsed);
+}
+
+/** Best of both listens: complete second wins; otherwise more priced
+    items win, and a split heard in either listen is kept. */
+export function mergeVoiceCommand(
+  first: VoiceCommand | null, second: VoiceCommand | null): VoiceCommand {
+  if (isCompleteVoiceCommand(second)) return second as VoiceCommand;
+  if (isCompleteVoiceCommand(first)) return first as VoiceCommand;
+  const priced = (c: VoiceCommand | null) =>
+    c?.items.filter((it) => it.product && it.price > 0).length ?? 0;
+  const base = priced(second) >= priced(first) ? second : first;
+  const other = base === second ? first : second;
+  const splitFrom = base?.hasSplit ? base : other;
+  return {
+    items: base?.items.length ? base.items : (other?.items ?? []),
+    splitNames: splitFrom?.splitNames ?? [],
+    splitMe: splitFrom?.splitMe ?? false,
+    splitAll: splitFrom?.splitAll ?? false,
+    hasSplit: splitFrom?.hasSplit ?? false,
   };
 }

@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { smartItemSuggestions } from "../lib/suggestions";
 import {
-  parseVoicePurchase, otherVoiceLang, voiceRecognizerLang,
-  shouldRetryVoice, mergeVoiceParse, type VoiceLang, type VoiceParse,
+  parseVoiceCommand, otherVoiceLang, voiceRecognizerLang,
+  shouldRetryVoiceCommand, mergeVoiceCommand,
+  type VoiceLang, type VoiceCommand, type VoiceItem,
 } from "../lib/voice-parse";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
@@ -2323,6 +2324,8 @@ const HELP_ITEMS = [
     text: "To join, open the invite link your manager sent you, or write the invite code, and choose your name. The link and code work one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats, the dots button shows only on flats you are not in now — tap it to remove that flat. The flat you are in now has no dots button and cannot be removed, so switch to another flat first. The main manager can delete the whole flat from the same menu." },
   { icon: "receipt", title: "Add a purchase and split it",
     text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
+  { icon: "mic", title: "Add by voice",
+    text: "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. You can also say who splits it, like “only me and Siam”. Voice only fills the list — nothing is added until you check and tap Add." },
   { icon: "swap", title: "Pay due money and confirm",
     text: "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later." },
   { icon: "bell", title: "Remind about due money",
@@ -2691,6 +2694,8 @@ function AddPurchase({ view, act, busy, done }: any) {
   const [splitMode, setSplitMode] = useState("all");
   const [selected, setSelected] = useState<string[]>([view.me.id]);
   const [saved, setSaved] = useState(false);
+  const [savedCount, setSavedCount] = useState(0);
+  const [voiceItems, setVoiceItems] = useState<VoiceItem[] | null>(null);
   const active = view.members.filter((m: any) => m.active);
   const splitCount = splitMode === "all" ? active.length : Math.max(1, selected.length);
   const priceNum = Number(price);
@@ -2735,7 +2740,7 @@ function AddPurchase({ view, act, busy, done }: any) {
     stoppedRef.current = true;
     try { recRef.current?.stop(); } catch { /* noop */ }
   };
-  const listen = (lang: VoiceLang, attempt: number, first: VoiceParse | null) => {
+  const listen = (lang: VoiceLang, attempt: number, first: VoiceCommand | null) => {
     const SR = (window as any).SpeechRecognition
       || (window as any).webkitSpeechRecognition;
     if (!SR) { setVoice("error"); setVoiceNote(t("Voice is not supported in this browser. Please write it.")); return; }
@@ -2759,8 +2764,9 @@ function AddPurchase({ view, act, busy, done }: any) {
     };
     rec.onend = () => {
       const said = finalText.trim();
-      const parsed = said ? parseVoicePurchase(said) : null;
-      if (shouldRetryVoice({ parsed, attempt, stopped: stoppedRef.current, micBlocked })) {
+      const parsed = said
+        ? parseVoiceCommand(said, active.map((m: any) => m.name)) : null;
+      if (shouldRetryVoiceCommand({ parsed, attempt, stopped: stoppedRef.current, micBlocked })) {
         const other = otherVoiceLang(lang);
         setListenLang(other); setRetrying(true); setTranscript("");
         listen(other, 1, parsed);
@@ -2772,14 +2778,41 @@ function AddPurchase({ view, act, busy, done }: any) {
         setVoiceNote(t("Microphone is blocked. Allow microphone for this site, or write it."));
         return;
       }
-      const merged = mergeVoiceParse(first, parsed);
-      if (merged.product) setProduct(merged.product);
-      if (merged.price) setPrice(String(merged.price));
-      const filled = !!(merged.product || merged.price);
+      const merged = mergeVoiceCommand(first, parsed);
+      const priced = merged.items.filter((it) => it.product && it.price > 0);
+      let splitSet = false;
+      if (merged.splitAll) { setSplitMode("all"); splitSet = true; }
+      else if (merged.hasSplit) {
+        const ids = [...new Set([
+          ...(merged.splitMe ? [view.me.id] : []),
+          ...merged.splitNames
+            .map((n) => active.find((m: any) => m.name === n)?.id)
+            .filter(Boolean),
+        ])];
+        if (ids.length > 0) {
+          setSplitMode("choose"); setSelected(ids); splitSet = true;
+        }
+      }
+      let filled = splitSet;
+      if (priced.length >= 2) {
+        // Many items: preview list below, Add all adds each one.
+        setVoiceItems(priced); filled = true;
+        setVoiceNote(t("{count} items from your voice. Check the list, then tap Add all.",
+          { count: priced.length }));
+      } else if (merged.items.length === 1) {
+        const it = merged.items[0];
+        if (it.product) setProduct(it.product);
+        if (it.price > 0) setPrice(String(it.price));
+        if (it.product || it.price > 0) { setVoiceItems(null); filled = true; }
+        setVoiceNote(filled
+          ? t("Filled from your voice. Please check, then tap Add.")
+          : t("Could not hear clearly. Please try again or write it."));
+      } else {
+        setVoiceNote(splitSet
+          ? t("Split set from your voice. Please check.")
+          : t("Could not hear clearly. Please try again or write it."));
+      }
       if (filled && attempt === 1) chooseVoiceLang(lang); // remember what worked
-      setVoiceNote(filled
-        ? t("Filled from your voice. Please check, then tap Add.")
-        : t("Could not hear clearly. Please try again or write it."));
     };
     setListenLang(lang);
     try { rec.start(); setVoice("listening"); }
@@ -2799,6 +2832,27 @@ function AddPurchase({ view, act, busy, done }: any) {
       setTimeout(done, 750);
     }
   };
+  /* Voice list: each item becomes its own purchase, same split,
+     date and payer. Stops at the first failure, keeping the rest. */
+  const saveAll = async () => {
+    if (saved || !voiceItems || voiceItems.length === 0) return;
+    let remaining = [...voiceItems];
+    for (const it of voiceItems) {
+      const args: any = { product: it.product, price: String(it.price), date, payerId };
+      if (splitMode === "choose") args.participantIds = selected;
+      if (!await act("addExpense", args, { silent: true })) {
+        setVoiceItems(remaining);
+        setVoiceNote(t("Some items could not be added. Please try again."));
+        return;
+      }
+      remaining = remaining.slice(1);
+      setVoiceItems(remaining.length > 0 ? remaining : null);
+    }
+    setSavedCount(voiceItems.length);
+    setSaved(true);
+    setTimeout(done, 750);
+  };
+  const voiceTotal = (voiceItems ?? []).reduce((sum, it) => sum + it.price, 0);
   return (
     <>
       <div className="add-head">
@@ -2843,6 +2897,37 @@ function AddPurchase({ view, act, busy, done }: any) {
             ))}
           </span>
         </div>
+        {voiceItems && voiceItems.length > 0 && (
+          <div className="voice-items" role="status">
+            <div className="voice-items-head">
+              <b>{t("{count} items from your voice", { count: voiceItems.length })}</b>
+              <span>{t("Same split, date and payer for all.")}</span>
+            </div>
+            {voiceItems.map((it, i) => (
+              <div className="voice-item-row" key={i}>
+                <span className="voice-item-name">{it.product}</span>
+                <b className="voice-item-price">{money(it.price * 100)}</b>
+                <button type="button" className="voice-item-remove"
+                  aria-label={t("Remove {product}", { product: it.product })}
+                  title={t("Remove {product}", { product: it.product })}
+                  onClick={() => {
+                    const next = voiceItems.filter((_, k) => k !== i);
+                    setVoiceItems(next.length > 0 ? next : null);
+                  }}>
+                  <Icon name="x" size={15} />
+                </button>
+              </div>
+            ))}
+            <div className="voice-items-foot">
+              <span>{t("Total")} <b>{money(voiceTotal * 100)}</b></span>
+              <button type="button" className="btn voice-add-all" disabled={busy || saved}
+                onClick={saveAll}>
+                <Icon name="plus" size={18} />
+                {t("Add all {count} items", { count: voiceItems.length })}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="card add-card compact buy-steps-card">
           <section className="buy-step">
             <div className="buy-step-head">
@@ -2933,7 +3018,12 @@ function AddPurchase({ view, act, busy, done }: any) {
         <div className={"add-save-bar compact add-save-stack" + (saved ? " saved" : "")} role="status">
           <div className="add-save-text">
             {saved ? (
-              <><b>{t("Saved.")}</b><span>{t("{product} {amount} added for everyone.", { product: product.trim(), amount: priceNum > 0 ? money(Math.round(priceNum * 100)) : "" })}</span></>
+              savedCount > 1
+                ? <><b>{t("Saved.")}</b><span>{t("{count} items added.", { count: savedCount })}</span></>
+                : <><b>{t("Saved.")}</b><span>{t("{product} {amount} added for everyone.", { product: product.trim(), amount: priceNum > 0 ? money(Math.round(priceNum * 100)) : "" })}</span></>
+            ) : voiceItems && voiceItems.length > 0 ? (
+              <><b>{t("{count} items · {amount}", { count: voiceItems.length, amount: money(voiceTotal * 100) })}</b>
+              <span>{t("Same split, date and payer for all.")}</span></>
             ) : ready ? (
               <><b>{product.trim()} · {money(Math.round(priceNum * 100))}</b>
               <span>{t(splitCount === 1 ? "Each pays {amount} · {count} person" : "Each pays {amount} · {count} people", { amount: each ?? "", count: splitCount })}</span></>
@@ -2941,10 +3031,13 @@ function AddPurchase({ view, act, busy, done }: any) {
               <><b>{t("Almost ready")}</b><span>{t("Write item and price.")}</span></>
             )}
           </div>
-          <button className="btn add-save-btn add-big-btn" disabled={busy || saved} onClick={save}>
+          <button className="btn add-save-btn add-big-btn" disabled={busy || saved}
+            onClick={voiceItems && voiceItems.length > 0 ? saveAll : save}>
             {saved ? <><Icon name="check" size={21} />{t("Saved")}</>
               : busy ? t("Saving…")
-              : <><Icon name="plus" size={21} />{t("Add this purchase")}</>}
+              : voiceItems && voiceItems.length > 0
+                ? <><Icon name="plus" size={21} />{t("Add all {count} items", { count: voiceItems.length })}</>
+                : <><Icon name="plus" size={21} />{t("Add this purchase")}</>}
           </button>
         </div>
       </div>

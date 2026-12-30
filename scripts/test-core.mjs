@@ -14,6 +14,7 @@ import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, loc
 import {
   parseVoicePurchase, otherVoiceLang, voiceRecognizerLang,
   shouldRetryVoice, mergeVoiceParse,
+  parseVoiceCommand, shouldRetryVoiceCommand, mergeVoiceCommand,
 } from "../lib/voice-parse.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
@@ -1930,6 +1931,72 @@ ok("voice parse: Bangla/English/mixed item+price, number words, fill-only");
     { product: "Rice", price: 500 });
 }
 ok("voice language: BN/EN retry once, merge best parse, no retry on stop/blocked");
+
+// Advanced voice: many items one sentence + split people by voice
+{
+  const names = ["Shouvik", "Siam", "Shihan", "Kamal"];
+  const items = (said) => parseVoiceCommand(said, names).items
+    .map((it) => [it.product, it.price]);
+  assert.deepEqual(items("চাল ৫০০, তেল ২০০, ডিম ১৫০ টাকা"),
+    [["চাল", 500], ["তেল", 200], ["ডিম", 150]], "BN multi digits");
+  assert.deepEqual(items("চাল পাঁচশো তেল দুইশো ডিম একশো পঞ্চাশ"),
+    [["চাল", 500], ["তেল", 200], ["ডিম", 150]], "BN multi words, no commas");
+  assert.deepEqual(items("rice 500, oil 200, eggs 150 taka"),
+    [["Rice", 500], ["Oil", 200], ["Eggs", 150]], "EN multi");
+  assert.deepEqual(items("rice five hundred, oil two hundred"),
+    [["Rice", 500], ["Oil", 200]], "EN multi words");
+  assert.deepEqual(items("oil আড়াইশো, ডিম দেড়শো"),
+    [["Oil", 250], ["ডিম", 150]], "mixed multi");
+  assert.deepEqual(items("৫০০ টাকার চাল, ২০০ টাকার তেল"),
+    [["চাল", 500], ["তেল", 200]], "price-first multi");
+  assert.deepEqual(items("চাল পাঁচশো টাকা"), [["চাল", 500]],
+    "single item unchanged");
+
+  const split = (said) => {
+    const c = parseVoiceCommand(said, names);
+    return [c.splitNames, c.splitMe, c.splitAll];
+  };
+  assert.deepEqual(split("চাল ৫০০ শুধু আমি আর Siam"),
+    [["Siam"], true, false], "BN split cue + Latin name");
+  assert.deepEqual(split("চাল ৫০০, তেল ২০০ শুধু আমি আর সিয়াম"),
+    [["Siam"], true, false], "BN split cue + Bangla-script name, multi items");
+  assert.deepEqual(items("চাল ৫০০, তেল ২০০ শুধু আমি আর সিয়াম"),
+    [["চাল", 500], ["তেল", 200]], "split clause not eaten as item");
+  assert.deepEqual(split("only me and Shihan"),
+    [["Shihan"], true, false], "EN split only, no items");
+  assert.deepEqual(split("শুধু আমি আর শিহান"),
+    [["Shihan"], true, false], "BN split only, no items");
+  assert.deepEqual(split("rice 500 only me and Shihan"),
+    [["Shihan"], true, false], "EN item + split");
+  assert.deepEqual(split("split between me and Kamal chicken 600"),
+    [["Kamal"], true, false], "split between cue first");
+  assert.deepEqual(items("split between me and Kamal chicken 600"),
+    [["Chicken", 600]], "item after split cue");
+  assert.deepEqual(split("আমি আর Siam এর মধ্যে ভাগ হবে চাল ৫০০"),
+    [["Siam"], true, false], "BN ভাগ clause");
+  assert.deepEqual(split("চাল ৫০০ আমি আর Siam"),
+    [["Siam"], true, false], "trailing names = split");
+  assert.deepEqual(split("সবার জন্য চাল ৫০০"),
+    [[], false, true], "everyone = all flatmates");
+  assert.deepEqual(split("চাল ৫০০, তেল ২০০"),
+    [[], false, false], "no split heard");
+
+  // Retry/merge with commands: complete multi or split-only, no retry
+  const gib = parseVoiceCommand("blah blah", names);
+  assert.equal(shouldRetryVoiceCommand(
+    { parsed: gib, attempt: 0, stopped: false, micBlocked: false }), true);
+  assert.equal(shouldRetryVoiceCommand(
+    { parsed: parseVoiceCommand("চাল ৫০০, তেল ২০০", names),
+      attempt: 0, stopped: false, micBlocked: false }), false);
+  assert.equal(shouldRetryVoiceCommand(
+    { parsed: parseVoiceCommand("only me and Shihan", names),
+      attempt: 0, stopped: false, micBlocked: false }), false,
+    "split-only is complete");
+  assert.deepEqual(
+    mergeVoiceCommand(gib, parseVoiceCommand("চাল ৫০০ শুধু আমি আর Siam", names))
+      .splitNames, ["Siam"], "retry parse wins with split");
+}
+ok("voice advanced: multi-item sentence + split by voice BN/EN/mixed");
 
 
 // Regression: manager removal never deletes the account
