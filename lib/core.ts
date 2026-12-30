@@ -374,6 +374,14 @@ export function balances(state: Flat): Map<string, number> {
   return bal;
 }
 
+/** One member's total expense: only their own shares of purchases
+ *  they are part of. A ৳1,000 purchase split between 2 of 3 members
+ *  adds ৳500 to those two totals and ৳0 to the third. */
+export function memberTotalShareCents(state: Flat, memberId: string): number {
+  return state.expenses.reduce((sum, e) =>
+    sum + (e.shares.find((x) => x.memberId === memberId)?.shareCents ?? 0), 0);
+}
+
 export type DueLine = {
   fromId: string; toId: string; amountCents: number;
   /** Total of payment requests already sent and waiting for the receiver. */
@@ -1798,6 +1806,7 @@ export function publicView(
       id: m.id, name: m.name, isAdmin: m.isAdmin, isMainAdmin: isMainAdmin(m), active: m.active,
       hasAccount: !!m.passwordHash || !!m.accountId,
       balanceCents: bal.get(m.id) ?? 0,
+      totalShareCents: memberTotalShareCents(flat, m.id),
       ...numbersOf(m),
     })),
     adminNeedsSetup,
@@ -1823,6 +1832,10 @@ export function publicView(
     payments: flat.payments,
     history: flat.history,
     dues: whoWillPayWhom(flat),
+    // Personal total is primary in the UI: only the viewer's own
+    // shares. Flat total stays available, clearly labelled secondary.
+    myTotalSpentCents: memberTotalShareCents(flat, me.id),
+    flatTotalSpentCents: flat.expenses.reduce((s, e) => s + e.priceCents, 0),
     totalSpentCents: flat.expenses.reduce((s, e) => s + e.priceCents, 0),
   };
 }

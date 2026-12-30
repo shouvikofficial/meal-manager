@@ -6,7 +6,7 @@ import {
   buildBackupCsv as buildBackupCsvRaw, buildBackupJson as buildBackupJsonRaw,
   parseBackup,
   migrateToGroups, GROUPS_EPOCH, migrateAccounts, ACCOUNTS_EPOCH, membershipsOf,
-  deliverDueReminder, prepareRemind,
+  deliverDueReminder, prepareRemind, memberTotalShareCents,
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
@@ -1432,6 +1432,59 @@ ok("history older than 2 months removed; money data stays");
     "Manager mode is off. Turn on Manager mode in More first.", "bn")
     .includes("ম্যানেজার মোড বন্ধ"));
   ok("manager mode: OFF blocks manager powers server-side, own actions work, ON restores powers");
+}
+
+
+// Personal total expense: only own shares count
+{
+  const q = seedState();
+  const [a, b, c, d] = q.groups[0].members;
+  applyAction(q, null, "createAccount",
+    { memberId: a.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(q, a.id, "removeMember", { id: d.id }, SETUP); // now exactly 3 members
+  const flat = q.groups[0];
+  assert.equal(flat.members.filter((m) => m.active).length, 3);
+
+  // Confirmed example: 1000 split between 2 of 3 -> +500, +500, +0
+  applyAction(q, a.id, "addExpense",
+    { product: "Chicken", price: 1000, date: "2026-12-30", participantIds: [a.id, b.id] }, SETUP);
+  assert.equal(memberTotalShareCents(flat, a.id), 50000);
+  assert.equal(memberTotalShareCents(flat, b.id), 50000);
+  assert.equal(memberTotalShareCents(flat, c.id), 0, "third member total unchanged");
+  let view = publicView(q, c);
+  assert.equal(view.myTotalSpentCents, 0, "viewer outside split sees 0 personal total");
+  assert.equal(view.flatTotalSpentCents, 100000, "flat total kept, labelled secondary in UI");
+  assert.deepEqual(view.members.filter((m) => m.active).map((m) => m.totalShareCents),
+    [50000, 50000, 0]);
+  // Balances/dues unchanged, already participant-based
+  let bal = balances(flat);
+  assert.equal(bal.get(a.id), 50000); assert.equal(bal.get(b.id), -50000);
+  assert.equal(bal.get(c.id), 0);
+  assert.deepEqual(whoWillPayWhom(flat).map((x) => [x.fromId, x.toId, x.amountCents]),
+    [[b.id, a.id, 50000]]);
+
+  // All-split: 900 between all 3 -> +300 each
+  applyAction(q, c.id, "addExpense", { product: "Rice", price: 900, date: "2026-12-30" }, SETUP);
+  assert.deepEqual([a, b, c].map((m) => memberTotalShareCents(flat, m.id)),
+    [80000, 80000, 30000]);
+  view = publicView(q, a);
+  assert.equal(view.myTotalSpentCents, 80000);
+  assert.equal(view.flatTotalSpentCents, 190000);
+
+  // Payer not a participant: c pays 400 split a+b -> a,b +200; c total unchanged
+  applyAction(q, a.id, "addExpense",
+    { product: "Oil", price: 400, date: "2026-12-30", payerId: c.id, participantIds: [a.id, b.id] }, SETUP);
+  assert.deepEqual([a, b, c].map((m) => memberTotalShareCents(flat, m.id)),
+    [100000, 100000, 30000], "payer outside split adds nothing to own total");
+  bal = balances(flat);
+  assert.equal(bal.get(a.id), 0); assert.equal(bal.get(b.id), -100000);
+  assert.equal(bal.get(c.id), 100000);
+  assert.deepEqual(whoWillPayWhom(flat).map((x) => [x.fromId, x.toId, x.amountCents]),
+    [[b.id, c.id, 100000]]);
+  // Bangla labels for the personal total
+  assert.equal(translate("bn", "Your total spent (all time)"), "আপনার মোট খরচ (সব সময়)");
+  assert.equal(translate("bn", "Your share {amount}", { amount: "৳৫০০" }), "আপনার ভাগ ৳৫০০");
+  ok("personal total: 2-of-3 split +500/+500/+0, all-split, payer-not-participant, dues unchanged");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

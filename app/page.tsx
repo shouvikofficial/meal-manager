@@ -36,6 +36,13 @@ const cleanPhoneInput = (raw: string): string =>
   toEnglishDigits(raw).replace(/[^0-9+\\s-]/g, "");
 const cleanCodeInput = (raw: string): string => toEnglishDigits(raw);
 const todayStr = () => new Date().toLocaleDateString("en-CA");
+/* Personal total expense = only my own shares. A purchase split
+   between 2 of 3 members adds half to those two, nothing to the
+   third. Flat totals are shown only as a labelled secondary. */
+const shareOf = (e: any, memberId: string): number =>
+  e.shares?.find((x: any) => x.memberId === memberId)?.shareCents ?? 0;
+const shareTotal = (expenses: any[], memberId: string): number =>
+  expenses.reduce((sum: number, e: any) => sum + shareOf(e, memberId), 0);
 
 const NAV = [
   { id: "home", label: "Home", icon: "home" },
@@ -1676,9 +1683,9 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
       <PageHead title={t("Hello, {name}", { name: view.me.name })} sub={t("Here is your flat money today.")} />
       <div className="grid">
         <div className="card stat hero">
-          <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">{t("Total spent (all time)")}</span></div>
-          <div className="big">{money(view.totalSpentCents)}</div>
-          <div className="stat-note">{t("No monthly reset. The total keeps going.")}</div>
+          <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">{t("Your total spent (all time)")}</span></div>
+          <div className="big">{money(view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id))}</div>
+          <div className="stat-note">{t("Only purchases you are part of. Flat total {amount}.", { amount: money(view.flatTotalSpentCents ?? view.totalSpentCents) })}</div>
         </div>
         <div className="card stat">
           <div className="stat-top"><span className="stat-ico"><Icon name="scale" size={19} /></span><span className="muted">{t("Your money")}</span></div>
@@ -1739,7 +1746,10 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
             <Avatar name={m.name} />
             <div className="member-row-id">
               <b className="member-row-name">{m.name}</b>
-              {m.isMainAdmin ? <span className="pill admin">{t("Main manager")}</span> : m.isAdmin && <span className="pill admin">{t("Manager")}</span>}
+              <span className="member-row-sub">
+                {m.isMainAdmin ? <span className="pill admin">{t("Main manager")}</span> : m.isAdmin ? <span className="pill admin">{t("Manager")}</span> : null}
+                <span className="member-row-share">{t("Total {amount}", { amount: money(m.totalShareCents ?? shareTotal(view.expenses, m.id)) })}</span>
+              </span>
             </div>
             <div className="member-row-money"><BalanceText cents={m.balanceCents} /></div>
           </div>
@@ -2023,9 +2033,12 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
     (!q || e.product.toLowerCase().includes(q) || name(e.payerId).toLowerCase().includes(q)));
   const visible = filtered.slice(0, visibleCount);
   const thisMonth = todayStr().slice(0, 7);
-  const monthTotal = view.expenses
-    .filter((e: any) => (e.date || "").startsWith(thisMonth))
-    .reduce((s: number, e: any) => s + e.priceCents, 0);
+  const monthExpenses = view.expenses
+    .filter((e: any) => (e.date || "").startsWith(thisMonth));
+  const monthTotal = shareTotal(monthExpenses, view.me.id);
+  const myTotal = view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id);
+  const flatTotal = view.flatTotalSpentCents ?? view.totalSpentCents;
+  const myPurchaseCount = view.expenses.filter((e: any) => shareOf(e, view.me.id) > 0).length;
   const youPaid = view.expenses
     .filter((e: any) => e.payerId === view.me.id)
     .reduce((s: number, e: any) => s + e.priceCents, 0);
@@ -2036,11 +2049,11 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
     return date === today ? t("Today") : date === yesterday ? t("Yesterday") : fmtDate(date);
   };
   // Group the visible rows by date, recent first, with a day total.
-  const groups: { date: string; items: any[]; total: number }[] = [];
+  const groups: { date: string; items: any[]; total: number; myTotal: number }[] = [];
   for (const e of visible) {
     const g = groups.find((x) => x.date === e.date);
-    if (g) { g.items.push(e); g.total += e.priceCents; }
-    else groups.push({ date: e.date, items: [e], total: e.priceCents });
+    if (g) { g.items.push(e); g.total += e.priceCents; g.myTotal += shareOf(e, view.me.id); }
+    else groups.push({ date: e.date, items: [e], total: e.priceCents, myTotal: shareOf(e, view.me.id) });
   }
   // Bring the opened edit form into view so Save/Cancel are reachable
   // without hunting below the bottom bar.
@@ -2066,9 +2079,9 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
         <p>{t("Recent first. Search or filter by who paid.")}</p>
       </div>
       <div className="due-summary" role="status">
-        <div className="due-stat get"><span>{t("Total spent")}</span><b>{money(view.totalSpentCents)}</b>
-          <small>{t("{count} purchases", { count: view.expenses.length })}</small></div>
-        <div className="due-stat"><span>{t("This month")}</span><b>{money(monthTotal)}</b>
+        <div className="due-stat get"><span>{t("Your total spent")}</span><b>{money(myTotal)}</b>
+          <small>{t("{count} purchases · Flat {amount}", { count: myPurchaseCount, amount: money(flatTotal) })}</small></div>
+        <div className="due-stat"><span>{t("Your share this month")}</span><b>{money(monthTotal)}</b>
           <small>{fmtDate(todayStr()).replace(/^[0-9০-৯]+ /, "")}</small></div>
         <div className="due-stat wait"><span>{t("You paid")}</span><b>{money(youPaid)}</b>
           <small>{t("All time")}</small></div>
@@ -2103,7 +2116,9 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
               <section className="purchase-group" key={g.date} aria-label={dayLabel(g.date)}>
                 <div className="purchase-group-head">
                   <h3>{dayLabel(g.date)}</h3>
-                  <span>{money(g.total)}</span>
+                  <span>{g.myTotal === g.total
+                    ? t("Your share {amount}", { amount: money(g.myTotal) })
+                    : t("Your share {amount} · Flat {flat}", { amount: money(g.myTotal), flat: money(g.total) })}</span>
                 </div>
                 {g.items.map((e: any) => {
                   const splitIds = e.participants ?? e.shares.map((s: any) => s.memberId);
@@ -2114,7 +2129,9 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                       <div className="purchase-main">
                         <b title={e.product}>{e.product}</b>
                         <span title={t("Paid by {name}", { name: name(e.payerId) })}>
-                          {name(e.payerId)} · {t("Each {amount}", { amount: money(e.shares[0]?.shareCents ?? 0) })}
+                          {name(e.payerId)} · {shareOf(e, view.me.id) > 0
+                            ? t("Your share {amount}", { amount: money(shareOf(e, view.me.id)) })
+                            : t("You are not in this split")}
                           {subset
                             ? t(" · Split: {names}", { names: splitIds.map((id: string) => name(id)).join(", ") })
                             : t(" · {count} people", { count: splitIds.length })}
@@ -2609,23 +2626,27 @@ function Monthly({ view, name }: any) {
     return d.getFullYear() === ym.y && d.getMonth() === ym.m;
   }), [view.expenses, ym]);
   const byDay = useMemo(() => {
-    const map: Record<number, { total: number; items: any[] }> = {};
+    const map: Record<number, { total: number; myTotal: number; items: any[] }> = {};
     for (const e of monthExpenses) {
       const day = new Date(e.date + "T12:00:00").getDate();
-      map[day] = map[day] ?? { total: 0, items: [] };
-      map[day].total += e.priceCents; map[day].items.push(e);
+      map[day] = map[day] ?? { total: 0, myTotal: 0, items: [] };
+      map[day].total += e.priceCents;
+      map[day].myTotal += shareOf(e, view.me.id);
+      map[day].items.push(e);
     }
     return map;
-  }, [monthExpenses]);
+  }, [monthExpenses, view.me.id]);
   const monthTotal = monthExpenses.reduce((s: number, e: any) => s + e.priceCents, 0);
+  const myMonthTotal = shareTotal(monthExpenses, view.me.id);
+  const myMonthCount = monthExpenses.filter((e: any) => shareOf(e, view.me.id) > 0).length;
   const activeMembers = view.members.filter((m: any) => m.active);
-  const eachShare = activeMembers.length ? Math.round(monthTotal / activeMembers.length) : 0;
   const paidBy = activeMembers.map((m: any) => ({
     member: m,
     paid: monthExpenses.filter((e: any) => e.payerId === m.id)
       .reduce((s: number, e: any) => s + e.priceCents, 0),
-  })).sort((x: any, y: any) => y.paid - x.paid);
-  const maxPaid = Math.max(1, ...paidBy.map((x: any) => x.paid));
+    share: shareTotal(monthExpenses, m.id),
+  })).sort((x: any, y: any) => y.share - x.share);
+  const maxShare = Math.max(1, ...paidBy.map((x: any) => x.share));
   const topItems = useMemo(() => {
     const map = new Map<string, { label: string; count: number; total: number }>();
     for (const e of monthExpenses) {
@@ -2664,16 +2685,16 @@ function Monthly({ view, name }: any) {
         </div>
         <div className="month-stats">
           <div className="month-stat hero">
-            <span>{t("Spent this month")}</span><b>{money(monthTotal)}</b>
+            <span>{t("Your total this month")}</span><b>{money(myMonthTotal)}</b>
           </div>
           <div className="month-stat">
-            <span>{t("Each person share")}</span><b>{money(eachShare)}</b>
+            <span>{t("Flat total this month")}</span><b>{money(monthTotal)}</b>
           </div>
           <div className="month-stat">
-            <span>{t("Purchases")}</span><b>{num(monthExpenses.length)}</b>
+            <span>{t("Your purchases")}</span><b>{num(myMonthCount)}</b>
           </div>
         </div>
-        <p className="month-alltime">{t("Total spent all time:")} <b>{money(view.totalSpentCents)}</b></p>
+        <p className="month-alltime">{t("Your total spent all time:")} <b>{money(view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id))}</b> {t("· Flat total {amount}", { amount: money(view.flatTotalSpentCents ?? view.totalSpentCents) })}</p>
       </div>
       <div className="month-layout">
         <div className="month-col">
@@ -2686,12 +2707,12 @@ function Monthly({ view, name }: any) {
                 const info = byDay[day];
                 return (
                   <button key={day} onClick={() => setPickedDay(day)}
-                    aria-label={`${num(day)} ${monthLabel}${info ? t(", spent {amount}", { amount: money(info.total) }) : ""}`}
+                    aria-label={`${num(day)} ${monthLabel}${info ? t(", your share {amount}, flat total {flat}", { amount: money(info.myTotal), flat: money(info.total) }) : ""}`}
                     className={"cal-day" + (isThisMonth && day === now.getDate() ? " today" : "") + (pickedDay === day ? " picked" : "")}>
                     <span className="cal-num">{num(day)}</span>
-                    {info && <><span className="cal-total">{info.total >= 100000
-                      ? num(`৳${(info.total / 100000).toFixed(1).replace(/\.0$/, "")}k`)
-                      : money(info.total)}</span><span className="cal-dot" /></>}
+                    {info && <><span className="cal-total">{info.myTotal >= 100000
+                      ? num(`৳${(info.myTotal / 100000).toFixed(1).replace(/\.0$/, "")}k`)
+                      : money(info.myTotal)}</span><span className="cal-dot" /></>}
                   </button>
                 );
               })}
@@ -2701,39 +2722,50 @@ function Monthly({ view, name }: any) {
             <div className="card month-card">
               <div className="month-day-head">
                 <h2>{num(pickedDay)} {monthLabel}</h2>
-                {picked && <b>{money(picked.total)}</b>}
+                {picked && <b>{picked.myTotal === picked.total
+                  ? t("Your share {amount}", { amount: money(picked.myTotal) })
+                  : t("Your share {amount} · Flat {flat}", { amount: money(picked.myTotal), flat: money(picked.total) })}</b>}
               </div>
               {!picked && <p className="month-empty">{t("Nothing bought this day.")}</p>}
-              {picked?.items.map((e: any) => (
+              {picked?.items.map((e: any) => {
+                const splitIds = e.participants ?? e.shares.map((x: any) => x.memberId);
+                return (
                 <div className="month-item-row" key={e.id}>
                   <Avatar name={name(e.payerId)} />
                   <div className="month-item-id">
                     <b>{e.product}</b>
-                    <span>{t("Paid by {name}", { name: name(e.payerId) })}</span>
+                    <span>{t("Paid by {name}", { name: name(e.payerId) })} · {shareOf(e, view.me.id) > 0
+                      ? t("Your share {amount}", { amount: money(shareOf(e, view.me.id)) })
+                      : t("You are not in this split")}
+                      {splitIds.length < activeMembers.length
+                        ? t(" · Split: {names}", { names: splitIds.map((id: string) => name(id)).join(", ") })
+                        : t(" · {count} people", { count: splitIds.length })}</span>
                   </div>
                   <b className="month-item-amount">{money(e.priceCents)}</b>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
         <div className="month-col">
           <div className="card month-card">
             <div className="card-head"><div><h2>{t("This month, person by person")}</h2>
-            <p className="sub">{t("How much each flatmate paid this month.")}</p></div></div>
-            {paidBy.map(({ member: m, paid }: any) => (
+            <p className="sub">{t("Each flatmate's total expense (own share) and money paid this month.")}</p></div></div>
+            {paidBy.map(({ member: m, paid, share }: any) => (
               <div className="month-person" key={m.id}>
                 <Avatar name={m.name} />
                 <div className="month-person-id">
                   <div className="month-person-top">
                     <b>{m.name}</b>
                     <span className="month-person-money">
-                      <span>{t("Paid this month")}</span> <b>{money(paid)}</b>
+                      <span>{t("Total expense")}</span> <b>{money(share)}</b>
                     </span>
                   </div>
+                  <div className="month-person-sub">{t("Paid this month")} {money(paid)}</div>
                   <div className="month-bar" role="img"
-                    aria-label={t("{name} paid {percent}% of this month", { name: m.name, percent: monthTotal ? Math.round(paid / monthTotal * 100) : 0 })}>
-                    <span style={{ width: `${Math.round(paid / maxPaid * 100)}%` }} />
+                    aria-label={t("{name} total expense {percent}% of this month", { name: m.name, percent: monthTotal ? Math.round(share / monthTotal * 100) : 0 })}>
+                    <span style={{ width: `${Math.round(share / maxShare * 100)}%` }} />
                   </div>
                 </div>
               </div>
@@ -2741,7 +2773,7 @@ function Monthly({ view, name }: any) {
           </div>
           <div className="card month-card">
             <div className="card-head"><div><h2>{t("Top items this month")}</h2>
-            <p className="sub">{t("Where the money went most.")}</p></div></div>
+            <p className="sub">{t("Flat total for each item this month.")}</p></div></div>
             {topItems.length === 0 && <p className="month-empty">{t("No purchase this month yet.")}</p>}
             {topItems.map((item, i) => (
               <div className="month-top-row" key={item.label + i}>
