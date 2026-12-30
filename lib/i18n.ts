@@ -722,6 +722,26 @@ export const BN: Record<string, string> = {
   "A flatmate can remind you about due money, or to confirm a payment you got. Only these manual reminders will come.":
     "ফ্ল্যাটমেট বাকি টাকার কথা, অথবা পাওয়া পেমেন্ট নিশ্চিত করতে মনে করিয়ে দিতে পারবে। শুধু এই নিজে পাঠানো মনে করানোই যাবে।",
 
+  // first-time guided tour
+  "Guide tour": "গাইড ট্যুর",
+  "Step {step} of {total}": "ধাপ {step} / {total}",
+  "Skip tour": "গাইড বাদ দিন",
+  "Next": "পরেরটা",
+  "Got it": "বুঝেছি",
+  "Show the guide tour again": "গাইড ট্যুর আবার দেখুন",
+  "Here you see who will pay whom. Tap Pay to pay your due money.":
+    "এখানে দেখবেন কে কাকে টাকা দেবে। বাকি টাকা দিতে দিন-এ ট্যাপ করুন।",
+  "Add a purchase": "কেনাকাটা যোগ করুন",
+  "Tap the big Add button, write what you bought and the price. It splits between flatmates by itself.":
+    "বড় যোগ বাটনে ট্যাপ করে কী কিনেছেন ও দাম লিখুন। ফ্ল্যাটমেটদের মধ্যে নিজে নিজেই ভাগ হয়ে যাবে।",
+  "See all purchases": "সব কেনাকাটা দেখুন",
+  "Every purchase is here, day by day. Search, or edit and delete your own entries.":
+    "সব কেনাকাটা এখানে দিন অনুযায়ী আছে। খুঁজুন, বা নিজের এন্ট্রি বদলান ও মুছুন।",
+  "Pay your due here. It is finished only when the receiver taps “I got the money”.":
+    "এখান থেকে বাকি টাকা দিন। যিনি টাকা পাবেন তিনি “আমি টাকা পেয়েছি” ট্যাপ করলেই শেষ হবে।",
+  "Your account, bKash / Nagad numbers, notifications and help are in More.":
+    "আপনার অ্যাকাউন্ট, bKash / Nagad নম্বর, নোটিফিকেশন ও সাহায্য আরও-তে আছে।",
+
   // how to use + privacy & security (More)
   "How to use": "কিভাবে ব্যবহার করবেন",
   "Privacy & Security": "গোপনীয়তা ও নিরাপত্তা",

@@ -2288,6 +2288,74 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .notif-prompt-card .install-text span{font-size:12.5px}
 }
 
+
+/* First-time guided tour: spotlight cutout — four dim/blur panels
+   around the target hole, gold ring, tooltip card with arrow.
+   Lightweight, no library; rect transitions glide between steps. */
+.tour-root{position:fixed;inset:0;z-index:80;touch-action:none;
+  animation:modalFade .3s ease-out both}
+.tour-dim{position:fixed;background:rgba(5,31,22,.58);
+  backdrop-filter:blur(3.5px) saturate(1.1);
+  -webkit-backdrop-filter:blur(3.5px) saturate(1.1);
+  transition:top .45s cubic-bezier(.22,1,.36,1),left .45s cubic-bezier(.22,1,.36,1),
+    width .45s cubic-bezier(.22,1,.36,1),height .45s cubic-bezier(.22,1,.36,1)}
+.tour-ring{position:fixed;border-radius:18px;pointer-events:none;
+  border:2.5px solid #e9b13d;
+  box-shadow:0 0 0 4px rgba(233,177,61,.28),0 0 34px 6px rgba(233,177,61,.45),
+    inset 0 0 0 1px rgba(255,255,255,.35);
+  transition:top .45s cubic-bezier(.22,1,.36,1),left .45s cubic-bezier(.22,1,.36,1),
+    width .45s cubic-bezier(.22,1,.36,1),height .45s cubic-bezier(.22,1,.36,1);
+  animation:tour-pulse 1.8s ease-in-out infinite}
+@keyframes tour-pulse{
+  0%,100%{box-shadow:0 0 0 4px rgba(233,177,61,.28),0 0 30px 4px rgba(233,177,61,.4),inset 0 0 0 1px rgba(255,255,255,.35)}
+  50%{box-shadow:0 0 0 7px rgba(233,177,61,.16),0 0 44px 10px rgba(233,177,61,.55),inset 0 0 0 1px rgba(255,255,255,.35)}}
+.tour-card{position:fixed;padding:16px 16px 14px;background:#fff;
+  border:1.5px solid var(--brand-soft-2);border-radius:20px;
+  box-shadow:0 28px 56px -18px rgba(7,46,35,.55),var(--shadow);
+  animation:tour-card-in .38s cubic-bezier(.22,1,.36,1) both}
+@keyframes tour-card-in{from{opacity:0;transform:translateY(10px) scale(.98)}
+  to{opacity:1;transform:none}}
+.tour-arrow{position:absolute;width:14px;height:14px;background:#fff;
+  transform:rotate(45deg);border-radius:3px}
+.tour-card.below .tour-arrow{top:-8px;border-top:1.5px solid var(--brand-soft-2);
+  border-left:1.5px solid var(--brand-soft-2)}
+.tour-card.above .tour-arrow{bottom:-8px;border-bottom:1.5px solid var(--brand-soft-2);
+  border-right:1.5px solid var(--brand-soft-2)}
+.tour-head{display:flex;align-items:center;gap:11px}
+.tour-ico{flex:none;width:44px;height:44px;border-radius:14px;
+  display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(145deg,var(--brand-2),var(--brand-dark));
+  color:#ffd98a;box-shadow:0 10px 20px -8px rgba(7,92,69,.8)}
+.tour-head-text{display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.3}
+.tour-head-text b{font-size:16.5px;font-weight:850;color:var(--brand-deep)}
+.tour-head-text span{font-size:12px;font-weight:700;color:var(--gold);
+  letter-spacing:.02em}
+.tour-skip{flex:none;border:0;background:none;cursor:pointer;
+  padding:8px 6px;font:inherit;font-size:13px;font-weight:650;
+  color:var(--muted);border-radius:10px;white-space:nowrap}
+.tour-skip:hover{color:var(--ink);background:var(--brand-soft)}
+.tour-text{margin-top:10px;font-size:14px;line-height:1.6;color:var(--ink-2)}
+.tour-foot{display:flex;align-items:center;justify-content:space-between;
+  gap:12px;margin-top:14px}
+.tour-dots{display:flex;gap:6px;align-items:center}
+.tour-dots i{width:7px;height:7px;border-radius:999px;background:var(--line-strong);
+  transition:all .3s ease}
+.tour-dots i.done{background:var(--brand-soft-2)}
+.tour-dots i.on{width:22px;background:linear-gradient(90deg,var(--brand),#e9b13d)}
+.tour-btns{display:flex;gap:8px;align-items:center}
+.btn.tour-btn{min-height:44px;padding:0 18px;font-size:14.5px;font-weight:800;
+  border-radius:13px;display:inline-flex;align-items:center;gap:5px}
+.btn.tour-next{box-shadow:0 12px 24px -10px rgba(12,122,92,.85),
+  inset 0 1px 0 rgba(255,255,255,.25)}
+.info-tour-btn{width:100%;min-height:52px;margin-top:14px;font-size:15px;
+  font-weight:800;border-radius:15px;display:flex;align-items:center;
+  justify-content:center;gap:8px;
+  box-shadow:0 14px 26px -12px rgba(12,122,92,.8),inset 0 1px 0 rgba(255,255,255,.25)}
+@media(prefers-reduced-motion:reduce){
+  .tour-root,.tour-card{animation:none}
+  .tour-ring{animation:none}
+  .tour-dim,.tour-ring,.tour-dots i{transition:none}}
+
 /* Due row phone: keep normal names readable beside pill+amount+Remind */
 @media(max-width:767px){
   .due-row.compact{grid-template-columns:0 minmax(0,1fr) auto auto 78px;column-gap:5px}
@@ -2738,7 +2806,7 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 
 /* ---------- More: How to use + Privacy & Security ----------
    Two slim menu rows on More open compact accordion pages. */
-.more2-info{display:grid;grid-template-columns:1fr 1fr;padding:6px}
+.more2-info{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:6px;align-items:stretch}
 .more2-info-row{display:flex;align-items:center;gap:9px;min-width:0;text-align:left;
   border:0;background:transparent;border-radius:15px;padding:8px 8px}
 .more2-info-row+.more2-info-row{border-left:1px solid var(--line);border-radius:0}
@@ -2747,7 +2815,7 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 .tone-help{background:#fdf3df;border-color:#f0dfba;color:#8a6414}
 .tone-privacy{background:#e8f3ee;border-color:#cfe6da;color:var(--brand-dark)}
 .more2-info-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;line-height:1.3}
-.more2-info-text b{font-size:13.5px;font-weight:800}
+.more2-info-text b{font-size:13.5px;font-weight:800;line-height:1.3;overflow-wrap:break-word}
 .more2-info-text span{font-size:11px;color:var(--muted)}
 .info-page{max-width:560px;margin:0 auto}
 .info-head{display:flex;align-items:center;gap:11px;margin:2px 0 12px}
@@ -3068,8 +3136,15 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .install-progress i{animation-duration:2.4s}}
 .payment-actions .btn.due-remind.confirm-remind{flex:none;min-width:128px}
 @media(max-width:767px){
-  .more-page .more2-info-text b{white-space:nowrap;font-size:12px}
-  .more-page .more2-info-row{gap:6px;padding:4px 5px}
+  /* BN titles are long: wrap inside their own half, never spill
+     into the other box. Both halves equal, text vertically centred. */
+  .more-page .more2-info-text b{white-space:normal;font-size:12px;line-height:1.32;
+    overflow-wrap:break-word}
+  .more-page .more2-info-row{gap:6px;padding:5px 6px;min-width:0;overflow:hidden}
+}
+@media(max-width:380px){
+  .more-page .more2-info-text b{font-size:11.5px}
+  .more-page .more2-info-row{gap:5px;padding:5px 5px}
 }
 
 /* Remind countdown clarity: two-line cooling button — small

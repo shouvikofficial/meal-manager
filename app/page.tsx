@@ -128,6 +128,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   book: <><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z" /><path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H19v3H6.5A1.5 1.5 0 0 1 5 19.5z" /><path d="M9 7.5h6" /></>,
   lock: <><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /><path d="M12 15v2" /></>,
   eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>,
+  play: <path d="M8 5.5v13l11-6.5z" />,
   eyeOff: <><path d="m4 4 16 16" /><path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3.2 3.7M6.1 8A16.9 16.9 0 0 0 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.7" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
@@ -430,11 +431,21 @@ const NOTIF_OLD_KEYS = [
   "flat-manager-notif-dismissed-at",
   "flat-manager-notif-dismissed-at-v2",
 ];
-function NotificationPrompt({ view, act, busy, show, ready }: any) {
+function NotificationPrompt({ view, act, busy, show, ready, onResolved, onShowChange }: any) {
   const [visible, setVisible] = useState(false);
   const [working, setWorking] = useState(false);
   const checkedRef = useRef(false);
+  const resolvedRef = useRef(false);
   const publicKey: string | null = view.pushPublicKey ?? null;
+  /* The guided tour waits for this prompt: resolved = it will not
+     show (or was skipped/allowed), so the two never stack. */
+  const resolve = useCallback(() => {
+    if (resolvedRef.current) return;
+    resolvedRef.current = true;
+    onResolved?.();
+  }, [onResolved]);
+  useEffect(() => { onShowChange?.(visible); }, [visible, onShowChange]);
+  useEffect(() => { if (ready && !publicKey) resolve(); }, [ready, publicKey, resolve]);
 
   useEffect(() => {
     if (!ready || checkedRef.current || !publicKey) return;
@@ -449,19 +460,19 @@ function NotificationPrompt({ view, act, busy, show, ready }: any) {
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
       const standalone = window.matchMedia("(display-mode: standalone)").matches ||
         (navigator as any).standalone === true;
-      if (isIos && !standalone) return; // install first
+      if (isIos && !standalone) { resolve(); return; } // install first
       if (!("serviceWorker" in navigator) || !("PushManager" in window) ||
-          !("Notification" in window)) return;
+          !("Notification" in window)) { resolve(); return; }
       /* Only blocked suppresses. Permission "granted" but no
          subscription (e.g. allowed earlier, never subscribed, or
          the subscription was cleared) must still see the prompt. */
-      if (Notification.permission === "denied") return;
+      if (Notification.permission === "denied") { resolve(); return; }
       try {
         const reg = await Promise.race([
           navigator.serviceWorker.ready,
           new Promise<null>((r) => setTimeout(() => r(null), 3000)),
         ]);
-        if (reg && await reg.pushManager.getSubscription()) return; // already on
+        if (reg && await reg.pushManager.getSubscription()) { resolve(); return; } // already on
       } catch { /* cannot tell: still offer, Allow will surface errors */ }
       setVisible(true);
     })();
@@ -469,7 +480,7 @@ function NotificationPrompt({ view, act, busy, show, ready }: any) {
 
   /* Skip closes this view only; next refresh/open shows it again
      until notifications are turned on. */
-  const skip = useCallback(() => setVisible(false), []);
+  const skip = useCallback(() => { setVisible(false); resolve(); }, [resolve]);
   const allow = async () => {
     setWorking(true);
     try {
@@ -480,8 +491,9 @@ function NotificationPrompt({ view, act, busy, show, ready }: any) {
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(publicKey as string) as BufferSource,
       });
-      if (await act("savePushSubscription", { subscription: sub.toJSON() }))
-        setVisible(false);
+      if (await act("savePushSubscription", { subscription: sub.toJSON() })) {
+        setVisible(false); resolve();
+      }
       else skip();
     } catch {
       show(t("Notifications could not be turned on. Please try again."), true);
@@ -512,6 +524,180 @@ function NotificationPrompt({ view, act, busy, show, ready }: any) {
         <button type="button" className="install-skip" onClick={skip}>
           {t("Skip")}
         </button>
+      </div>
+    </div>
+  );
+}
+
+/* First-time guided tour: five easy steps with a spotlight cutout
+   (the rest of the app dimmed + blurred), a gold ring on the target
+   and a small tooltip card. Shows once per device, after the
+   install modal and the notification prompt — never stacked with
+   them. Replay any time from More → How to use. No library: four
+   dim panels around the hole keep it light. */
+const TOUR_DONE_KEY = "flat-manager-tour-done-v1";
+const TOUR_STEPS = [
+  { target: "who-pay", icon: "swap", title: "Who will pay whom",
+    text: "Here you see who will pay whom. Tap Pay to pay your due money." },
+  { target: "add", icon: "plus", title: "Add a purchase",
+    text: "Tap the big Add button, write what you bought and the price. It splits between flatmates by itself." },
+  { target: "purchases", icon: "receipt", title: "See all purchases",
+    text: "Every purchase is here, day by day. Search, or edit and delete your own entries." },
+  { target: "due", icon: "wallet", title: "Due money",
+    text: "Pay your due here. It is finished only when the receiver taps “I got the money”." },
+  { target: "more", icon: "more", title: "More",
+    text: "Your account, bKash / Nagad numbers, notifications and help are in More." },
+] as const;
+
+function GuidedTour({ ready, replaySignal }: { ready: boolean; replaySignal: number }) {
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState(0);
+  const [rect, setRect] = useState<any>(null);
+  const startedRef = useRef(false);
+  const replaySeenRef = useRef(0);
+
+  const start = useCallback(() => { setStep(0); setRect(null); setOpen(true); }, []);
+  const finish = useCallback(() => {
+    try { localStorage.setItem(TOUR_DONE_KEY, "1"); } catch { /* private mode */ }
+    setOpen(false);
+  }, []);
+
+  /* First login on this device: start once everything else is done. */
+  useEffect(() => {
+    if (!ready || open || startedRef.current) return;
+    let done = false;
+    try { done = localStorage.getItem(TOUR_DONE_KEY) === "1"; } catch { /* offer it */ }
+    if (done) { startedRef.current = true; return; }
+    const id = setTimeout(() => { startedRef.current = true; start(); }, 450);
+    return () => clearTimeout(id);
+  }, [ready, open, start]);
+
+  /* Replay from How to use (goes Home first, then this fires). */
+  useEffect(() => {
+    if (replaySignal === 0 || replaySignal === replaySeenRef.current) return;
+    replaySeenRef.current = replaySignal;
+    const id = setTimeout(start, 450);
+    return () => clearTimeout(id);
+  }, [replaySignal, start]);
+
+  /* Measure the visible target (phone bottom nav or desktop
+     sidebar — whichever is on screen). Scroll it into view first
+     when needed, then keep the hole glued on resize/scroll. */
+  useEffect(() => {
+    if (!open) return;
+    let raf = 0;
+    let timer: any = null;
+    const find = () => {
+      const els = document.querySelectorAll(`[data-tour="${TOUR_STEPS[step].target}"]`);
+      for (const el of Array.from(els)) {
+        const r = (el as HTMLElement).getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return { el: el as HTMLElement, r };
+      }
+      return null;
+    };
+    const measure = () => {
+      const found = find();
+      if (!found) { setRect(null); return; }
+      const { r } = found;
+      const pad = step === 0 ? 6 : 8;
+      setRect({
+        top: Math.max(4, r.top - pad), left: Math.max(4, r.left - pad),
+        width: Math.min(window.innerWidth - 8, r.width + pad * 2),
+        height: r.height + pad * 2,
+        vw: window.innerWidth, vh: window.innerHeight,
+      });
+    };
+    const found = find();
+    if (found) {
+      const { el, r } = found;
+      const navH = window.innerWidth <= 767 ? 96 : 0;
+      if (r.top < 8 || r.bottom > window.innerHeight - navH) {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        timer = setTimeout(measure, 420);
+      }
+    }
+    measure();
+    const onMove = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); };
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+    return () => {
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
+      cancelAnimationFrame(raf);
+      if (timer) clearTimeout(timer);
+    };
+  }, [open, step]);
+
+  const next = useCallback(() => {
+    if (step >= TOUR_STEPS.length - 1) finish();
+    else setStep(step + 1);
+  }, [step, finish]);
+  const back = useCallback(() => setStep(Math.max(0, step - 1)), [step]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") finish();
+      else if (e.key === "ArrowRight") next();
+      else if (e.key === "ArrowLeft") back();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, finish, next, back]);
+
+  if (!open || !rect) return null;
+  const s = TOUR_STEPS[step];
+  const last = step === TOUR_STEPS.length - 1;
+  /* Tooltip: below the target when there is room, else above it
+     (bottom-nav targets). Kept fully inside the screen. */
+  const cardW = Math.min(340, rect.vw - 24);
+  const below = rect.top + rect.height + 190 < rect.vh;
+  const cardLeft = Math.min(Math.max(12, rect.left + rect.width / 2 - cardW / 2), rect.vw - cardW - 12);
+  const arrowLeft = Math.min(Math.max(22, rect.left + rect.width / 2 - cardLeft - 7), cardW - 36);
+  const cardStyle: React.CSSProperties = below
+    ? { top: rect.top + rect.height + 16, left: cardLeft, width: cardW }
+    : { bottom: rect.vh - rect.top + 16, left: cardLeft, width: cardW };
+  const dim = "tour-dim";
+  return (
+    <div className="tour-root" role="dialog" aria-modal="true"
+      aria-label={t("Guide tour")}>
+      <div className={dim} style={{ top: 0, left: 0, right: 0, height: rect.top }} />
+      <div className={dim} style={{ top: rect.top + rect.height, left: 0, right: 0, bottom: 0 }} />
+      <div className={dim} style={{ top: rect.top, left: 0, width: rect.left, height: rect.height }} />
+      <div className={dim} style={{ top: rect.top, left: rect.left + rect.width, right: 0, height: rect.height }} />
+      <div className="tour-ring" aria-hidden="true"
+        style={{ top: rect.top, left: rect.left, width: rect.width, height: rect.height }} />
+      <div className={"tour-card" + (below ? " below" : " above")} style={cardStyle} key={step}>
+        <span className="tour-arrow" aria-hidden="true" style={{ left: arrowLeft }} />
+        <div className="tour-head">
+          <span className="tour-ico"><Icon name={s.icon} size={20} /></span>
+          <div className="tour-head-text">
+            <b>{t(s.title)}</b>
+            <span>{t("Step {step} of {total}", { step: step + 1, total: TOUR_STEPS.length })}</span>
+          </div>
+          <button type="button" className="tour-skip" onClick={finish}>
+            {t("Skip tour")}
+          </button>
+        </div>
+        <p className="tour-text">{t(s.text)}</p>
+        <div className="tour-foot">
+          <span className="tour-dots" aria-hidden="true">
+            {TOUR_STEPS.map((_, i) => (
+              <i key={i} className={i === step ? "on" : i < step ? "done" : ""} />
+            ))}
+          </span>
+          <span className="tour-btns">
+            {step > 0 && (
+              <button type="button" className="btn ghost tour-btn" onClick={back}>
+                {t("Back")}
+              </button>
+            )}
+            <button type="button" className="btn tour-btn tour-next" onClick={next} autoFocus>
+              {last ? t("Got it") : t("Next")}
+              {!last && <Icon name="chevR" size={16} />}
+            </button>
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -569,6 +755,16 @@ export default function Page() {
   const [installShowing, setInstallShowing] = useState(false);
   const onInstallResolved = useCallback(() => setInstallResolved(true), []);
   const onInstallShowChange = useCallback((v: boolean) => setInstallShowing(v), []);
+  /* Guided tour runs last: after install modal + notification prompt. */
+  const [notifResolved, setNotifResolved] = useState(false);
+  const [notifShowing, setNotifShowing] = useState(false);
+  const onNotifResolved = useCallback(() => setNotifResolved(true), []);
+  const onNotifShowChange = useCallback((v: boolean) => setNotifShowing(v), []);
+  const [tourReplay, setTourReplay] = useState(0);
+  const replayTour = useCallback(() => {
+    setSection("home");
+    setTourReplay((n) => n + 1);
+  }, []);
   const [flatDialog, setFlatDialog] = useState<null | "switch" | "join" | "create">(null);
   /* Invite link (?invite=CODE): the same one-time code as Members.
      Kept in state (and in the URL until used/closed) so a refresh
@@ -849,6 +1045,7 @@ export default function Page() {
           {NAV.map((n) => (
             <button key={n.id} title={t(n.label)} aria-label={t(n.label)}
               aria-current={section === n.id ? "page" : undefined}
+              data-tour={n.id}
               className={`nav-btn nav-${n.id}` + (section === n.id ? " on" : "")}
               onClick={() => setSection(n.id)}>
               <span className="nav-ico"><Icon name={n.icon} /></span>
@@ -875,6 +1072,7 @@ export default function Page() {
             return (
               <button key={n.id} aria-label={t(n.label)}
                 aria-current={on ? "page" : undefined}
+                data-tour={n.id}
                 className={`phone-tab phone-tab-${n.id}` + (on ? " on" : "")}
                 onClick={() => setSection(n.id)}>
                 <span className="phone-tab-ico"><Icon name={n.icon} size={22} /></span>
@@ -928,7 +1126,7 @@ export default function Page() {
         {section === "monthly" && <Monthly view={effView} name={name} />}
         {section === "history" && <History view={effView} />}
         {section === "members" && <Members view={effView} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
-        {section === "help" && <InfoPage kind="help" go={setSection} />}
+        {section === "help" && <InfoPage kind="help" go={setSection} onReplayTour={replayTour} />}
         {section === "privacy" && <InfoPage kind="privacy" go={setSection} />}
         {section === "more" && <MorePage view={effView} act={act} busy={busy} show={show} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} askConfirm={askConfirm} lang={lang} setLang={setLang} managerMode={managerMode} setManagerMode={setManagerMode} />}
       </div></main>
@@ -942,7 +1140,11 @@ export default function Page() {
       )}
       <InstallPrompt onResolved={onInstallResolved} onShowChange={onInstallShowChange} />
       <NotificationPrompt view={view} act={act} busy={busy} show={show}
-        ready={installResolved && !installShowing && section === "home"} />
+        ready={installResolved && !installShowing && section === "home"}
+        onResolved={onNotifResolved} onShowChange={onNotifShowChange} />
+      <GuidedTour replaySignal={tourReplay}
+        ready={installResolved && !installShowing && notifResolved && !notifShowing
+          && section === "home" && !flatDialog && !confirmBox} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
       {resetCodeFor && (
@@ -2153,7 +2355,7 @@ const PRIVACY_ITEMS = [
     text: "A backup file has the flat's purchases, payments and history, so keep it safe. It never has passwords, bKash / Nagad numbers, or the invite code." },
 ] as const;
 
-function InfoPage({ kind, go }: any) {
+function InfoPage({ kind, go, onReplayTour }: any) {
   const help = kind === "help";
   const items = help ? HELP_ITEMS : PRIVACY_ITEMS;
   const [open, setOpen] = useState(0);
@@ -2189,6 +2391,11 @@ function InfoPage({ kind, go }: any) {
           );
         })}
       </div>
+      {help && onReplayTour && (
+        <button type="button" className="btn info-tour-btn" onClick={onReplayTour}>
+          <Icon name="play" size={17} />{t("Show the guide tour again")}
+        </button>
+      )}
       <p className="info-foot">{t(help
         ? "Still confused? Ask your flat manager — they can show you in one minute."
         : "Keep your password and invite code to yourself, and your flat stays safe.")}</p>
@@ -2263,7 +2470,7 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
           ))}
         </div>
       )}
-      <div className="card who-pay-card">
+      <div className="card who-pay-card" data-tour="who-pay">
         <div className="card-head who-pay-head">
           <span className="who-pay-ico" aria-hidden="true"><Icon name="swap" size={20} /></span>
           <h2>{t("Who will pay whom")}</h2>
