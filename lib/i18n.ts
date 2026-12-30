@@ -448,7 +448,6 @@ export const BN: Record<string, string> = {
   "Total spent all time:": "সব সময়ের মোট খরচ:",
   "Your total spent (all time)": "আপনার মোট খরচ (সব সময়)",
   "Only purchases you are part of. Flat total {amount}.": "শুধু যেসব কেনাকাটায় আপনি আছেন। ফ্ল্যাটের মোট {amount}।",
-  "Total {amount}": "মোট খরচ {amount}",
   "Your total spent": "আপনার মোট খরচ",
   "{count} purchases · Flat {amount}": "{count}টি কেনাকাটা · ফ্ল্যাট {amount}",
   "Your share this month": "এই মাসে আপনার ভাগ",

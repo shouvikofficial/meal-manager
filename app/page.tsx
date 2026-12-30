@@ -1753,7 +1753,7 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
               <b className="member-row-name">{m.name}</b>
               <span className="member-row-sub">
                 {m.isMainAdmin ? <span className="pill admin">{t("Main manager")}</span> : m.isAdmin ? <span className="pill admin">{t("Manager")}</span> : null}
-                <span className="member-row-share">{t("Total {amount}", { amount: money(m.totalShareCents ?? shareTotal(view.expenses, m.id)) })}</span>
+                <span className="member-row-share">{money(m.totalShareCents ?? shareTotal(view.expenses, m.id))}</span>
               </span>
             </div>
             <div className="member-row-money"><BalanceText cents={m.balanceCents} /></div>
