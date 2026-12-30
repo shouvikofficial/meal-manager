@@ -902,9 +902,22 @@ function AccountCard({ view, act, busy, confirmLogout }: any) {
   const [showChangePw, setShowChangePw] = useState(false);
   const [bkashInput, setBkashInput] = useState(view.me.bkashNumber ?? "");
   const [nagadInput, setNagadInput] = useState(view.me.nagadNumber ?? "");
+  // Saved numbers show as plain rows, no input boxes. Adding/editing
+  // first asks the login password (checked on the server); the same
+  // password is sent again with Save and cleared right after.
+  const [editingNumbers, setEditingNumbers] = useState(false);
+  const [showNumbersPw, setShowNumbersPw] = useState(false);
+  const [numbersPw, setNumbersPw] = useState("");
+  const [verifiedPw, setVerifiedPw] = useState("");
   const [curPw, setCurPw] = useState(""); const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
   const role = view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member";
+  const savedBkash = view.me.bkashNumber ?? "";
+  const savedNagad = view.me.nagadNumber ?? "";
+  const hasNumbers = !!(savedBkash || savedNagad);
+  const openNumbersPw = () => { setNumbersPw(""); setShowNumbersPw(true); };
+  const closeNumbersPw = () => { setShowNumbersPw(false); setNumbersPw(""); };
+  const cancelEditNumbers = () => { setEditingNumbers(false); setVerifiedPw(""); };
   return (
     <div className="account-card more-account-card">
       <div className="more-account-head">
@@ -916,34 +929,104 @@ function AccountCard({ view, act, busy, confirmLogout }: any) {
           <Icon name="mail" size={15} /><span>{view.me.email}</span>
         </div>
       )}
-      <div className="account-numbers more-account-numbers">
+      <div className={"account-numbers more-account-numbers" + (editingNumbers ? " editing" : "")}>
         <div className="account-numbers-head">
           <b>{t("Your bKash / Nagad numbers")}</b>
           <span>{t("Flatmates see your number when they pay you. Nobody else can see it.")}</span>
         </div>
-        <div className="account-numbers-grid">
-          <div>
-            <label htmlFor="bkash-number">{t("bKash")}</label>
-            <input id="bkash-number" aria-label={t("bKash number (if you want)")} value={bkashInput} inputMode="tel" autoComplete="tel"
-              placeholder="01712345678" onChange={(e) => setBkashInput(e.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="nagad-number">{t("Nagad")}</label>
-            <input id="nagad-number" aria-label={t("Nagad number (if you want)")} value={nagadInput} inputMode="tel" autoComplete="tel"
-              placeholder="01712345678" onChange={(e) => setNagadInput(e.target.value)} />
+        {!editingNumbers ? (
+          <>
+            <div className="more-saved-number">
+              <span>{t("bKash number")}</span>
+              {savedBkash
+                ? <b>{savedBkash}</b>
+                : <em>{t("Not saved yet")}</em>}
+            </div>
+            <div className="more-saved-number">
+              <span>{t("Nagad number")}</span>
+              {savedNagad
+                ? <b>{savedNagad}</b>
+                : <em>{t("Not saved yet")}</em>}
+            </div>
+            <button type="button" disabled={busy} onClick={openNumbersPw}
+              className={"btn more-account-save" + (hasNumbers ? " ghost" : "")}>
+              <Icon name={hasNumbers ? "edit" : "plus"} size={18} />
+              {t(hasNumbers ? "Edit numbers" : "Add bKash / Nagad numbers")}
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="more-number-field">
+              <label htmlFor="bkash-number">
+                <b>{t("bKash number")}</b><span>{t("(if you want)")}</span>
+              </label>
+              <input id="bkash-number" value={bkashInput} inputMode="tel" autoComplete="tel"
+                placeholder="01712345678" onChange={(e) => setBkashInput(e.target.value)} />
+            </div>
+            <div className="more-number-field">
+              <label htmlFor="nagad-number">
+                <b>{t("Nagad number")}</b><span>{t("(if you want)")}</span>
+              </label>
+              <input id="nagad-number" value={nagadInput} inputMode="tel" autoComplete="tel"
+                placeholder="01712345678" onChange={(e) => setNagadInput(e.target.value)} />
+            </div>
+            <button className="btn more-account-save" disabled={busy}
+              onClick={async () => {
+                if (await act("savePaymentNumbers",
+                  { bkashNumber: bkashInput, nagadNumber: nagadInput, password: verifiedPw })) {
+                  setEditingNumbers(false); setVerifiedPw("");
+                }
+              }}>
+              <Icon name="check" size={18} />{t("Save bKash / Nagad numbers")}
+            </button>
+            <button type="button" className="more-numbers-cancel" disabled={busy}
+              onClick={cancelEditNumbers}>{t("Cancel")}</button>
+          </>
+        )}
+      </div>
+      {showNumbersPw && (
+        <div className="modal-backdrop" onClick={closeNumbersPw}>
+          <div className="modal-card change-pw-modal" role="dialog" aria-modal="true"
+            aria-label={t("Write your login password")} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-ico"><Icon name="shield" size={26} /></div>
+            <h2 className="modal-title">{t("Write your login password")}</h2>
+            <p className="modal-msg">{t("For safety, write your login password. Then you can add or change your bKash / Nagad numbers.")}</p>
+            <label className="modal-label">{t("Your password")}</label>
+            <input type="password" value={numbersPw} autoComplete="current-password" autoFocus
+              placeholder={t("Write your password")}
+              onChange={(e) => setNumbersPw(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && numbersPw && !busy)
+                  document.getElementById("numbers-pw-continue")?.click();
+              }} />
+            <div className="modal-actions">
+              <button className="btn ghost" disabled={busy} onClick={closeNumbersPw}>{t("Cancel")}</button>
+              <button id="numbers-pw-continue" className="btn" disabled={busy || !numbersPw}
+                onClick={async () => {
+                  if (await act("verifyOwnPassword", { password: numbersPw })) {
+                    setVerifiedPw(numbersPw);
+                    setBkashInput(savedBkash); setNagadInput(savedNagad);
+                    closeNumbersPw(); setEditingNumbers(true);
+                  }
+                }}>{t("Continue")}</button>
+            </div>
           </div>
         </div>
-      </div>
-      <div className="more-account-actions">
-        <button className="btn small more-account-save" disabled={busy}
-          onClick={() => act("savePaymentNumbers", { bkashNumber: bkashInput, nagadNumber: nagadInput })}>
-          {t("Save")}
+      )}
+      <div className="more-account-menu">
+        <button type="button" className="more-account-row" disabled={busy}
+          onClick={() => setShowChangePw(true)}>
+          <span className="more-account-row-ico"><Icon name="shield" size={20} /></span>
+          <span className="more-account-row-text">
+            <b>{t("Change password")}</b>
+            <span>{t("Change the password you use to log in")}</span>
+          </span>
+          <span className="more-item-chev"><Icon name="chevR" size={18} /></span>
         </button>
-        <button className="btn ghost small" disabled={busy} onClick={() => setShowChangePw(true)}>
-          <Icon name="shield" size={16} />{t("Change password")}
-        </button>
-        <button className="btn small logout-btn" disabled={busy} onClick={confirmLogout}>
-          <Icon name="logout" size={16} />{t("Log out")}
+        <button type="button" className="more-account-row danger" disabled={busy} onClick={confirmLogout}>
+          <span className="more-account-row-ico"><Icon name="logout" size={20} /></span>
+          <span className="more-account-row-text"><b>{t("Log out")}</b></span>
+          <span className="more-item-chev"><Icon name="chevR" size={18} /></span>
         </button>
       </div>
       {showChangePw && (
@@ -1168,7 +1251,7 @@ function DueRow({ view, name, line, goPay }: any) {
 }
 
 /* Split between: All flatmates (normal, no extra taps) or Choose people. */
-function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, compact }: any) {
+function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, compact, hideLabel }: any) {
   const toggle = (id: string) => {
     if (selected.includes(id)) {
       if (selected.length === 1) return; // at least one person
@@ -1177,8 +1260,8 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, 
   };
   return (
     <>
-      <div className={compact ? "split-compact-row" : undefined}>
-      <label>{t("Split between")}</label>
+      <div className={(compact ? "split-compact-row" : "") + (hideLabel ? " split-no-label" : "")}>
+      {!hideLabel && <label>{t("Split between")}</label>}
       <div className="date-quick split-mode" role="group" aria-label={t("Split between")}>
         <button type="button" className={mode === "all" ? "on" : ""} onClick={() => setMode("all")}>
           {t("All flatmates")}
@@ -1257,74 +1340,93 @@ function AddPurchase({ view, act, busy, done }: any) {
         <p>{t("Tap a suggestion or write your own.")}</p>
       </div>
       <div className="add-layout">
-        <div className="card add-card compact">
-          <div className="add-item-price">
-            <div className="add-field add-field-item">
-              <label htmlFor="add-product">{t("What did you buy?")}</label>
-              <input id="add-product" value={product} autoComplete="off"
-                onChange={(e) => setProduct(e.target.value)} placeholder={t("Rice, Chicken, Oil")} />
+        <div className="card add-card compact buy-steps-card">
+          <section className="buy-step">
+            <div className="buy-step-head">
+              <span className="buy-step-num" aria-hidden="true">1</span>
+              <label htmlFor="add-product">
+                <b>{t("What did you buy?")}</b>
+                <span>{t("Tap a suggestion or write your own.")}</span>
+              </label>
             </div>
-            <div className="add-field add-field-price">
-              <label htmlFor="add-price">{t("Price")}</label>
-              <div className="price-wrap">
-                <span className="price-prefix" aria-hidden="true">৳</span>
-                <input id="add-price" type="number" inputMode="decimal" min="0" value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  placeholder="600" />
-              </div>
+            <input id="add-product" className="add-big-input" value={product} autoComplete="off"
+              onChange={(e) => setProduct(e.target.value)} placeholder={t("Rice, Chicken, Oil")} />
+            <div className="chip-row compact" aria-label={t(hasHistory ? "Most bought in your flat" : "Common items")}>
+              {suggestions.map((s) => (
+                <button type="button" key={s.name}
+                  className={"item-chip" + (product.trim().toLowerCase() === s.name.toLowerCase() ? " on" : "")}
+                  aria-pressed={product.trim().toLowerCase() === s.name.toLowerCase()}
+                  title={s.count > 0 ? t(s.count === 1 ? "Bought {count} time" : "Bought {count} times", { count: s.count }) : s.name}
+                  onClick={() => pick(s)}>
+                  <span>{s.name}</span>
+                </button>
+              ))}
             </div>
-          </div>
-          <div className="chip-row compact" aria-label={t(hasHistory ? "Most bought in your flat" : "Common items")}>
-            {suggestions.map((s) => (
-              <button type="button" key={s.name}
-                className={"item-chip" + (product.trim().toLowerCase() === s.name.toLowerCase() ? " on" : "")}
-                aria-pressed={product.trim().toLowerCase() === s.name.toLowerCase()}
-                title={s.count > 0 ? t(s.count === 1 ? "Bought {count} time" : "Bought {count} times", { count: s.count }) : s.name}
-                onClick={() => pick(s)}>
-                <span>{s.name}</span>
-              </button>
-            ))}
-          </div>
-          <p className="add-preview-line" role="status">
-            {each
-              ? t(splitCount === 1
-                  ? "Each person pays {amount} · split between {count} person"
-                  : "Each person pays {amount} · split between {count} people",
-                  { amount: each ?? "", count: splitCount })
-              : t(hasHistory ? "Most bought first. Write the price yourself."
-                : "Common items — tap one or write your own, then write the price.")}
-          </p>
+          </section>
 
-          <div className="add-row">
-            <label htmlFor={view.me.isAdmin ? "add-payer" : undefined}>{t("Who paid?")}</label>
-            {view.me.isAdmin ? (
-              <select id="add-payer" className="add-payer-select" value={payerId} onChange={(e) => {
-                setPayerId(e.target.value);
-                if (splitMode === "choose" && !selected.includes(e.target.value))
-                  setSelected([e.target.value, ...selected]);
-              }}>
-                {active.map((m: any) => <option key={m.id} value={m.id}>{m.id === view.me.id ? t("{name} (you)", { name: m.name }) : m.name}</option>)}
-              </select>
-            ) : (
-              <div className="paid-by-box compact">
-                <Avatar name={view.me.name} small />
-                <span>{t("Paid by you")} <b>({view.me.name})</b></span>
-              </div>
-            )}
-          </div>
-          <SplitChooser members={active} mode={splitMode} setMode={setSplitMode}
-            selected={selected} setSelected={setSelected} payerId={payerId} compact />
-          <div className="add-row add-date-row">
-            <label htmlFor="add-date">{t("Date")}</label>
-            <div className="date-quick compact" role="group" aria-label={t("Quick date")}>
-              <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>{t("Today")}</button>
-              <button type="button" className={date === yesterday ? "on" : ""} onClick={() => setDate(yesterday)}>{t("Yesterday")}</button>
+          <section className="buy-step">
+            <div className="buy-step-head">
+              <span className="buy-step-num" aria-hidden="true">2</span>
+              <label htmlFor="add-price">
+                <b>{t("How much did it cost?")}</b>
+                <span>{each
+                  ? t(splitCount === 1
+                      ? "Each person pays {amount} · split between {count} person"
+                      : "Each person pays {amount} · split between {count} people",
+                      { amount: each ?? "", count: splitCount })
+                  : t("Write the total price")}</span>
+              </label>
             </div>
-            <input id="add-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <div className="price-wrap add-price-wrap">
+              <span className="price-prefix" aria-hidden="true">৳</span>
+              <input id="add-price" className="add-big-input" type="number" inputMode="decimal" min="0" value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder="600" />
+            </div>
+          </section>
+
+          <section className="buy-step">
+            <div className="buy-step-head">
+              <span className="buy-step-num" aria-hidden="true">3</span>
+              <div className="buy-step-title">
+                <b>{t("Split between who?")}</b>
+                <span>{t("All flatmates, or choose some people")}</span>
+              </div>
+            </div>
+            <SplitChooser members={active} mode={splitMode} setMode={setSplitMode}
+              selected={selected} setSelected={setSelected} payerId={payerId} compact hideLabel />
+          </section>
+
+          <div className="add-extra">
+            <div className="add-row">
+              <label htmlFor={view.me.isAdmin ? "add-payer" : undefined}>{t("Who paid?")}</label>
+              {view.me.isAdmin ? (
+                <select id="add-payer" className="add-payer-select" value={payerId} onChange={(e) => {
+                  setPayerId(e.target.value);
+                  if (splitMode === "choose" && !selected.includes(e.target.value))
+                    setSelected([e.target.value, ...selected]);
+                }}>
+                  {active.map((m: any) => <option key={m.id} value={m.id}>{m.id === view.me.id ? t("{name} (you)", { name: m.name }) : m.name}</option>)}
+                </select>
+              ) : (
+                <div className="paid-by-box compact">
+                  <Avatar name={view.me.name} small />
+                  <span>{t("Paid by you")} <b>({view.me.name})</b></span>
+                </div>
+              )}
+            </div>
+            <div className="add-row add-date-row">
+              <label htmlFor="add-date">{t("Date")}</label>
+              <div className="date-quick compact" role="group" aria-label={t("Quick date")}>
+                <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>{t("Today")}</button>
+                <button type="button" className={date === yesterday ? "on" : ""} onClick={() => setDate(yesterday)}>{t("Yesterday")}</button>
+              </div>
+              <input id="add-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            </div>
           </div>
         </div>
 
-        <div className={"add-save-bar compact" + (saved ? " saved" : "")} role="status">
+        <div className={"add-save-bar compact add-save-stack" + (saved ? " saved" : "")} role="status">
           <div className="add-save-text">
             {saved ? (
               <><b>{t("Saved.")}</b><span>{t("{product} {amount} added for everyone.", { product: product.trim(), amount: priceNum > 0 ? money(Math.round(priceNum * 100)) : "" })}</span></>
@@ -1335,10 +1437,10 @@ function AddPurchase({ view, act, busy, done }: any) {
               <><b>{t("Almost ready")}</b><span>{t("Write item and price.")}</span></>
             )}
           </div>
-          <button className="btn add-save-btn" disabled={busy || saved} onClick={save}>
-            {saved ? <><Icon name="check" size={19} />{t("Saved")}</>
+          <button className="btn add-save-btn add-big-btn" disabled={busy || saved} onClick={save}>
+            {saved ? <><Icon name="check" size={21} />{t("Saved")}</>
               : busy ? "Saving…"
-              : <><Icon name="plus" size={19} />{t("Save purchase")}</>}
+              : <><Icon name="plus" size={21} />{t("Add this purchase")}</>}
           </button>
         </div>
       </div>

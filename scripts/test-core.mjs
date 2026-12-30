@@ -1110,9 +1110,19 @@ ok("history older than 2 months removed; money data stays");
     { memberId: qShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
   applyAction(q, null, "createAccount",
     { memberId: qShihan.id, email: "shihan-pay@example.com", password: "secret1", code: q.groups[0].inviteCode }, SETUP);
+  // Adding/editing numbers needs the login password, checked server-side
+  throws(() => applyAction(q, qShihan.id, "verifyOwnPassword",
+    { password: "wrong1" }, SETUP), "Wrong password");
+  assert(applyAction(q, qShihan.id, "verifyOwnPassword",
+    { password: "secret1" }, SETUP).message.includes("Password correct"));
+  throws(() => applyAction(q, qShihan.id, "savePaymentNumbers",
+    { bkashNumber: "01712345678", nagadNumber: "" }, SETUP), "Wrong password");
+  throws(() => applyAction(q, qShihan.id, "savePaymentNumbers",
+    { bkashNumber: "01712345678", nagadNumber: "", password: "wrong1" }, SETUP), "Wrong password");
+  assert.equal(publicView(q, qShihan).me.bkashNumber, null, "wrong password saves nothing");
   // Save with +880 / spaces: cleaned to 01XXXXXXXXX. Empty Nagad stays empty.
   applyAction(q, qShihan.id, "savePaymentNumbers",
-    { bkashNumber: "+880 1712-345678", nagadNumber: "" }, SETUP);
+    { bkashNumber: "+880 1712-345678", nagadNumber: "", password: "secret1" }, SETUP);
   let view = publicView(q, qShouvik);
   const shihanView = view.members.find((m) => m.id === qShihan.id);
   assert.equal(shihanView.bkashNumber, "01712345678", "same-flat member sees receiver bKash number");
@@ -1120,9 +1130,9 @@ ok("history older than 2 months removed; money data stays");
   assert.equal(publicView(q, qShihan).me.bkashNumber, "01712345678");
   // Validation: bad numbers refused, nothing saved
   throws(() => applyAction(q, qShihan.id, "savePaymentNumbers",
-    { bkashNumber: "12345", nagadNumber: "" }, SETUP), "correct bKash number");
+    { bkashNumber: "12345", nagadNumber: "", password: "secret1" }, SETUP), "correct bKash number");
   throws(() => applyAction(q, qShihan.id, "savePaymentNumbers",
-    { bkashNumber: "01712345678", nagadNumber: "02712345678" }, SETUP), "correct Nagad number");
+    { bkashNumber: "01712345678", nagadNumber: "02712345678", password: "secret1" }, SETUP), "correct Nagad number");
   assert.equal(publicView(q, qShouvik).members.find((m) => m.id === qShihan.id).bkashNumber,
     "01712345678", "failed save changes nothing");
   // Logged out: no numbers anywhere
@@ -1149,9 +1159,9 @@ ok("history older than 2 months removed; money data stays");
   assert(buildBackupCsv(q, qShouvik.id).includes("bKash"), "Excel backup shows method");
   assert(!buildBackupCsv(q, qShouvik.id).includes("01712345678"), "Excel backup has no numbers");
   // Clearing both numbers works
-  applyAction(q, qShihan.id, "savePaymentNumbers", { bkashNumber: "", nagadNumber: "" }, SETUP);
+  applyAction(q, qShihan.id, "savePaymentNumbers", { bkashNumber: "", nagadNumber: "", password: "secret1" }, SETUP);
   assert.equal(publicView(q, qShouvik).members.find((m) => m.id === qShihan.id).bkashNumber, null);
-  ok("bKash/Nagad: save+clean, validation, same-flat only visibility, method on payment/history/backup, numbers never in backup");
+  ok("bKash/Nagad: password-gated add/edit, save+clean, validation, same-flat only visibility, method on payment/history/backup, numbers never in backup");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

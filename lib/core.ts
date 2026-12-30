@@ -776,8 +776,20 @@ export function applyAction(
     };
   }
 
+  if (action === "verifyOwnPassword") {
+    // Gate for sensitive own-account edits (bKash/Nagad numbers):
+    // the edit fields open only after the login password checks out.
+    if (!checkPassword(String(args.password ?? ""), actor.passwordHash))
+      fail("Wrong password. Write your own login password.");
+    return { message: "Password correct. Now you can write your numbers." };
+  }
+
   if (action === "savePaymentNumbers") {
     // Own numbers only — nobody can write another flatmate's number.
+    // Adding or changing them always needs the login password again,
+    // checked here on the server; the password is never stored/logged.
+    if (!checkPassword(String(args.password ?? ""), actor.passwordHash))
+      fail("Wrong password. Write your own login password.");
     // Stored on the one account, mirrored to every membership.
     const bkashNumber = cleanBdNumber(args.bkashNumber, "bKash");
     const nagadNumber = cleanBdNumber(args.nagadNumber, "Nagad");

@@ -265,6 +265,11 @@ export const BN: Record<string, string> = {
   "Saved": "সংরক্ষিত",
   "Saving…": "সংরক্ষণ হচ্ছে…",
   "Save purchase": "কেনাকাটা সংরক্ষণ",
+  "How much did it cost?": "কত টাকা লেগেছে?",
+  "Write the total price": "মোট দাম লিখুন",
+  "Split between who?": "কার কার মধ্যে ভাগ হবে?",
+  "All flatmates, or choose some people": "সব ফ্ল্যাটমেট, অথবা কিছু মানুষ বেছে নিন",
+  "Add this purchase": "এই কেনাকাটা যোগ করুন",
 
   // Purchases
   "Recent first. Search or filter by who paid.":
@@ -362,6 +367,17 @@ export const BN: Record<string, string> = {
   "bKash number (if you want)": "bKash নম্বর (চাইলে)",
   "Nagad number (if you want)": "Nagad নম্বর (চাইলে)",
   "Save numbers": "নম্বর সংরক্ষণ করুন",
+  "bKash number": "bKash নম্বর",
+  "Nagad number": "Nagad নম্বর",
+  "(if you want)": "(চাইলে)",
+  "Save bKash / Nagad numbers": "bKash / Nagad নম্বর সংরক্ষণ করুন",
+  "Change the password you use to log in": "লগ ইন করার পাসওয়ার্ড বদলান",
+  "Not saved yet": "এখনো সংরক্ষণ করা হয়নি",
+  "Edit numbers": "নম্বর বদলান",
+  "Add bKash / Nagad numbers": "bKash / Nagad নম্বর যোগ করুন",
+  "Write your login password": "আপনার লগইন পাসওয়ার্ড লিখুন",
+  "For safety, write your login password. Then you can add or change your bKash / Nagad numbers.":
+    "নিরাপত্তার জন্য আপনার লগইন পাসওয়ার্ড লিখুন। তারপর bKash / Nagad নম্বর যোগ বা বদল করতে পারবেন।",
   "Note / bKash TrxID (if you want)": "নোট / bKash TrxID (চাইলে)",
   "Example: bKash TrxID 9HX7…": "উদাহরণ: bKash TrxID 9HX7…",
   "I paid": "আমি দিয়েছি",
@@ -502,6 +518,10 @@ const SERVER_EXACT: Record<string, string> = {
   "Password changed.": "পাসওয়ার্ড বদলেছে।",
   "Payment deleted.": "পেমেন্ট মুছে গেছে।",
   "bKash / Nagad numbers saved.": "bKash / Nagad নম্বর সংরক্ষিত হয়েছে।",
+  "Password correct. Now you can write your numbers.":
+    "পাসওয়ার্ড সঠিক। এখন নম্বর লিখতে পারবেন।",
+  "Wrong password. Write your own login password.":
+    "ভুল পাসওয়ার্ড। আপনার নিজের লগইন পাসওয়ার্ড লিখুন।",
   "Please choose Cash, bKash or Nagad.": "ক্যাশ, bKash অথবা Nagad বেছে নিন।",
   "Purchase deleted.": "কেনাকাটা মুছে গেছে।",
   "Purchase saved.": "কেনাকাটা সংরক্ষিত।",
