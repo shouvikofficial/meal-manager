@@ -95,6 +95,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   edit: <><path d="M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4z" /><path d="m14.5 6.5 3 3" /></>,
   copy: <><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5" /></>,
   more: <><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></>,
+  wifiOff: <><path d="m3 3 18 18" /><path d="M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 3.2-2.2M12 20h.01M19 13a10 10 0 0 0-8.5-3.4" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
@@ -109,10 +110,9 @@ function BrandMark({ size = 48 }: { size?: number }) {
     </span>
   );
 }
-function PageHead({ eyebrow, title, sub }: { eyebrow: string; title: React.ReactNode; sub: React.ReactNode }) {
+function PageHead({ title, sub }: { title: React.ReactNode; sub: React.ReactNode }) {
   return (
     <div className="page-head">
-      <span className="eyebrow">{eyebrow}</span>
       <h1>{title}</h1>
       <p className="sub">{sub}</p>
     </div>
@@ -123,6 +123,19 @@ function Empty({ icon, title, text }: { icon: string; title: string; text: strin
     <div className="empty">
       <div className="empty-ico"><Icon name={icon} size={27} /></div>
       <h3>{title}</h3><p>{text}</p>
+    </div>
+  );
+}
+
+/* Shown when there is no internet: last saved information, read-only. */
+function OfflineBanner() {
+  return (
+    <div className="offline-banner" role="status">
+      <span className="offline-ico"><Icon name="wifiOff" size={18} /></span>
+      <span className="offline-text">
+        <b>{t("No internet — showing last saved information")}</b>
+        <span>{t("You can look at everything. Changes need internet.")}</span>
+      </span>
     </div>
   );
 }
@@ -184,6 +197,7 @@ export default function Page() {
     } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const [offline, setOffline] = useState(false);
   const [payPrefill, setPayPrefill] = useState<any>(null);
   const [splashDone, setSplashDone] = useState(false);
   const [confirmBox, setConfirmBox] = useState<any>(null);
@@ -207,10 +221,45 @@ export default function Page() {
     toastTimer.current = setTimeout(() => setToast(null), error ? 5200 : 4200);
   };
   const load = useCallback(async () => {
-    const r = await fetch("/api/state", { cache: "no-store" });
-    setView(await r.json());
+    try {
+      const r = await fetch("/api/state", { cache: "no-store" });
+      const data = await r.json();
+      // The service worker marks answers served from its saved copy.
+      setOffline(!navigator.onLine || r.headers.get("x-flat-manager-offline") === "1" || data.offline === true);
+      setView(data);
+    } catch {
+      setOffline(true);
+      setView((v: any) => v ?? { me: null, adminNeedsSetup: false, offline: true });
+    }
   }, []);
   useEffect(() => { load(); }, [load]);
+  /* Offline support: lean service worker (public/sw.js) caches the app
+     shell and the last /api/state answer on this device only. */
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const register = () => {
+      navigator.serviceWorker
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .catch(() => { /* offline support is a bonus, never a blocker */ });
+    };
+    if (document.readyState === "complete") register();
+    else window.addEventListener("load", register, { once: true });
+  }, []);
+  useEffect(() => {
+    const goOffline = () => setOffline(true);
+    const goOnline = async () => {
+      setOffline(false);
+      await load();
+      show(t("Internet is back. Information is fresh now."));
+    };
+    window.addEventListener("offline", goOffline);
+    window.addEventListener("online", goOnline);
+    return () => {
+      window.removeEventListener("offline", goOffline);
+      window.removeEventListener("online", goOnline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load]);
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const t = setTimeout(() => setSplashDone(true), reduce ? 0 : 600);
@@ -218,6 +267,11 @@ export default function Page() {
   }, []);
 
   const act = useCallback(async (action: string, args: any = {}): Promise<any> => {
+    if (offline || !navigator.onLine) {
+      setOffline(true);
+      show(t("No internet. Changes need internet — please try again when internet is back."), true);
+      return false;
+    }
     setBusy(true);
     try {
       const r = await fetch("/api/action", {
@@ -229,14 +283,19 @@ export default function Page() {
       // After login / account creation always land on Home, whatever
       // section was open before logout.
       if (["login", "createAccount", "createFlat", "restoreAsNewFlat", "logout", "switchFlat", "joinAnotherFlat"].includes(action)) setSection("home");
+      if (action === "logout") {
+        // Forget the saved flat information on this device.
+        navigator.serviceWorker?.controller?.postMessage({ type: "clear-state" });
+      }
       setView(data.view);
       show(translateServerMessage(data.message, LANG));
       return data;
     } catch {
-      show(t("No internet connection. Please try again."), true);
+      setOffline(true);
+      show(t("No internet. Changes need internet — please try again when internet is back."), true);
       return false;
     } finally { setBusy(false); }
-  }, []);
+  }, [offline]);
 
   const confirmLogout = useCallback(async () => {
     if (await askConfirm({
@@ -258,12 +317,14 @@ export default function Page() {
   );
   if (!view.me) return (
     <>
+      {offline && <OfflineBanner />}
       <Auth view={view} act={act} busy={busy} lang={lang} setLang={setLang} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
     </>
   );
   if (view.me.mustChangePassword) return (
     <>
+      {offline && <OfflineBanner />}
       <SetNewPassword view={view} act={act} busy={busy} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
@@ -361,6 +422,7 @@ export default function Page() {
         </div>
       </aside>
       <main className="main">
+        {offline && <OfflineBanner />}
         {section === "home" && (
           <button type="button" className="phone-flat-bar" disabled={busy}
             aria-haspopup="dialog" onClick={() => setFlatDialog("switch")}>
@@ -1110,10 +1172,7 @@ function MorePage({ view, act, busy, go, setFlatDialog, confirmLogout, lang, set
   return (
     <div className="more-page">
       <div className="more-page-head">
-        <div>
-          <span className="eyebrow">{t("More")}</span>
-          <h1>{t("More")}</h1>
-        </div>
+        <h1>{t("More")}</h1>
         <LangToggle lang={lang} setLang={setLang} className="more" />
       </div>
       <div className="more-profile-card">
@@ -1171,7 +1230,7 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   return (
     <>
-      <PageHead eyebrow={view.flatName ?? t("Home")} title={t("Hello, {name}", { name: view.me.name })} sub={t("Here is your flat money today.")} />
+      <PageHead title={t("Hello, {name}", { name: view.me.name })} sub={t("Here is your flat money today.")} />
       <div className="grid">
         <div className="card stat hero">
           <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">{t("Total spent (all time)")}</span></div>
@@ -1376,10 +1435,7 @@ function AddPurchase({ view, act, busy, done }: any) {
   return (
     <>
       <div className="add-head">
-        <div>
-          <span className="eyebrow">{t("Add purchase")}</span>
-          <h1>{t("Add what you bought")}</h1>
-        </div>
+        <h1>{t("Add what you bought")}</h1>
         <p>{t("Tap a suggestion or write your own.")}</p>
       </div>
       <div className="add-layout">
@@ -1540,10 +1596,7 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
   return (
     <>
       <div className="add-head due-head">
-        <div>
-          <span className="eyebrow">{t("Purchases")}</span>
-          <h1>{t("Purchases")}</h1>
-        </div>
+        <h1>{t("Purchases")}</h1>
         <p>{t("Recent first. Search or filter by who paid.")}</p>
       </div>
       <div className="due-summary" role="status">
@@ -1815,24 +1868,21 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
   return (
     <>
       <div className="add-head due-head">
-        <div>
-          <span className="eyebrow">{t("Due money")}</span>
-          <h1>{t("Due money")}</h1>
-        </div>
+        <h1>{t("Due money")}</h1>
         <p>{t("A due clears only when the other person says: “I got the money.”")}</p>
       </div>
-      <div className="due-summary" role="status">
-        <div className="due-stat pay"><span>{t("You pay")}</span><b>{money(youPay)}</b></div>
-        <div className="due-stat get"><span>{t("You get")}</span><b>{money(youGet)}</b></div>
-        <div className="due-stat wait"><span>{t("Waiting")}</span><b>{money(waitingTotal)}</b>
+      <div className="due-summary due-summary-hero" role="status">
+        <div className="due-stat pay"><span className="due-stat-label"><Icon name="wallet" size={14} />{t("You pay")}</span><b>{money(youPay)}</b></div>
+        <div className="due-stat get"><span className="due-stat-label"><Icon name="check" size={14} />{t("You get")}</span><b>{money(youGet)}</b></div>
+        <div className="due-stat wait"><span className="due-stat-label"><Icon name="clock" size={14} />{t("Waiting")}</span><b>{money(waitingTotal)}</b>
           <small>{waitingForMe > 0 ? t("{count} to confirm", { count: waitingForMe })
             : t(waitingMine.length > 0 ? "To confirm" : "Nothing waiting")}</small></div>
       </div>
-      <div className="card due-card">
-        <div className="card-head compact"><div>
+      <div className="card due-card who-pay-card">
+        <div className="card-head who-pay-head">
+          <span className="who-pay-ico" aria-hidden="true"><Icon name="swap" size={20} /></span>
           <h2>{t("Who will pay whom")}</h2>
-          <p className="sub">{t("Tap Pay on your due. The receiver is filled in for you.")}</p>
-        </div></div>
+        </div>
         {view.dues.length === 0 && <Empty icon="check" title={t("All settled")} text={t("Nobody has any due. Great — the flat money is fully clear.")} />}
         {view.dues.map((d: any, i: number) => (
           <DueRow key={i} view={view} name={name} line={d}
@@ -2043,7 +2093,7 @@ function Monthly({ view, name }: any) {
   const monthLabel = num(first.toLocaleDateString(dateLocale(), { month: "long", year: "numeric" }));
   return (
     <>
-      <PageHead eyebrow={t("Monthly")} title={t("Monthly")}
+      <PageHead title={t("Monthly")}
         sub={t("No monthly reset. Totals keep going. Tap a day to see that day's purchases.")} />
       <div className="month-summary">
         <div className="month-nav">
@@ -2159,22 +2209,263 @@ function Monthly({ view, name }: any) {
   );
 }
 
+/* History rows: the server stores one easy-English sentence per change
+   (who did what, with amounts and old → new values). The page reads
+   that sentence back into a compact row — icon, who did what, amount
+   on the right, time — and translates the known sentences in Bangla.
+   Unknown/old sentences still show in full, never hidden. */
+type HistoryKind = "purchase" | "payment" | "member";
+type HistoryChange = { label: string; from: string; to: string };
+const HISTORY_AMOUNT = "(৳[0-9,]+(?:\\.[0-9]+)?)";
+function historyInfo(text: string): {
+  kind: HistoryKind; icon: string; tone: string;
+  title: string; detail: string; amount: string; changes: HistoryChange[];
+} {
+  const base = { detail: "", amount: "", changes: [] as HistoryChange[] };
+  let m: RegExpMatchArray | null;
+  // Purchase added
+  m = text.match(new RegExp(`^(.+?) added (.+?) ${HISTORY_AMOUNT} \\(paid by (.+?)\\)\\.(?: Split between (.+?)\\.)? Each person pays ${HISTORY_AMOUNT}\\.$`));
+  if (m) return { ...base, kind: "purchase", icon: "receipt", tone: "purchase",
+    title: t("{name} added {product}", { name: m[1], product: m[2] }),
+    detail: t("Paid by {name}", { name: m[4] }) + " · " +
+      t("Each person pays {amount}", { amount: num(m[6]) }) +
+      (m[5] ? " · " + t("Split: {names}", { names: m[5] }) : ""),
+    amount: num(m[3]) };
+  // Purchase changed, with old → new values
+  m = text.match(/^(.+?) changed a purchase\. (.+)$/);
+  if (m) {
+    const rest = m[2].replace(/\.$/, "");
+    const changes: HistoryChange[] = [];
+    const re = /(Split between|Name|Price|Date|Paid by): (.+?) → (.+?)(?=\. (?:Split between|Name|Price|Date|Paid by): |$)/g;
+    for (const c of rest.matchAll(re)) {
+      const value = (v: string) =>
+        c[1] === "Date" ? fmtDate(v) : c[1] === "Price" ? num(v) : v;
+      changes.push({ label: t(c[1]), from: value(c[2]), to: value(c[3]) });
+    }
+    const price = changes.find((c) => c.label === t("Price"));
+    return { ...base, kind: "purchase", icon: "edit", tone: "purchase",
+      title: t("{name} changed a purchase", { name: m[1] }),
+      detail: changes.length ? "" : t(rest === "No change" ? "No change." : rest),
+      amount: price ? price.to : "", changes };
+  }
+  // Purchase deleted
+  m = text.match(new RegExp(`^(.+?) deleted (.+?) ${HISTORY_AMOUNT} \\(paid by (.+?)\\)\\.$`));
+  if (m) return { ...base, kind: "purchase", icon: "trash", tone: "danger",
+    title: t("{name} deleted {product}", { name: m[1], product: m[2] }),
+    detail: t("Paid by {name}", { name: m[4] }), amount: num(m[3]) };
+  // Payment recorded, waiting for confirmation
+  m = text.match(new RegExp(`^(.+?) said: I paid (.+?) ${HISTORY_AMOUNT} by (.+?)(?: \\((.+)\\))?\\. Waiting for (.+?) to confirm he got the money\\.$`));
+  if (m) return { ...base, kind: "payment", icon: "clock", tone: "payment",
+    title: t("{from} paid {to}", { from: m[1], to: m[2] }),
+    detail: t(m[4]) + " · " + t("Waiting for {name} to confirm", { name: m[6] }) +
+      (m[5] ? " · " + num(m[5]) : ""),
+    amount: num(m[3]) };
+  // Payment confirmed / not received
+  m = text.match(new RegExp(`^(.+?) confirmed he got ${HISTORY_AMOUNT} from (.+?)\\. This payment is finished\\.$`));
+  if (m) return { ...base, kind: "payment", icon: "check", tone: "payment",
+    title: t("{name} confirmed the money", { name: m[1] }),
+    detail: t("From {name}", { name: m[3] }) + " · " + t("Finished"),
+    amount: num(m[2]) };
+  m = text.match(new RegExp(`^(.+?) said: I did not get ${HISTORY_AMOUNT} from (.+?)\\.$`));
+  if (m) return { ...base, kind: "payment", icon: "alert", tone: "danger",
+    title: t("{name} did not get the money", { name: m[1] }),
+    detail: t("From {name}", { name: m[3] }), amount: num(m[2]) };
+  // Payment deleted
+  m = text.match(new RegExp(`^(.+?) deleted a payment: (.+?) paid (.+?) ${HISTORY_AMOUNT} \\((.+)\\)\\.$`));
+  if (m) return { ...base, kind: "payment", icon: "trash", tone: "danger",
+    title: t("{name} deleted a payment", { name: m[1] }),
+    detail: `${m[2]} → ${m[3]} · ` + t(
+      m[5] === "was finished, so the due came back" ? "Was finished, so the due came back"
+      : m[5] === "waiting" ? "Waiting" : m[5] === "rejected" ? "Did not get the money" : m[5]),
+    amount: num(m[4]) };
+  // Flat name changed, old → new
+  m = text.match(/^(.+?) changed the flat name: (.+) → (.+)\.$/);
+  if (m) return { ...base, kind: "member", icon: "building", tone: "member",
+    title: t("{name} changed the flat name", { name: m[1] }),
+    changes: [{ label: t("Flat name"), from: m[2], to: m[3] }] };
+  // Members, roles, account and flat events
+  const member = (icon: string, title: string, detail = "") =>
+    ({ ...base, kind: "member" as HistoryKind, icon, tone: "member", title, detail });
+  if ((m = text.match(/^(.+?) joined the flat\.$/)))
+    return member("users", t("{name} joined the flat", { name: m[1] }));
+  if ((m = text.match(/^(.+?) created the flat "(.+)" and is the main manager\.$/)))
+    return member("building", t("{name} created the flat", { name: m[1] }),
+      m[2] + " · " + t("Main manager"));
+  if ((m = text.match(/^(.+?) made (.+?) a manager\./)))
+    return member("shield", t("{name} made {other} a manager", { name: m[1], other: m[2] }));
+  if ((m = text.match(/^(.+?) removed (.+?)'s manager role\./)))
+    return member("users", t("{name} removed {other}'s manager role", { name: m[1], other: m[2] }),
+      t("{name} is a normal member now", { name: m[2] }));
+  if ((m = text.match(/^(.+?) \(manager\) made a one-time code for (.+?) to set a new password\.$/)))
+    return member("shield", t("{name} made a one-time code for {other}", { name: m[1], other: m[2] }));
+  if ((m = text.match(/^(.+?) logged in with a one-time code/)))
+    return member("shield", t("{name} logged in with a one-time code", { name: m[1] }));
+  if ((m = text.match(/^(.+?) set a new password\.$/)))
+    return member("shield", t("{name} set a new password", { name: m[1] }));
+  if ((m = text.match(/^(.+?) changed his password\.$/)))
+    return member("shield", t("{name} changed the password", { name: m[1] }));
+  if ((m = text.match(/^(.+?) saved his bKash \/ Nagad numbers\.$/)))
+    return member("wallet", t("{name} saved bKash / Nagad numbers", { name: m[1] }));
+  if ((m = text.match(/^(.+?) \(manager\) made a new flat invite code\.$/)))
+    return member("users", t("{name} made a new flat invite code", { name: m[1] }));
+  if ((m = text.match(/^(.+?) is the main manager\.$/)))
+    return member("shield", t("{name} is the main manager", { name: m[1] }));
+  if ((m = text.match(/^(.+?) restored this flat from a backup and is the main manager\.$/)))
+    return member("download", t("{name} restored this flat from a backup", { name: m[1] }),
+      t("Main manager"));
+  if ((m = text.match(/^(.+?) \(manager\) restored a backup from ([0-9-]+) \(([0-9]+) purchases, ([0-9]+) payments\)\./)))
+    return member("download", t("{name} restored a backup", { name: m[1] }),
+      t("Backup from {date} · {purchases} purchases · {payments} payments",
+        { date: fmtDate(m[2]), purchases: Number(m[3]), payments: Number(m[4]) }));
+  // Anything else (older records): show the sentence in full.
+  return { ...base, kind: "member", icon: "history", tone: "member", title: num(text) };
+}
+const fmtClock = (iso: string) => num(
+  new Date(iso).toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit" }));
+
 function History({ view }: any) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | HistoryKind>("all");
+  const [visibleCount, setVisibleCount] = useState(15);
+  const actorName = (id: string | null) =>
+    view.members.find((mm: any) => mm.id === id)?.name ?? "";
+  const items = [...(view.history ?? [])]
+    .sort((a: any, b: any) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+    .map((h: any) => ({
+      ...h, info: historyInfo(h.text), actor: actorName(h.actorId),
+      dateKey: new Date(h.createdAt).toLocaleDateString("en-CA"),
+    }));
+  const counts = {
+    all: items.length,
+    purchase: items.filter((h: any) => h.info.kind === "purchase").length,
+    payment: items.filter((h: any) => h.info.kind === "payment").length,
+    member: items.filter((h: any) => h.info.kind === "member").length,
+  };
+  const q = toEnglishDigits(query.trim().toLowerCase());
+  const filtered = items.filter((h: any) =>
+    (filter === "all" || h.info.kind === filter) &&
+    (!q || toEnglishDigits(
+      `${h.text} ${h.actor} ${h.info.title} ${h.info.detail}`.toLowerCase()).includes(q)));
+  const visible = filtered.slice(0, visibleCount);
+  const dayLabel = (date: string) => {
+    const today = todayStr();
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const yesterday = y.toLocaleDateString("en-CA");
+    return date === today ? t("Today") : date === yesterday ? t("Yesterday") : fmtDate(date);
+  };
+  // Group the visible rows by day, recent first (like Purchases).
+  const groups: { date: string; items: any[]; total: number }[] = [];
+  for (const h of visible) {
+    const g = groups.find((x) => x.date === h.dateKey);
+    if (g) g.items.push(h);
+    else groups.push({ date: h.dateKey, items: [h],
+      total: filtered.filter((x: any) => x.dateKey === h.dateKey).length });
+  }
+  const filters: { id: "all" | HistoryKind; label: string }[] = [
+    { id: "all", label: "All" },
+    { id: "purchase", label: "Purchases" },
+    { id: "payment", label: "Payments" },
+    { id: "member", label: "Members" },
+  ];
+  const reset = () => { setQuery(""); setFilter("all"); setVisibleCount(15); };
   return (
     <>
-      <PageHead eyebrow={t("History")} title={t("History")}
-        sub={t("Everything that changed, who did it, and when. History older than 2 months is removed automatically.")} />
-      <div className="card">
-        {view.history.length === 0 && <Empty icon="history" title={t("Nothing yet")} text={t("Every change will show here, openly for all flatmates.")} />}
-        <div className="timeline">
-          {view.history.map((h: any) => (
-            <div className="tl-item" key={h.id}>
-              <span className="tl-dot" />
-              <div className="tl-text">{num(h.text)}</div>
-              <div className="tl-time">{fmtTime(h.createdAt)}</div>
-            </div>
-          ))}
+      <div className="add-head due-head">
+        <h1>{t("History")}</h1>
+        <p>{t("Who did what, and when.")}</p>
+      </div>
+      <div className="due-summary" role="status">
+        <div className="due-stat get"><span>{t("All changes")}</span><b>{num(counts.all)}</b>
+          <small>{t("Last 2 months")}</small></div>
+        <div className="due-stat"><span>{t("Purchases")}</span><b>{num(counts.purchase)}</b>
+          <small>{t("Added, changed")}</small></div>
+        <div className="due-stat wait"><span>{t("Payments")}</span><b>{num(counts.payment)}</b>
+          <small>{t("Paid, confirmed")}</small></div>
+      </div>
+      <div className="card history-card">
+        <div className="history-tools">
+          <div className="history-search">
+            <Icon name="search" size={17} />
+            <input value={query} autoComplete="off" aria-label={t("Search history")}
+              placeholder={t("Search person, item or amount…")}
+              onChange={(e) => { setQuery(e.target.value); setVisibleCount(15); }} />
+            {query && (
+              <button type="button" className="purchase-clear" aria-label={t("Clear search")}
+                onClick={() => { setQuery(""); setVisibleCount(15); }}>
+                <Icon name="x" size={15} />
+              </button>
+            )}
+          </div>
+          <div className="history-filters" role="group" aria-label={t("History filter")}>
+            {filters.map((f) => (
+              <button key={f.id} type="button" aria-pressed={filter === f.id}
+                className={"history-chip" + (filter === f.id ? " on" : "")}
+                onClick={() => { setFilter(f.id); setVisibleCount(15); }}>
+                {t(f.label)}<span>{num(counts[f.id])}</span>
+              </button>
+            ))}
+          </div>
         </div>
+        {items.length === 0
+          ? <Empty icon="history" title={t("Nothing yet")} text={t("Every change will show here, openly for all flatmates.")} />
+          : filtered.length === 0
+            ? <>
+                <Empty icon="search" title={t("No history found")} text={t("Try another person, item or amount.")} />
+                <button type="button" className="payment-show-all" onClick={reset}>
+                  {t("Show all history")}
+                </button>
+              </>
+            : groups.map((g) => (
+              <section className="history-group" key={g.date} aria-label={dayLabel(g.date)}>
+                <div className="purchase-group-head">
+                  <h3>{dayLabel(g.date)}</h3>
+                  <span>{t(g.total === 1 ? "{count} change" : "{count} changes", { count: g.total })}</span>
+                </div>
+                {g.items.map((h: any) => (
+                  <div className="history-row" key={h.id}>
+                    <span className={`history-ico tone-${h.info.tone}`} aria-hidden="true">
+                      <Icon name={h.info.icon} size={17} />
+                    </span>
+                    <div className="history-main">
+                      <b title={h.info.title}>{h.info.title}</b>
+                      {h.info.detail && <span title={h.info.detail}>{h.info.detail}</span>}
+                      {h.info.changes.length > 0 && (
+                        <span className="history-changes">
+                          {h.info.changes.map((c: HistoryChange, i: number) => (
+                            <span className="history-change" key={i}>
+                              <em>{c.label}:</em> <s>{c.from}</s>
+                              <span className="history-change-arrow" aria-hidden="true">→</span>
+                              <strong>{c.to}</strong>
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </div>
+                    <div className="history-side">
+                      {h.info.amount && <b>{h.info.amount}</b>}
+                      <span>{fmtClock(h.createdAt)}</span>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ))}
+        {filtered.length > visible.length && (
+          <button type="button" className="payment-show-all"
+            onClick={() => setVisibleCount((c) => c + 15)}>
+            {t("Show more history ({count})", { count: filtered.length - visible.length })}
+            <Icon name="chevD" size={15} />
+          </button>
+        )}
+        {visibleCount > 15 && filtered.length > 15 && (
+          <button type="button" className="payment-show-all"
+            onClick={() => setVisibleCount(15)}>
+            {t("Show less")}
+          </button>
+        )}
+        <p className="history-note">
+          <Icon name="clock" size={14} />
+          {t("History older than 2 months is removed automatically.")}
+        </p>
       </div>
     </>
   );
@@ -2190,6 +2481,10 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
   };
   const backupFileRef = useRef<HTMLInputElement>(null);
   const downloadBackup = async (kind: "json" | "excel") => {
+    if (!navigator.onLine) {
+      show(t("No internet. Changes need internet — please try again when internet is back."), true);
+      return;
+    }
     setDownloading(true);
     try {
       const r = await fetch(kind === "excel" ? "/api/backup?format=excel" : "/api/backup",
@@ -2238,7 +2533,7 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
   };
   return (
     <>
-      <PageHead eyebrow={t("Members")} title={view.flatName ?? t("Members")}
+      <PageHead title={view.flatName ?? t("Members")}
         sub={t("Managers manage the flat. The main manager can never be removed.")} />
       {view.me.isAdmin && view.inviteCode && (
         <div className="invite-card">

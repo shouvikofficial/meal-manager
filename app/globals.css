@@ -1859,3 +1859,141 @@ html[lang="bn"] .payment-group-head h3,html[lang="bn"] .more-group-label{
 /* Bangla step markers in the bKash/Nagad steps (১. ২. ৩. ৪.) */
 html[lang="bn"] .pay-steps{list-style-type:bengali}
 .buy-step-num{font-size:15.5px}
+
+/* ---------- History: compact, grouped by day (like Purchases) ---------- */
+.history-card{padding:14px 16px 10px}
+.history-tools{margin-bottom:4px}
+.history-search{position:relative;display:flex;align-items:center}
+.history-search>svg{position:absolute;left:13px;color:var(--faint);pointer-events:none}
+.history-search input{min-height:44px;padding:10px 38px 10px 40px;border-radius:999px}
+.history-filters{display:flex;gap:7px;margin-top:9px;overflow-x:auto;padding-bottom:2px;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.history-filters::-webkit-scrollbar{display:none}
+.history-chip{flex:none;display:inline-flex;align-items:center;gap:7px;min-height:36px;
+  padding:7px 13px;border-radius:999px;border:1px solid var(--line);background:#fff;
+  color:var(--muted);font:inherit;font-size:13px;font-weight:700;cursor:pointer;
+  transition:color .15s,border-color .15s,background .15s}
+.history-chip span{font-size:11.5px;font-weight:800;padding:1px 7px;border-radius:999px;
+  background:var(--brand-soft);color:var(--brand-dark);font-variant-numeric:tabular-nums}
+.history-chip:hover{border-color:var(--brand-soft-2);color:var(--brand-dark)}
+.history-chip.on{background:linear-gradient(135deg,var(--brand-2),var(--brand-dark));
+  border-color:var(--brand-dark);color:#fff;
+  box-shadow:0 8px 18px -9px rgba(12,122,92,.8)}
+.history-chip.on span{background:rgba(255,255,255,.22);color:#fff}
+.history-group{margin-top:8px}
+.history-row{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;
+  column-gap:11px;padding:9px 2px;border-bottom:1px solid var(--line)}
+.history-row:last-child{border-bottom:0}
+.history-ico{width:38px;height:38px;border-radius:13px;display:flex;align-items:center;
+  justify-content:center;border:1px solid var(--line)}
+.history-ico.tone-purchase{background:var(--brand-soft);border-color:var(--brand-soft-2);color:var(--brand-dark)}
+.history-ico.tone-payment{background:#fdf3df;border-color:#f0dfba;color:#8a6414}
+.history-ico.tone-member{background:#e9eefb;border-color:#d3ddf5;color:#35549e}
+.history-ico.tone-danger{background:var(--danger-soft);border-color:#f2cfcc;color:var(--danger)}
+.history-main{min-width:0;display:flex;flex-direction:column;gap:1px;line-height:1.35}
+.history-main>b{font-size:14.5px;overflow-wrap:anywhere}
+.history-main>span{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.history-changes{display:flex;flex-direction:column;gap:2px;margin-top:3px}
+.history-change{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px;
+  font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere}
+.history-change em{font-style:normal;font-weight:750;color:var(--muted)}
+.history-change s{color:var(--faint);text-decoration-color:#c9d4cd}
+.history-change-arrow{color:var(--brand);font-weight:850}
+.history-change strong{color:var(--brand-dark);font-variant-numeric:tabular-nums}
+.history-side{display:flex;flex-direction:column;align-items:flex-end;gap:1px;
+  text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.history-side b{font-size:15.5px;font-weight:850}
+.history-side span{font-size:11.5px;color:var(--faint)}
+.history-note{display:flex;align-items:center;justify-content:center;gap:6px;
+  margin-top:12px;padding-top:10px;border-top:1px solid var(--line);
+  color:var(--faint);font-size:12px;text-align:center}
+.history-note svg{flex:none}
+@media(max-width:767px){
+  .history-card{padding:12px 12px 8px}
+  .history-row{grid-template-columns:34px minmax(0,1fr) auto;column-gap:9px;padding:8px 0}
+  .history-ico{width:34px;height:34px;border-radius:11px}
+  .history-main>b{font-size:13.5px}
+  .history-main>span{font-size:11.5px}
+  .history-change{font-size:12px}
+  .history-side b{font-size:14.5px}
+  .history-chip{min-height:34px;padding:6px 11px;font-size:12.5px}
+}
+
+/* ---------- Page headings: one consistent style on every page ----------
+   One bold title per page (no duplicate eyebrow), same size/weight,
+   same small sub-line under it, same spacing — Home, Add, Purchases,
+   Due, Monthly, History, Members and More. */
+.page-head,.add-head{margin:2px 0 14px}
+.add-head{display:block}
+.page-head h1,.add-head h1,.more-page-head h1{
+  font-size:27px;line-height:1.2;margin:0;letter-spacing:-.022em;font-weight:800}
+.page-head .sub,.add-head p{
+  display:block;color:var(--muted);font-size:14px;line-height:1.5;
+  margin:4px 0 0;text-align:left;max-width:62ch}
+.more-page-head{align-items:center;margin:2px 0 12px}
+@media(max-width:767px){
+  .page-head,.add-head{margin:2px 0 11px}
+  .page-head h1,.add-head h1,.more-page-head h1{font-size:23px;margin:0}
+  .page-head .sub,.add-head p{display:block;font-size:13px;margin-top:3px}
+  .more-page-head{margin:2px 0 9px}
+}
+@media(max-width:767px){
+  /* all four history filter chips fit the phone width, no cut-off */
+  .history-filters{gap:5px;overflow:visible}
+  .history-chip{flex:1 1 auto;justify-content:center;gap:5px;padding:6px 7px;font-size:12px}
+  .history-chip span{padding:1px 6px;font-size:11px}
+  /* Add page: heading sub-line is back, keep the form on one screen */
+  .add-head:not(.due-head){margin-bottom:7px}
+}
+
+/* ---------- Due page: highlighted like Home who-pays ----------
+   Summary amounts prominent (tinted cards, big numbers), then the
+   same emerald/gold who-pay card and rows as Home. No extra text:
+   payer → receiver, waiting pill on the same line, amount, Pay. */
+.due-summary-hero{gap:11px;margin-bottom:14px}
+.due-summary-hero .due-stat{border-radius:18px;padding:14px 16px 12px;
+  box-shadow:0 12px 26px -16px rgba(13,43,34,.4)}
+.due-summary-hero .due-stat.pay{background:linear-gradient(160deg,#fdf0ee,#fff 62%);
+  border-color:#f2cfcc;border-top:4px solid #d84a3d}
+.due-summary-hero .due-stat.get{background:linear-gradient(160deg,var(--brand-soft),#fff 62%);
+  border-color:var(--brand-soft-2);border-top:4px solid var(--brand)}
+.due-summary-hero .due-stat.wait{background:linear-gradient(160deg,#fff6e0,#fff 62%);
+  border-color:#f0dfba;border-top:4px solid var(--gold)}
+.due-summary-hero .due-stat-label{display:flex;align-items:center;gap:6px}
+.due-summary-hero .due-stat.pay .due-stat-label{color:var(--danger)}
+.due-summary-hero .due-stat.get .due-stat-label{color:var(--brand-dark)}
+.due-summary-hero .due-stat.wait .due-stat-label{color:#8a6414}
+.due-summary-hero .due-stat b{font-size:25px;font-weight:900;letter-spacing:-.02em;line-height:1.25}
+.due-summary-hero .due-stat small{font-size:12px}
+@media(max-width:767px){
+  .due-summary-hero{gap:8px;margin-bottom:12px}
+  .due-summary-hero .due-stat{border-radius:15px;padding:11px 12px 10px}
+  .due-summary-hero .due-stat b{font-size:20px}
+  .due-summary-hero .due-stat-label{font-size:11px;gap:4px}
+  .due-summary-hero .due-stat-label svg{width:12px;height:12px}
+  .due-summary-hero .due-stat small{font-size:11px}
+}
+/* Who-pay rows: names dark and together (payer → receiver), not muted/spread */
+.who-pay-card .due-row.compact .due-name{color:var(--ink);flex:0 1 auto}
+.who-pay-card .due-row.compact .due-names{justify-content:flex-start}
+@media(max-width:767px){
+  .history-chip{flex:1 1 0;min-width:0;padding:6px 4px;font-size:11.5px;overflow:hidden}
+}
+
+/* ---------- Offline banner (last saved information, read-only) ---------- */
+.offline-banner{display:flex;align-items:center;gap:11px;margin:0 0 14px;
+  padding:11px 14px;border-radius:16px;color:#5c3f00;
+  background:linear-gradient(180deg,#fff6e0,#ffedb8);
+  border:1px solid #e8c96a;box-shadow:0 10px 24px -16px rgba(138,100,20,.55)}
+.offline-ico{width:36px;height:36px;flex:none;border-radius:12px;display:flex;
+  align-items:center;justify-content:center;color:#8a6414;
+  background:rgba(255,255,255,.65);border:1px solid #ecd28a}
+.offline-text{display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.offline-text b{font-size:14px}
+.offline-text span{font-size:12.5px;color:#7a5c14}
+body>.offline-banner,.offline-banner{position:relative;z-index:5}
+@media(max-width:767px){
+  .offline-banner{margin-bottom:11px;padding:10px 12px;border-radius:14px}
+  .offline-text b{font-size:13.5px}
+  .offline-text span{font-size:12px}
+}

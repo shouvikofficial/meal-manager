@@ -73,6 +73,21 @@ git push -u origin main
 
 Create the empty `meal-manager` repository on GitHub first (no README/license, so the push is clean). `.gitignore` already keeps `node_modules`, `.next`, `.env` files, and local test data out of GitHub. **Never commit real secrets.**
 
+## Offline (installed app)
+
+A lean service worker (`public/sw.js`, no libraries) caches the app
+shell, logo, manifest and hashed static assets, plus the last
+successful `/api/state` answer **on that device only**. With no
+internet the installed app still opens, shows the last saved
+information read-only with an offline banner (English/Bangla), and
+blocks changes with a toast until internet is back — then it
+refreshes by itself. Writes are never cached or queued. Logging out
+clears the saved information from the device.
+
+**On each deploy that changes the app shell, bump `VERSION` in
+`public/sw.js`** so old caches are deleted. Navigations and
+`/api/state` are network-first, so the app cannot stay stale forever.
+
 ## Tests
 
 ```bash

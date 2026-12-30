@@ -48,6 +48,14 @@ export const BN: Record<string, string> = {
   "{count} payments waiting for you": "আপনার জন্য {count}টি পেমেন্ট অপেক্ষায়",
   "You have due money": "আপনার বাকি টাকা আছে",
   "No internet connection. Please try again.": "ইন্টারনেট সংযোগ নেই। আবার চেষ্টা করুন।",
+  "No internet — showing last saved information":
+    "ইন্টারনেট নেই — শেষ সংরক্ষিত তথ্য দেখাচ্ছে",
+  "You can look at everything. Changes need internet.":
+    "সবকিছু দেখতে পারবেন। বদল করতে ইন্টারনেট লাগবে।",
+  "No internet. Changes need internet — please try again when internet is back.":
+    "ইন্টারনেট নেই। বদল করতে ইন্টারনেট লাগবে — ইন্টারনেট ফিরলে আবার চেষ্টা করুন।",
+  "Internet is back. Information is fresh now.":
+    "ইন্টারনেট ফিরেছে। তথ্য এখন নতুন।",
   "Close message": "বার্তা বন্ধ করুন",
   "Close": "বন্ধ করুন",
   "Cancel": "বাতিল",
@@ -442,11 +450,57 @@ export const BN: Record<string, string> = {
   "{count} times": "{count} বার",
 
   // History
-  "Everything that changed, who did it, and when. History older than 2 months is removed automatically.":
-    "যা যা বদলেছে, কে করেছে, কখন করেছে। ২ মাসের পুরনো ইতিহাস নিজে থেকে মুছে যায়।",
+  "Who did what, and when.": "কে কী করেছে, কখন করেছে।",
+  "All changes": "সব বদল",
+  "Last 2 months": "শেষ ২ মাস",
+  "Added, changed": "যোগ ও বদল",
+  "Paid, confirmed": "দেওয়া ও নিশ্চিত",
+  "Search history": "ইতিহাস খুঁজুন",
+  "Search person, item or amount…": "ব্যক্তি, জিনিস বা পরিমাণ খুঁজুন…",
+  "History filter": "ইতিহাস ফিল্টার",
+  "All": "সব",
   "Nothing yet": "এখনো কিছু নেই",
   "Every change will show here, openly for all flatmates.":
     "প্রতিটি বদল এখানে দেখাবে, সব ফ্ল্যাটমেটের জন্য খোলাখুলি।",
+  "No history found": "কোনো ইতিহাস পাওয়া যায়নি",
+  "Try another person, item or amount.":
+    "অন্য ব্যক্তি, জিনিস বা পরিমাণ দিয়ে চেষ্টা করুন।",
+  "Show all history": "সব ইতিহাস দেখান",
+  "{count} change": "{count}টি বদল",
+  "{count} changes": "{count}টি বদল",
+  "Show more history ({count})": "আরও ইতিহাস দেখান ({count})",
+  "History older than 2 months is removed automatically.":
+    "২ মাসের পুরনো ইতিহাস নিজে থেকে মুছে যায়।",
+  // History rows (known sentences, translated; names/items stay as written)
+  "{name} added {product}": "{name} {product} যোগ করেছেন",
+  "Each person pays {amount}": "প্রত্যেকে দেবে {amount}",
+  "Split: {names}": "ভাগ: {names}",
+  "{name} changed a purchase": "{name} একটি কেনাকাটা বদলেছেন",
+  "No change.": "কোনো বদল নেই।",
+  "Name": "নাম",
+  "Paid by": "টাকা দিয়েছেন",
+  "{name} deleted {product}": "{name} {product} মুছেছেন",
+  "{name} confirmed the money": "{name} টাকা পাওয়ার কথা নিশ্চিত করেছেন",
+  "From {name}": "{name}-এর কাছ থেকে",
+  "Finished": "শেষ হয়েছে",
+  "{name} did not get the money": "{name} টাকা পাননি",
+  "{name} deleted a payment": "{name} একটি পেমেন্ট মুছেছেন",
+  "Was finished, so the due came back": "শেষ হয়েছিল, তাই বাকি ফিরে এসেছে",
+  "{name} changed the flat name": "{name} ফ্ল্যাটের নাম বদলেছেন",
+  "{name} joined the flat": "{name} ফ্ল্যাটে যোগ দিয়েছেন",
+  "{name} created the flat": "{name} ফ্ল্যাট তৈরি করেছেন",
+  "{name} made {other} a manager": "{name} {other}-কে ম্যানেজার করেছেন",
+  "{name} removed {other}'s manager role": "{name} {other}-এর ম্যানেজার ভূমিকা সরিয়েছেন",
+  "{name} is a normal member now": "{name} এখন সাধারণ সদস্য",
+  "{name} made a one-time code for {other}": "{name} {other}-এর জন্য একবারের কোড তৈরি করেছেন",
+  "{name} logged in with a one-time code": "{name} একবারের কোড দিয়ে লগ ইন করেছেন",
+  "{name} set a new password": "{name} নতুন পাসওয়ার্ড দিয়েছেন",
+  "{name} changed the password": "{name} পাসওয়ার্ড বদলেছেন",
+  "{name} saved bKash / Nagad numbers": "{name} bKash / Nagad নম্বর সংরক্ষণ করেছেন",
+  "{name} made a new flat invite code": "{name} নতুন ফ্ল্যাট ইনভাইট কোড তৈরি করেছেন",
+  "{name} is the main manager": "{name} প্রধান ম্যানেজার",
+  "{name} restored this flat from a backup": "{name} ব্যাকআপ থেকে এই ফ্ল্যাট ফিরিয়ে এনেছেন",
+  "{name} restored a backup": "{name} একটি ব্যাকআপ ফিরিয়ে এনেছেন",
 
   // Members
   "Managers manage the flat. The main manager can never be removed.":
