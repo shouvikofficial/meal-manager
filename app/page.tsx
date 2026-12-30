@@ -1,7 +1,10 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { smartItemSuggestions } from "../lib/suggestions";
-import { parseVoicePurchase } from "../lib/voice-parse";
+import {
+  parseVoicePurchase, otherVoiceLang, voiceRecognizerLang,
+  shouldRetryVoice, mergeVoiceParse, type VoiceLang, type VoiceParse,
+} from "../lib/voice-parse";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
   type Lang,
@@ -2704,23 +2707,45 @@ function AddPurchase({ view, act, busy, done }: any) {
   const ready = product.trim().length > 0 && priceNum > 0;
   /* Voice entry: say "চাল পাঁচশো টাকা" / "rice five hundred taka".
      Fills the fields only — never submits; the user checks and taps
-     Add. Bangla and English number words parse in either UI language. */
+     Add. Speech language is separate from UI language: a tiny BN/EN
+     toggle (remembered per device) picks it, and if the first listen
+     does not parse into item+price it automatically listens once
+     more in the other language — so Bangla speech works in English
+     UI and English speech works in Bangla UI. */
   const [voice, setVoice] = useState<"idle" | "listening" | "error">("idle");
   const [transcript, setTranscript] = useState("");
   const [voiceNote, setVoiceNote] = useState("");
+  const [voiceLang, setVoiceLang] = useState<VoiceLang>(LANG === "bn" ? "bn" : "en");
+  const [listenLang, setListenLang] = useState<VoiceLang>(voiceLang);
+  const [retrying, setRetrying] = useState(false);
   const recRef = useRef<any>(null);
+  const stoppedRef = useRef(false);
   useEffect(() => () => { try { recRef.current?.abort(); } catch { /* noop */ } }, []);
-  const stopVoice = () => { try { recRef.current?.stop(); } catch { /* noop */ } };
-  const startVoice = () => {
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("flat-manager-voice-lang");
+      if (saved === "bn" || saved === "en") setVoiceLang(saved);
+    } catch { /* private mode */ }
+  }, []);
+  const chooseVoiceLang = (l: VoiceLang) => {
+    setVoiceLang(l);
+    try { localStorage.setItem("flat-manager-voice-lang", l); } catch { /* noop */ }
+  };
+  const stopVoice = () => {
+    stoppedRef.current = true;
+    try { recRef.current?.stop(); } catch { /* noop */ }
+  };
+  const listen = (lang: VoiceLang, attempt: number, first: VoiceParse | null) => {
     const SR = (window as any).SpeechRecognition
       || (window as any).webkitSpeechRecognition;
     if (!SR) { setVoice("error"); setVoiceNote(t("Voice is not supported in this browser. Please write it.")); return; }
     const rec = new SR();
     recRef.current = rec;
-    rec.lang = LANG === "bn" ? "bn-BD" : "en-US";
+    rec.lang = voiceRecognizerLang(lang);
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     let finalText = "";
+    let micBlocked = false;
     rec.onresult = (e: any) => {
       let interim = "";
       for (const r of e.results) {
@@ -2730,25 +2755,40 @@ function AddPurchase({ view, act, busy, done }: any) {
       setTranscript((finalText + interim).trim());
     };
     rec.onerror = (e: any) => {
-      setVoice("error");
-      setVoiceNote(t(e?.error === "not-allowed" || e?.error === "service-not-allowed"
-        ? "Microphone is blocked. Allow microphone for this site, or write it."
-        : "Could not hear clearly. Please try again or write it."));
+      micBlocked = e?.error === "not-allowed" || e?.error === "service-not-allowed";
     };
     rec.onend = () => {
-      setVoice((v) => (v === "listening" ? "idle" : v));
       const said = finalText.trim();
-      if (!said) return;
-      const parsed = parseVoicePurchase(said);
-      if (parsed.product) setProduct(parsed.product);
-      if (parsed.price) setPrice(String(parsed.price));
-      setVoiceNote(parsed.product || parsed.price
+      const parsed = said ? parseVoicePurchase(said) : null;
+      if (shouldRetryVoice({ parsed, attempt, stopped: stoppedRef.current, micBlocked })) {
+        const other = otherVoiceLang(lang);
+        setListenLang(other); setRetrying(true); setTranscript("");
+        listen(other, 1, parsed);
+        return;
+      }
+      setVoice(micBlocked ? "error" : "idle");
+      setRetrying(false);
+      if (micBlocked) {
+        setVoiceNote(t("Microphone is blocked. Allow microphone for this site, or write it."));
+        return;
+      }
+      const merged = mergeVoiceParse(first, parsed);
+      if (merged.product) setProduct(merged.product);
+      if (merged.price) setPrice(String(merged.price));
+      const filled = !!(merged.product || merged.price);
+      if (filled && attempt === 1) chooseVoiceLang(lang); // remember what worked
+      setVoiceNote(filled
         ? t("Filled from your voice. Please check, then tap Add.")
         : t("Could not hear clearly. Please try again or write it."));
     };
-    setTranscript(""); setVoiceNote("");
+    setListenLang(lang);
     try { rec.start(); setVoice("listening"); }
     catch { setVoice("error"); setVoiceNote(t("Could not hear clearly. Please try again or write it.")); }
+  };
+  const startVoice = () => {
+    stoppedRef.current = false;
+    setRetrying(false); setTranscript(""); setVoiceNote("");
+    listen(voiceLang, 0, null);
   };
   const save = async () => {
     if (saved) return;
@@ -2772,7 +2812,11 @@ function AddPurchase({ view, act, busy, done }: any) {
               <span className="voice-mic pulse" aria-hidden="true"><Icon name="mic" size={19} /></span>
               <span className="voice-bars" aria-hidden="true"><i /><i /><i /><i /></span>
               <span className="voice-text">
-                <b>{t("Listening… say item and price")}</b>
+                <b>{retrying
+                  ? t(listenLang === "bn"
+                    ? "Again in Bangla… say it"
+                    : "Again in English… say it")
+                  : t("Listening… say item and price")}</b>
                 {transcript && <span>{num(transcript)}</span>}
               </span>
               <button type="button" className="voice-stop" onClick={stopVoice}>{t("Stop")}</button>
@@ -2788,6 +2832,16 @@ function AddPurchase({ view, act, busy, done }: any) {
               </span>
             </>
           )}
+          <span className="voice-lang" role="group" aria-label={t("Voice language")}>
+            {(["bn", "en"] as VoiceLang[]).map((l) => (
+              <button type="button" key={l} disabled={voice === "listening"}
+                className={(voice === "listening" ? listenLang : voiceLang) === l ? "on" : ""}
+                aria-pressed={(voice === "listening" ? listenLang : voiceLang) === l}
+                onClick={() => chooseVoiceLang(l)}>
+                {l === "bn" ? "বাংলা" : "EN"}
+              </button>
+            ))}
+          </span>
         </div>
         <div className="card add-card compact buy-steps-card">
           <section className="buy-step">

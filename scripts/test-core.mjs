@@ -11,7 +11,10 @@ import {
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
-import { parseVoicePurchase } from "../lib/voice-parse.ts";
+import {
+  parseVoicePurchase, otherVoiceLang, voiceRecognizerLang,
+  shouldRetryVoice, mergeVoiceParse,
+} from "../lib/voice-parse.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
 /* Existing checks run as a manager with Manager mode ON (the app
@@ -1893,5 +1896,36 @@ ok("settlement: 500 waiting + 389 to Siam, then 3000 split all — Siam's share 
   }
 }
 ok("voice parse: Bangla/English/mixed item+price, number words, fill-only");
+
+// Voice language retry: English UI + Bangla speech (and reverse)
+{
+  assert.equal(otherVoiceLang("en"), "bn");
+  assert.equal(otherVoiceLang("bn"), "en");
+  assert.equal(voiceRecognizerLang("bn"), "bn-BD");
+  assert.equal(voiceRecognizerLang("en"), "en-US");
+  const gibberish = parseVoicePurchase("blah blah blah"); // no price heard
+  assert.equal(shouldRetryVoice({ parsed: gibberish, attempt: 0, stopped: false, micBlocked: false }), true,
+    "incomplete first listen retries in other language");
+  assert.equal(shouldRetryVoice({ parsed: null, attempt: 0, stopped: false, micBlocked: false }), true);
+  assert.equal(shouldRetryVoice({ parsed: parseVoicePurchase("rice 500"), attempt: 0, stopped: false, micBlocked: false }), false,
+    "complete parse does not retry");
+  assert.equal(shouldRetryVoice({ parsed: gibberish, attempt: 1, stopped: false, micBlocked: false }), false,
+    "never a third listen");
+  assert.equal(shouldRetryVoice({ parsed: gibberish, attempt: 0, stopped: true, micBlocked: false }), false,
+    "Stop means no retry");
+  assert.equal(shouldRetryVoice({ parsed: gibberish, attempt: 0, stopped: false, micBlocked: true }), false,
+    "blocked mic does not retry");
+  // retry in Bangla then parses and wins; partial fields merge
+  assert.deepEqual(
+    mergeVoiceParse(gibberish, parseVoicePurchase("চাল পাঁচশো টাকা")),
+    { product: "চাল", price: 500 });
+  assert.deepEqual(
+    mergeVoiceParse(parseVoicePurchase("চাল"), parseVoicePurchase("five hundred")),
+    { product: "চাল", price: 500 });
+  assert.deepEqual(
+    mergeVoiceParse(parseVoicePurchase("rice 500"), parseVoicePurchase("junk")),
+    { product: "Rice", price: 500 });
+}
+ok("voice language: BN/EN retry once, merge best parse, no retry on stop/blocked");
 
 console.log(`\nAll ${passed} core checks passed.`);

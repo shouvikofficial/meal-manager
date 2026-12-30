@@ -127,3 +127,41 @@ export function parseVoicePurchase(raw: string):
     price: best ? best.value : null,
   };
 }
+
+/* --- Voice language: UI language and speech language are separate.
+   The recognizer takes ONE language, so: listen in the chosen speech
+   language first; if that transcript does not parse into item+price
+   (e.g. English recognizer hearing Bangla -> gibberish, no price),
+   automatically listen once more in the other language. --- */
+export type VoiceLang = "bn" | "en";
+export type VoiceParse = { product: string; price: number | null };
+
+export const otherVoiceLang = (l: VoiceLang): VoiceLang =>
+  l === "bn" ? "en" : "bn";
+export const voiceRecognizerLang = (l: VoiceLang): string =>
+  l === "bn" ? "bn-BD" : "en-US";
+export const isCompleteVoiceParse = (p: VoiceParse | null): boolean =>
+  !!p && p.product.trim().length > 0 && p.price != null && p.price > 0;
+
+/** Retry once in the other language when the first listen did not
+    parse fully — never after Stop, never when the mic is blocked,
+    never a third time. */
+export function shouldRetryVoice(o: {
+  parsed: VoiceParse | null; attempt: number;
+  stopped: boolean; micBlocked: boolean;
+}): boolean {
+  return o.attempt === 0 && !o.stopped && !o.micBlocked
+    && !isCompleteVoiceParse(o.parsed);
+}
+
+/** Keep the best of both listens: a complete second parse wins;
+    otherwise each field falls back to whichever listen heard it. */
+export function mergeVoiceParse(
+  first: VoiceParse | null, second: VoiceParse | null): VoiceParse {
+  if (isCompleteVoiceParse(second)) return second as VoiceParse;
+  if (isCompleteVoiceParse(first)) return first as VoiceParse;
+  return {
+    product: (second?.product || first?.product || "").trim(),
+    price: second?.price ?? first?.price ?? null,
+  };
+}

@@ -286,6 +286,9 @@ export const BN: Record<string, string> = {
   "Say item and price, like “Rice 500 taka”": "জিনিস আর দাম বলুন, যেমন “চাল ৫০০ টাকা”",
   "Listening… say item and price": "শুনছি… জিনিস আর দাম বলুন",
   "Stop": "থামুন",
+  "Voice language": "ভয়েসের ভাষা",
+  "Again in Bangla… say it": "বাংলায় আবার বলুন",
+  "Again in English… say it": "ইংরেজিতে আবার বলুন",
   "Filled from your voice. Please check, then tap Add.":
     "আপনার কথা থেকে বসানো হয়েছে। দেখে নিয়ে যোগ করুন চাপুন।",
   "Could not hear clearly. Please try again or write it.":
