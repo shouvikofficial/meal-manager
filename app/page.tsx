@@ -3529,7 +3529,8 @@ function AddPurchase({ view, act, busy, done }: any) {
           return attempts[attempts.length - 1];
         };
         const goodEnough = (a: Attempt | null) =>
-          !!a && a.items.length >= 2 && a.conf >= 45;
+          !!a && a.items.length >= 2
+          && (a.conf >= 45 || (attempts.length >= 2 && a.conf >= 35));
         /* Pass 1: printed receipt, shrunk photo, eng+ben. */
         let best = await runPass("eng+ben", async () => image, "6");
         if (ocrCancelledRef.current || !best) return null;
@@ -3658,16 +3659,18 @@ function AddPurchase({ view, act, busy, done }: any) {
           }
           if (outcome === "items") {
             let items = data.items;
-            /* Price-digit verification, only when cheap and
-               needed: the server cross-checks digits from the
-               model's priceText echo; when that was missing
-               (priceChecked false) and this reading did not
-               already come from the enhanced crop, verify the
-               prices once on the cropped enhanced image and
-               take its price for matching items (১০০ read as
-               200 is the misread this guards). Any failure
-               keeps the first reading. */
-            if (data.priceChecked === false && !usedEnhanced) {
+            /* Price-digit verification on the enhanced crop,
+               ALWAYS when the first reading did not already come
+               from it (2026-12-31: priceText echo did not catch
+               ১০০ -> 200 because the model echoes its own
+               misread, so priceChecked was true and no verify
+               ran). The cropped, contrast-stretched image is a
+               genuinely different look — the CamScanner version
+               of the same note read correctly. Its price wins
+               for matching items; the OCR cross-check below can
+               still override both. Any failure keeps the first
+               reading. */
+            if (!usedEnhanced) {
               setOcrPct(60);
               const enhanced = await enhancedBlob();
               if (ocrCancelledRef.current) return;
@@ -3766,6 +3769,13 @@ function AddPurchase({ view, act, busy, done }: any) {
     setTimeout(done, 750);
   };
   const voiceTotal = (voiceItems ?? []).reduce((sum, it) => sum + it.price, 0);
+  /* Multi-item preview active — from a receipt photo OR from
+     voice with many items: the single-item "What did you buy /
+     How much" steps hide entirely (2026-12-31: the empty boxes
+     below the list confused — typing there added nothing).
+     Split, payer and date stay; Add all saves the list. A
+     single voice/receipt item fills those boxes as before. */
+  const previewActive = !!(voiceItems && voiceItems.length > 0);
   return (
     <>
       <div className="add-head">
@@ -3924,6 +3934,7 @@ function AddPurchase({ view, act, busy, done }: any) {
           </div>
         )}
         <div className="card add-card compact buy-steps-card">
+          {!previewActive && (<>
           <section className="buy-step">
             <div className="buy-step-head">
               <span className="buy-step-num" aria-hidden="true">{num(1)}</span>
@@ -3969,9 +3980,10 @@ function AddPurchase({ view, act, busy, done }: any) {
             </div>
           </section>
 
+          </>)}
           <section className="buy-step">
             <div className="buy-step-head">
-              <span className="buy-step-num" aria-hidden="true">{num(3)}</span>
+              <span className="buy-step-num" aria-hidden="true">{num(previewActive ? 1 : 3)}</span>
               <div className="buy-step-title">
                 <b>{t("Split between who?")}</b>
                 <span>{t("All flatmates, or choose some people")}</span>

@@ -2364,6 +2364,26 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
     { conf: 90, items: [{ product: "পেঁয়াজ, আলু", price: 200 }] },
     { conf: 90, items: [{ product: "পেঁয়াজ, আলু", price: 100 }] },
   ])[0].price, 200, "split OCR vote keeps vision price");
+  // The exact phone case after v47: ONE Bangla OCR pass, conf 37,
+  // both items read, ডিম 50 agreeing with vision — its 100 wins.
+  assert.deepEqual(mergeOcrPrices(visionItems, [
+    { conf: 53, items: [] },
+    { conf: 37, items: [{ product: "পেঁয়াজ আলু", price: 100 },
+      { product: "ডিম", price: 50 }] },
+  ]), [{ product: "পেঁয়াজ, আলু", price: 100 },
+    { product: "ডিম", price: 50 }],
+    "one list-consistent low-conf pass fixes 200 -> 100");
+  // Same, with OCR spelling variant পেয়াজ (no chandrabindu).
+  assert.equal(mergeOcrPrices(visionItems, [
+    { conf: 37, items: [{ product: "পেয়াজ আলু", price: 100 },
+      { product: "ডিম", price: 50 }] },
+  ])[0].price, 100, "Bangla spelling variant still matches");
+  // List-consistent pass but another pass backs vision: tie keeps vision.
+  assert.equal(mergeOcrPrices(visionItems, [
+    { conf: 37, items: [{ product: "পেঁয়াজ আলু", price: 100 },
+      { product: "ডিম", price: 50 }] },
+    { conf: 90, items: [{ product: "পেঁয়াজ, আলু", price: 200 }] },
+  ])[0].price, 200, "OCR tie with vision support keeps vision price");
 
   const body2 = buildGroqVisionBody("data:image/jpeg;base64,AAAA");
   assert.equal(body2.reasoning_effort, "medium",

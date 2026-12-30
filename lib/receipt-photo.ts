@@ -148,43 +148,86 @@ export function visionOutcome(data: {
 
 /** Cross-check vision prices against on-device OCR (2026-12-31:
     Groq Vision read পেঁয়াজ, আলু = ১০০ as 200 on the phone, while
-    tesseract's Bangla passes read ১০০ correctly). Vision keeps
-    the item names (it understands the list far better); OCR only
-    corrects a price when the same/similar item was read with a
-    different price clearly: at least two OCR passes agreeing, or
-    one pass at decent confidence, and more votes than the vision
-    price got. OCR never adds items here, so junk OCR lines and
-    certificates cannot slip in through the merge. */
+    tesseract's Bangla pass read ১০০ correctly — but at confidence
+    37, in ONE attempt, so the old "2 passes or conf >= 55" rule
+    never overrode and 200 stood). Vision keeps the item names
+    (it understands the list far better); OCR only corrects a
+    price, never adds items, so junk OCR lines and certificates
+    cannot slip in through the merge. An OCR price wins when it
+    has more votes than the vision price AND the evidence is
+    clear, where clear is any of:
+    - two or more OCR passes agreeing, or
+    - one pass at decent confidence (>= 55), or
+    - a "list-consistent" pass: it matched at least two of the
+      vision items and agrees with vision on another item's
+      price — that pass is plainly reading the same list, so
+      its differing price (১০০, with ডিম ৫০ agreeing) is
+      trusted even at handwriting confidence ~35.
+    Name matching ignores Bangla diacritic spelling variants
+    (পেঁয়াজ / পেয়াজ) and small OCR letter errors. */
 export function mergeOcrPrices<T extends { product: string; price: number }>(
   items: T[],
   attempts: { items: { product: string; price: number }[]; conf: number }[],
 ): T[] {
+  const norm = (s: string) => s.toLowerCase()
+    .replace(/[\u0981\u0982\u0983\u09bc]/g, "");
   const tokens = (s: string) => new Set(
-    s.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean));
+    norm(s).split(/[^\p{L}\p{M}]+/u).filter(Boolean));
+  const near = (a: string, b: string) => {
+    if (a === b) return true;
+    if (Math.min(a.length, b.length) < 3) return false;
+    // Small edit distance: OCR letter slips in a name.
+    const dp = Array.from({ length: a.length + 1 },
+      (_, i) => [i, ...Array(b.length).fill(0)]);
+    for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+    for (let i = 1; i <= a.length; i++)
+      for (let j = 1; j <= b.length; j++)
+        dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1,
+          dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return dp[a.length][b.length]
+      <= Math.max(1, Math.floor(Math.max(a.length, b.length) / 3));
+  };
   const matches = (a: string, b: string) => {
-    const ta = tokens(a), tb = tokens(b);
-    if (!ta.size || !tb.size) return false;
-    const inter = [...ta].filter((t) => tb.has(t)).length;
+    const ta = [...tokens(a)], tb = [...tokens(b)];
+    if (!ta.length || !tb.length) return false;
+    const inter = ta.filter((t) => tb.some((u) => near(t, u))).length;
     if (!inter) return false;
     // Equal, one name inside the other ("পেঁয়াজ" in "পেঁয়াজ, আলু"),
     // or mostly the same words.
-    return inter === Math.min(ta.size, tb.size)
-      || inter / (ta.size + tb.size - inter) >= 0.5;
+    return inter === Math.min(ta.length, tb.length)
+      || inter / (ta.length + tb.length - inter) >= 0.5;
   };
-  return items.map((it) => {
-    const votes = new Map<number, { n: number; conf: number }>();
-    for (const a of attempts) for (const o of a.items) {
-      if (!matches(it.product, o.product)) continue;
-      const v = votes.get(o.price) ?? { n: 0, conf: 0 };
-      v.n++; v.conf = Math.max(v.conf, a.conf ?? 0);
-      votes.set(o.price, v);
-    }
+  /* Per attempt: which vision items it matched, and whether it
+     agrees with vision on at least one of them. */
+  const attemptInfo = attempts.map((a) => {
+    const matched = new Set<number>();
+    let agrees = false;
+    a.items.forEach((o) => items.forEach((it, i) => {
+      if (!matches(it.product, o.product)) return;
+      matched.add(i);
+      if (o.price === it.price) agrees = true;
+    }));
+    return { matched, listConsistent: matched.size >= 2 && agrees };
+  });
+  return items.map((it, i) => {
+    const votes = new Map<number,
+      { n: number; conf: number; consistent: boolean }>();
+    attempts.forEach((a, ai) => {
+      for (const o of a.items) {
+        if (!matches(it.product, o.product)) continue;
+        const v = votes.get(o.price)
+          ?? { n: 0, conf: 0, consistent: false };
+        v.n++; v.conf = Math.max(v.conf, a.conf ?? 0);
+        if (attemptInfo[ai].listConsistent) v.consistent = true;
+        votes.set(o.price, v);
+      }
+    });
     const ranked = [...votes.entries()]
       .sort((x, y) => y[1].n - x[1].n || y[1].conf - x[1].conf);
     const [price, v] = ranked[0] ?? [];
     if (price == null || price === it.price) return it;
     const visionVotes = votes.get(it.price)?.n ?? 0;
-    const clear = v.n >= 2 || (v.n === 1 && v.conf >= 55);
+    const clear = v.n >= 2 || v.conf >= 55 || v.consistent;
     return clear && v.n > visionVotes ? { ...it, price } : it;
   });
 }
