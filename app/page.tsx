@@ -10,7 +10,8 @@ import { parseReceiptText, receiptAttemptScore, receiptItemKnown } from "../lib/
 import {
   VISION_MAX_PX, VISION_MAX_BYTES, VISION_TARGET_BYTES,
   VISION_QUALITY_LADDER,
-  exifOrientation, orientedSize, fitSize, keepOriginalPhoto, visionOutcome,
+  exifOrientation, orientedSize, fitSize, keepOriginalPhoto, isHeicPhoto,
+  visionOutcome,
   mergeOcrPrices, inkThreshold, scanCropBox, scanLevelsLut, unsharpGray,
   combineVisionData,
 } from "../lib/receipt-photo";
@@ -2934,6 +2935,29 @@ async function shrinkPhoto(file: File): Promise<Blob> {
   } finally { bmp.close?.(); }
 }
 
+/* HEIC camera photo the browser cannot decode (Android
+   Chrome — confirmed on the user's phone 2026-12-31: the raw
+   camera photo was HEIC, the CamScanner copy was JPG, which
+   is why only the scan worked). Convert to JPEG in the app
+   with heic2any (libheif), loaded ONLY when a HEIC photo is
+   actually picked and native decode already failed — its
+   ~1.3 MB chunk never touches the normal bundle, and the
+   service worker caches it after first use like other
+   /_next/static assets. The converted JPEG then goes through
+   the normal shrink/scan/vision flow. Throws on failure so
+   the caller can keep the clear HEIC message. */
+async function convertHeicToJpeg(file: File): Promise<File> {
+  const mod: any = await withTimeout(import("heic2any"), 60000, "heic-load");
+  const heic2any = mod?.default ?? mod;
+  const out = await withTimeout(
+    heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 }),
+    120000, "heic-convert");
+  const blob = Array.isArray(out) ? out[0] : out;
+  if (!blob || !blob.size) throw new Error("heic convert empty");
+  const name = (file.name || "receipt.heic").replace(/\.(heic|heif)$/i, "") + ".jpg";
+  return new File([blob], name, { type: "image/jpeg" });
+}
+
 /* Preprocess for handwriting: crop to the ink, grayscale, contrast
    stretch, upscale, white pad. Variants are made ONE at a time
    (makeGray/makeThresh/makeBig) and each canvas is freed after
@@ -3569,7 +3593,7 @@ function AddPurchase({ view, act, busy, done }: any) {
     setOcr("idle"); setOcrNote(""); setOcrPhoto("");
   };
   const [ocrStage, setOcrStage] =
-    useState<"shrink" | "download" | "read">("shrink");
+    useState<"shrink" | "convert" | "download" | "read">("shrink");
   const ocrPhotoUrlRef = useRef("");
   const setPhotoThumb = (blob: Blob | null) => {
     if (ocrPhotoUrlRef.current) URL.revokeObjectURL(ocrPhotoUrlRef.current);
@@ -3604,13 +3628,30 @@ function AddPurchase({ view, act, busy, done }: any) {
         showOcrNote(t("Could not read this photo. Take a clear, straight photo, or write it."), "error");
         return;
       }
-      if (/heic|heif/i.test(image.type) || /\.(heic|heif)$/i.test((image as File).name || "")) {
-        /* Browser could not decode HEIC (Android Chrome):
-           vision route would reject the type. Clear message
-           instead of a generic could-not-read. */
-        setOcr("idle"); setPhotoThumb(null);
-        showOcrNote(t("This photo is HEIC and this browser cannot open it. Please take the photo as JPG, or write it.") + " (heic)", "error");
-        return;
+      /* Still HEIC after shrink = this browser cannot decode
+         it (Android Chrome; Safari decodes natively above and
+         never reaches here). Convert to JPEG in the app
+         (lazy-loaded decoder), then shrink/scan/vision as
+         normal. Type/name can be empty from a phone picker,
+         so the file header brand is checked too. Only a
+         failed conversion keeps the clear HEIC message. */
+      const head = new Uint8Array(await file.slice(0, 64)
+        .arrayBuffer().catch(() => new ArrayBuffer(0)));
+      if (isHeicPhoto({ type: image.type, name: (image as File).name })
+          || (image === file && isHeicPhoto({ head }))) {
+        try {
+          setOcrStage("convert"); setOcrPct(4);
+          const jpeg = await convertHeicToJpeg(file);
+          if (ocrCancelledRef.current) return;
+          image = await shrinkPhoto(jpeg);
+          if (isHeicPhoto({ type: image.type, name: (image as File).name }))
+            throw new Error("heic convert still heic");
+        } catch {
+          if (ocrCancelledRef.current) return;
+          setOcr("idle"); setPhotoThumb(null);
+          showOcrNote(t("This photo is HEIC and this browser cannot open it. Please take the photo as JPG, or write it.") + " (heic)", "error");
+          return;
+        }
       }
       if (ocrCancelledRef.current) return;
       setPhotoThumb(image);
@@ -3942,6 +3983,7 @@ function AddPurchase({ view, act, busy, done }: any) {
               <span className="voice-mic ocr-spin" aria-hidden="true"><Icon name="camera" size={19} /></span>
               <span className="voice-text">
                 <b>{ocrStage === "shrink" ? t("Making the photo smaller…")
+                  : ocrStage === "convert" ? t("Opening the photo…")
                   : ocrStage === "download" ? t("Downloading receipt reader…")
                   : t("Reading the receipt…")}{ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}</b>
                 <span>{t("Photo stays on your phone. First time takes a little time.")}</span>
@@ -4020,6 +4062,8 @@ function AddPurchase({ view, act, busy, done }: any) {
               <b>{t("Photo received. Reading it now…")}</b>
               <span>{ocrStage === "shrink"
                 ? t("Making the photo smaller…")
+                : ocrStage === "convert"
+                ? t("Opening the photo…")
                 : ocrStage === "download"
                 ? t("Downloading receipt reader…")
                 : `${t("Reading the receipt…")}${ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}`}</span>

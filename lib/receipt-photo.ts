@@ -84,6 +84,40 @@ export function exifOrientation(buf: Uint8Array): number {
   return 1;
 }
 
+/** Is this a HEIC/HEIF photo? Camera apps (iPhone, some
+    Android) save HEIC, which Android Chrome cannot decode at
+    all — the receipt flow converts those to JPEG in the app
+    (lazy-loaded decoder, only when one is picked). Type and
+    name can both be missing/empty from a phone picker, so the
+    ISO-BMFF "ftyp" brand in the header bytes is checked too:
+    major brand at bytes 8-12, compatible brands after that. */
+const HEIF_BRANDS = new Set([
+  "heic", "heix", "hevc", "hevx", "heim", "heis", "hevm",
+  "hevs", "mif1", "mif2", "msf1", "heif",
+]);
+export function isHeicPhoto(opts: {
+  type?: string; name?: string; head?: Uint8Array;
+}): boolean {
+  const type = String(opts.type ?? "").toLowerCase().split(";")[0].trim();
+  if (type === "image/heic" || type === "image/heif"
+      || type === "image/heic-sequence" || type === "image/heif-sequence")
+    return true;
+  if (/\.(heic|heif)$/i.test(String(opts.name ?? ""))) return true;
+  const b = opts.head;
+  if (!b || b.length < 12) return false;
+  const text = (i: number, n: number) =>
+    String.fromCharCode(...b.slice(i, i + n));
+  if (text(4, 4) !== "ftyp") return false;
+  if (HEIF_BRANDS.has(text(8, 4))) return true;
+  // Compatible brands: 4-byte codes from offset 16 to box end.
+  const boxSize = ((b[0] << 24) | (b[1] << 16)
+    | (b[2] << 8) | b[3]) >>> 0;
+  const end = Math.min(b.length, boxSize >= 16 ? boxSize : b.length);
+  for (let i = 16; i + 4 <= end; i += 4)
+    if (HEIF_BRANDS.has(text(i, 4))) return true;
+  return false;
+}
+
 /** Display size after EXIF orientation: 5-8 swap width/height. */
 export function orientedSize(
   w: number, h: number, orientation: number,

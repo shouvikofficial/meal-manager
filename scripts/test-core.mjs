@@ -29,7 +29,7 @@ import {
 import {
   VISION_MAX_PX, VISION_MAX_BYTES, VISION_TARGET_BYTES,
   VISION_QUALITY_LADDER, exifOrientation, orientedSize,
-  fitSize, keepOriginalPhoto, visionOutcome, mergeVerifiedPrices,
+  fitSize, keepOriginalPhoto, isHeicPhoto, visionOutcome, mergeVerifiedPrices,
   mergeOcrPrices, inkThreshold, scanCropBox, scanLevelsLut,
   unsharpGray, mergeVisionItems, combineVisionData,
 } from "../lib/receipt-photo.ts";
@@ -2501,8 +2501,32 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.equal(visionOutcome(combineVisionData(notList,
     { ok: false, code: "failed" })), "not-list",
     "not-a-list with scan failure stays authoritative");
+
+  // HEIC camera photo (browser cannot decode -> in-app convert).
+  const ftyp = (major, compat = []) => {
+    const brands = [major, ...compat];
+    const b = new Uint8Array(16 + compat.length * 4);
+    const size = b.length;
+    b.set([size >>> 24, size >>> 16, size >>> 8, size], 0);
+    b.set([... "ftyp"].map((c) => c.charCodeAt(0)), 4);
+    brands.forEach((br, i) => b.set(
+      [...br].map((c) => c.charCodeAt(0)), i === 0 ? 8 : 12 + i * 4));
+    return b;
+  };
+  assert.equal(isHeicPhoto({ type: "image/heic" }), true, "HEIC by type");
+  assert.equal(isHeicPhoto({ type: "image/heif-sequence" }), true);
+  assert.equal(isHeicPhoto({ name: "IMG_1234.HEIC" }), true, "HEIC by name");
+  assert.equal(isHeicPhoto({ type: "", name: "", head: ftyp("heic") }), true,
+    "HEIC by ftyp major brand, no type/name");
+  assert.equal(isHeicPhoto({ head: ftyp("mif1", ["heic"]) }), true,
+    "HEIC by compatible brand");
+  assert.equal(isHeicPhoto({ type: "image/jpeg", name: "a.jpg",
+    head: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]) }), false, "JPEG is not HEIC");
+  assert.equal(isHeicPhoto({ head: ftyp("isom", ["mp42"]) }), false,
+    "MP4 ftyp is not HEIC");
+  assert.equal(isHeicPhoto({}), false, "nothing known -> not HEIC");
 }
-ok("receipt photo: EXIF, 1600px q0.85, scan crop + dual vision merge");
+ok("receipt photo: EXIF, 1600px q0.85, scan crop, dual vision merge, HEIC detect");
 
 
 
