@@ -3427,3 +3427,188 @@ html[data-theme="dark"] .split-chip,html[data-theme="dark"] .member-chip{
 html[data-theme="dark"] .item-chip{background:#0a241a!important;color:var(--ink-2);
   border-color:var(--line-strong)}
 html[data-theme="dark"] .item-chip.on{background:#1a4a37!important;color:#a9ecd2}
+
+/* ---------- Dark mode v2: full audit fix (2026-12-30) ----------
+   Root causes fixed: white sub-card rows left behind, light
+   gradients with light text, --brand-deep used as a TEXT colour,
+   primary gradients washed out by the light --brand-dark. */
+html[data-theme="dark"]{--muted:#a9c0b1;--faint:#8aa695}
+/* primary buttons: deep emerald gradient again, white text */
+html[data-theme="dark"] .btn{
+  background:linear-gradient(135deg,#0a9d74,#0c7a5c 55%,#075c45);color:#fff}
+html[data-theme="dark"] .btn.gold{
+  background:linear-gradient(135deg,#e8c476,#c99a3c 60%,#a97e28);color:#2b1f05}
+html[data-theme="dark"] .btn.ghost,html[data-theme="dark"] .btn.danger-ghost{
+  background:#0d2a20}
+html[data-theme="dark"] .btn.logout-btn{background:#3d1d18;color:#ff9d8f;
+  border-color:#6e352c}
+html[data-theme="dark"] .btn.logout-btn:hover{background:#4d241d;color:#ffc9c2;
+  border-color:#8a463c}
+html[data-theme="dark"] .btn:disabled{opacity:.55}
+/* white sub-rows / cards -> dark */
+html[data-theme="dark"] .everyone-card .member-row,
+html[data-theme="dark"] .purchase-row,
+html[data-theme="dark"] .more2-flat-row,
+html[data-theme="dark"] .flat-choice,
+html[data-theme="dark"] .toast,
+html[data-theme="dark"] .history-chip,
+html[data-theme="dark"] .record-person-box,
+html[data-theme="dark"] .record-note-toggle,
+html[data-theme="dark"] .payment-delete-btn,
+html[data-theme="dark"] .pw-modal-close,
+html[data-theme="dark"] .member-menu,
+html[data-theme="dark"] .install-card,
+html[data-theme="dark"] .notif-prompt-card,
+html[data-theme="dark"] .offline-banner,
+html[data-theme="dark"] .empty,
+html[data-theme="dark"] .edit-box,
+html[data-theme="dark"] .split-preview,
+html[data-theme="dark"] .pay-breakdown,
+html[data-theme="dark"] .due-status,
+html[data-theme="dark"] .attn-row,
+html[data-theme="dark"] .voice-items,
+html[data-theme="dark"] .search-clear,
+html[data-theme="dark"] .purchase-search-clear{
+  background:#0d2a20!important;color:var(--ink);border-color:var(--line)}
+html[data-theme="dark"] .more2-flat-row.on{
+  background:linear-gradient(120deg,#173f30,#2e2a16)!important}
+html[data-theme="dark"] .flat-choice.primary{
+  background:linear-gradient(135deg,#0a9d74,#075c45)!important;color:#fff}
+html[data-theme="dark"] .flat-choice.primary .flat-choice-text b{color:#fff}
+html[data-theme="dark"] .flat-choice-text b{color:var(--ink)}
+html[data-theme="dark"] .flat-choice-text span{color:var(--muted)}
+html[data-theme="dark"] .toast-text{color:var(--ink)}
+html[data-theme="dark"] .toast-close{color:var(--muted)}
+/* summary stat boxes: dark tints, readable labels/amounts */
+html[data-theme="dark"] .purchase-summary .due-stat.get,
+html[data-theme="dark"] .due-summary-hero .due-stat.get{
+  background:linear-gradient(160deg,#12382a,#0d2a20 62%)!important}
+html[data-theme="dark"] .purchase-summary .due-stat.month{
+  background:linear-gradient(160deg,#29234d,#0d2a20 62%)!important}
+html[data-theme="dark"] .purchase-summary .due-stat.wait,
+html[data-theme="dark"] .due-summary-hero .due-stat.wait{
+  background:linear-gradient(160deg,#3a2f14,#0d2a20 62%)!important}
+html[data-theme="dark"] .due-summary-hero .due-stat.pay{
+  background:linear-gradient(160deg,#3d1d18,#0d2a20 62%)!important}
+html[data-theme="dark"] .due-stat b{color:var(--ink)}
+html[data-theme="dark"] .due-stat.get b,html[data-theme="dark"] .purchase-summary .due-stat.get b{color:#7fd8ba}
+html[data-theme="dark"] .purchase-summary .due-stat.month b{color:#b3a6f5}
+html[data-theme="dark"] .due-stat.wait b{color:#f0cf8a!important}
+html[data-theme="dark"] .due-stat.pay b{color:#ff9d8f}
+html[data-theme="dark"] .due-stat small,html[data-theme="dark"] .purchase-stat-sub{color:var(--muted)}
+html[data-theme="dark"] .purchase-summary .due-stat.wait .purchase-stat-label,
+html[data-theme="dark"] .due-summary-hero .due-stat.wait .due-stat-label{color:#f0cf8a}
+/* --brand-deep as text -> light */
+html[data-theme="dark"] .who-pay-head h2,html[data-theme="dark"] .install-text b,
+html[data-theme="dark"] .tour-head-text b,html[data-theme="dark"] .purchase-group-head h3,
+html[data-theme="dark"] .purchase-amount,html[data-theme="dark"] .install-waiting-text b{
+  color:var(--ink)}
+html[data-theme="dark"] .purchase-group-head span,
+html[data-theme="dark"] .history-group-head h3{color:var(--muted)}
+html[data-theme="dark"] .history-group-head span{color:var(--ink-2)}
+/* history chips + icons */
+html[data-theme="dark"] .history-chip{color:var(--ink-2)}
+html[data-theme="dark"] .history-chip span{background:#1a4a37;color:#a9ecd2}
+html[data-theme="dark"] .history-chip.on{
+  background:linear-gradient(135deg,#0a9d74,#075c45)!important;color:#fff}
+html[data-theme="dark"] .history-chip.on span{background:rgba(255,255,255,.22);color:#fff}
+html[data-theme="dark"] .history-ico.tone-member,html[data-theme="dark"] .tone-create{
+  background:#1d2a4d;border-color:#2c3f6e;color:#a9bdf0}
+html[data-theme="dark"] .tone-privacy{background:#12382a;border-color:#1a4a37;color:#7fd8ba}
+html[data-theme="dark"] .tone-join{background:#3a2f14;border-color:#5c4a1e;color:#f0cf8a}
+/* tags / pills / badges */
+html[data-theme="dark"] .purchase-tag.out{background:#1c332a;color:var(--muted)}
+html[data-theme="dark"] .purchase-tag.split{background:#16382b;color:var(--ink-2)}
+html[data-theme="dark"] .pill{background:#12382a;color:#a9ecd2;border-color:#1a4a37}
+html[data-theme="dark"] .pill.bad{background:#3d1d18;color:#ff9d8f;border-color:#6e352c}
+html[data-theme="dark"] .payment-status-text.waiting{color:#f0cf8a}
+html[data-theme="dark"] .wait-tag,html[data-theme="dark"] .pay-all-waiting{color:#f0cf8a}
+html[data-theme="dark"] .due-status-title,html[data-theme="dark"] .due-status-amount,
+html[data-theme="dark"] .due-status-text b{color:#f0cf8a}
+/* record payment + bKash box */
+html[data-theme="dark"] .pay-send-box{
+  background:linear-gradient(180deg,#2e2a16,#0d2a20);border-color:#5c4a1e}
+html[data-theme="dark"] .pay-send-only{background:#3a2f14;border-color:#8a6a2a;color:#ffe9a8}
+html[data-theme="dark"] .record-person-main select{background-color:#0a241a;color:var(--ink)}
+html[data-theme="dark"] .record-person-main select:focus{background-color:#0d2f22}
+html[data-theme="dark"] .record-method button.on{
+  background:linear-gradient(135deg,#0a9d74,#075c45);color:#fff}
+/* inputs / selects / segmented */
+html[data-theme="dark"] select option{background:#0d2a20;color:var(--ink)}
+html[data-theme="dark"] .date-quick button,html[data-theme="dark"] .auth-tabs button,
+html[data-theme="dark"] .split-mode button,html[data-theme="dark"] .record-method button{
+  color:var(--muted)}
+html[data-theme="dark"] .date-quick button.on,html[data-theme="dark"] .auth-tabs button.on{
+  background:#1a4a37;color:#a9ecd2}
+html[data-theme="dark"] .pw-input input,html[data-theme="dark"] .edit-field input,
+html[data-theme="dark"] .purchase-filter{background:#0a241a!important;color:var(--ink)}
+html[data-theme="dark"] .pw-input.has-error input,html[data-theme="dark"] .auth-panel input.input-error{
+  background:#2a1712!important;border-color:#8a463c}
+html[data-theme="dark"] .auth-error,html[data-theme="dark"] .field-error{color:#ff9d8f}
+html[data-theme="dark"] .pw-meter-bars i{background:#1c4032}
+/* switches */
+html[data-theme="dark"] .notif-switch{background:#1c4032}
+html[data-theme="dark"] .notif-switch-knob{background:#c4d8cc}
+html[data-theme="dark"] .notif-switch.on{background:#0c7a5c}
+html[data-theme="dark"] .notif-switch.on .notif-switch-knob{background:#fff}
+html[data-theme="dark"] .manager-mode-row.on{
+  background:linear-gradient(135deg,#2e2a16,#3a2f14);box-shadow:inset 0 0 0 1px #5c4a1e}
+/* calendar / monthly */
+html[data-theme="dark"] .month-bar{background:#1c4032}
+html[data-theme="dark"] .cal-day.today .cal-num{color:#f0cf8a}
+html[data-theme="dark"] .cal-day.picked{
+  background:linear-gradient(150deg,#0a9d74,#075c45);color:#fff}
+html[data-theme="dark"] .month-stat{background:#0a241a}
+/* hero / info / invite gradients: keep deep, not washed */
+html[data-theme="dark"] .info-hero,html[data-theme="dark"] .info-hero.privacy,
+html[data-theme="dark"] .invite-card,html[data-theme="dark"] .code-box{
+  background:linear-gradient(135deg,#0e4531,#0a2e23 60%,#12382a)!important;color:#eaf5ef}
+html[data-theme="dark"] .invite-banner{
+  background:linear-gradient(135deg,#12382a,#2e2a16);border-color:#2a5543}
+html[data-theme="dark"] .invite-banner.bad{background:#3d1d18;border-color:#6e352c}
+html[data-theme="dark"] .invite-banner.bad .invite-banner-text span{color:#ffb4a8}
+/* voice / receipt bar + step circles */
+html[data-theme="dark"] .add-step-num,html[data-theme="dark"] .step-num{
+  background:linear-gradient(135deg,#0a9d74,#075c45);color:#fff}
+html[data-theme="dark"] .voice-mic-btn{
+  background:linear-gradient(135deg,#0a9d74,#0c7a5c 45%,#9a741f);color:#fff}
+html[data-theme="dark"] .voice-lang button.on{
+  background:linear-gradient(135deg,#0c7a5c,#9a741f);color:#fff}
+html[data-theme="dark"] .theme-seg button.on{
+  background:linear-gradient(135deg,#0c7a5c,#9a741f);color:#fff}
+html[data-theme="dark"] .lang-toggle button.on{background:#0c7a5c;color:#fff}
+html[data-theme="dark"] .item-chip.on{background:#0c7a5c!important;color:#fff;border-color:#0c7a5c}
+html[data-theme="dark"] .person-chip.on{background:#1a4a37;border-color:#2fbf94;color:#a9ecd2}
+html[data-theme="dark"] .history-chip.on .history-chip-label{color:#fff}
+/* tour / install / notification prompt */
+html[data-theme="dark"] .tour-card{background:#0d2a20!important;color:var(--ink)}
+html[data-theme="dark"] .tour-arrow{background:#0d2a20!important}
+html[data-theme="dark"] .tour-skip{color:var(--muted)}
+html[data-theme="dark"] .install-steps li,html[data-theme="dark"] .notif-prompt-text{color:var(--ink-2)}
+/* member menu / dots menu */
+html[data-theme="dark"] .member-menu button{color:var(--ink-2)}
+html[data-theme="dark"] .member-menu button:hover{background:#12382a;color:#a9ecd2}
+html[data-theme="dark"] .member-menu button.danger{color:#ff9d8f}
+/* avatar overlap borders + timeline */
+html[data-theme="dark"] .payment-row .due-avatars .avatar:last-child,
+html[data-theme="dark"] .due-avatars .avatar{border-color:#0d2a20}
+html[data-theme="dark"] .tl-dot{background:#0d2a20}
+/* remind cooling */
+html[data-theme="dark"] .due-row.compact .due-remind.cooling,
+html[data-theme="dark"] .btn.due-remind.confirm-remind.cooling{
+  background:#1c332a!important;color:var(--muted)}
+html[data-theme="dark"] .remind-countdown-label{color:var(--muted)}
+/* offline banner */
+html[data-theme="dark"] .offline-banner{
+  background:linear-gradient(180deg,#2e2a16,#0d2a20)!important;color:#ffe9a8;
+  border-color:#5c4a1e}
+html[data-theme="dark"] .record-who{
+  background:linear-gradient(180deg,#0d2a20,#0a241a)!important;border-color:var(--line)}
+html[data-theme="dark"] .purchase-clear{background:#1c4032!important;color:var(--ink-2)}
+html[data-theme="dark"] .purchase-group-head h3{color:var(--ink)}
+html[data-theme="dark"] .step-num{background:linear-gradient(135deg,#0a9d74,#075c45);color:#fff}
+html[data-theme="dark"] .buy-step-num{background:linear-gradient(135deg,#0a9d74,#075c45);color:#fff}
+html[data-theme="dark"] .purchase-edit{
+  background:linear-gradient(180deg,#0d2a20,#0a241a)!important;
+  border-color:var(--line-strong);color:var(--ink)}
+html[data-theme="dark"] .purchase-edit label{color:var(--muted)}

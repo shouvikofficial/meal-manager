@@ -6,7 +6,7 @@ import {
   shouldRetryVoiceCommand, mergeVoiceCommand,
   type VoiceLang, type VoiceCommand, type VoiceItem,
 } from "../lib/voice-parse";
-import { parseReceiptText } from "../lib/receipt-parse";
+import { parseReceiptText, receiptAttemptScore } from "../lib/receipt-parse";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
   type Lang,
@@ -2734,21 +2734,204 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, 
   );
 }
 
-/* tesseract.js from CDN, loaded only when a receipt photo is first
-   used (library + worker + OCR core + eng/ben data are several MB;
-   the browser caches them after the first time). */
-let tesseractPromise: Promise<any> | null = null;
-function loadTesseract(): Promise<any> {
+/* Receipt / handwritten-note OCR (tesseract.js from CDN, loaded only
+   when first used — library + worker + core + eng/ben data are
+   several MB; the browser caches them after the first time).
+   Robust on phones (2026-12-30, user's phone could not load it):
+   three CDN sources tried in order with timeouts, explicit
+   worker/core/lang paths pinned to the same source, clear stage +
+   error reason, and multi-pass reading: printed receipt first
+   (eng+ben), then preprocessed Bangla passes for handwriting. */
+type OcrSource = { name: string; lib: string; worker: string; core: string; lang?: string };
+const OCR_SOURCES: OcrSource[] = [
+  { name: "jsDelivr",
+    lib: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
+    worker: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
+    core: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1" },
+  { name: "unpkg",
+    lib: "https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js",
+    worker: "https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js",
+    core: "https://unpkg.com/tesseract.js-core@5.1.1",
+    lang: "https://tessdata.projectnaptha.com/4.0.0" },
+  { name: "cdnjs",
+    lib: "https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js",
+    worker: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
+    core: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1" },
+];
+let ocrGoodSource = 0;
+const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> =>
+  Promise.race([p, new Promise<T>((_, rej) =>
+    setTimeout(() => rej(new Error("timeout:" + label)), ms))]);
+
+function loadOcrLib(src: OcrSource): Promise<any> {
   if ((window as any).Tesseract) return Promise.resolve((window as any).Tesseract);
-  tesseractPromise ??= new Promise((resolve, reject) => {
+  return withTimeout(new Promise((resolve, reject) => {
     const s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+    s.src = src.lib;
     s.onload = () => (window as any).Tesseract
       ? resolve((window as any).Tesseract) : reject(new Error("ocr load"));
-    s.onerror = () => { tesseractPromise = null; reject(new Error("ocr load")); };
+    s.onerror = () => reject(new Error("ocr load " + src.name));
     document.head.appendChild(s);
-  });
-  return tesseractPromise;
+  }), 25000, "download");
+}
+
+/* Create a worker, trying each CDN source until one works.
+   onStage("download") fires while files are coming down. */
+async function createOcrWorker(
+  langs: string, onStage: (s: string) => void, logger: (m: any) => void,
+): Promise<any> {
+  let lastErr: any = null;
+  for (let i = 0; i < OCR_SOURCES.length; i++) {
+    const src = OCR_SOURCES[(ocrGoodSource + i) % OCR_SOURCES.length];
+    try {
+      onStage("download");
+      const Tesseract = await loadOcrLib(src);
+      const worker = await withTimeout(Tesseract.createWorker(langs, 1, {
+        workerPath: src.worker, corePath: src.core,
+        // No langPath on jsDelivr: tesseract's default adds
+        // /{lang}/4.0.0_best_int itself. An explicit langPath is
+        // used as-is, so fallbacks point at a folder holding both
+        // eng.traineddata.gz and ben.traineddata.gz.
+        ...(src.lang ? { langPath: src.lang } : {}), cacheMethod: "none", logger,
+      }), 90000, "worker");
+      ocrGoodSource = (ocrGoodSource + i) % OCR_SOURCES.length;
+      return worker;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr ?? new Error("ocr load");
+}
+
+/* Preprocess for handwriting: crop to the ink, grayscale, contrast
+   stretch, upscale, white pad. Returns gray + threshold versions.
+   Printed receipts use the original photo (pass 1) untouched. */
+async function preprocessPhoto(file: File): Promise<{ gray: Blob; thresh: Blob; big: Blob } | null> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(2.2, 1600 / Math.max(bmp.width, bmp.height));
+    const W = Math.round(bmp.width * scale), H = Math.round(bmp.height * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+    const cx = canvas.getContext("2d", { willReadFrequently: true })!;
+    cx.fillStyle = "#fff"; cx.fillRect(0, 0, W, H);
+    cx.drawImage(bmp, 0, 0, W, H);
+    bmp.close?.();
+    const img = cx.getImageData(0, 0, W, H);
+    const d = img.data;
+    // Grayscale + ink row/column counts (border ignored: photo
+    // shadows at the edges must not count as writing).
+    const rowInk = new Array(H).fill(0), colInk = new Array(W).fill(0);
+    const bx = Math.round(W * 0.02), by = Math.round(H * 0.02);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      d[i] = d[i + 1] = d[i + 2] = g;
+      if (g < 120 && x > bx && x < W - bx && y > by && y < H - by) {
+        rowInk[y]++; colInk[x]++;
+      }
+    }
+    // Writing rows/cols have real ink density, not a stray shadow.
+    // Handwritten notes sit in one band; printed Day/Date headers
+    // above them confuse OCR, so crop to the densest ink band
+    // (groups of ink rows separated by blank gaps).
+    let minX = W, minY = H, maxX = 0, maxY = 0;
+    const inkRow = (y: number) => rowInk[y] > Math.max(4, W * 0.004);
+    const groups: { top: number; bottom: number; ink: number }[] = [];
+    let gap = 0;
+    for (let y = 0; y < H; y++) {
+      if (inkRow(y)) {
+        gap = 0;
+        const g = groups[groups.length - 1];
+        if (g && y - g.bottom <= H * 0.05) { g.bottom = y; g.ink += rowInk[y]; }
+        else groups.push({ top: y, bottom: y, ink: rowInk[y] });
+      } else gap++;
+    }
+    const usable = groups.filter((g) => g.bottom - g.top > H * 0.02);
+    const band = usable
+      .filter((g) => g.top > H * 0.1 || usable.length === 1)
+      .sort((a, b) => b.ink - a.ink)[0] ?? usable[0];
+    if (band) { minY = band.top; maxY = band.bottom; }
+    for (let x = 0; x < W; x++) if (colInk[x] > Math.max(4, H * 0.002)) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+    }
+    // Contrast stretch by percentiles: dark ink (p2) -> 0,
+    // paper (p92) -> 255. Fixed ranges left paper mid-gray,
+    // which then thresholded to a black page.
+    const hist = new Array(256).fill(0);
+    for (let i = 0; i < d.length; i += 4) hist[Math.round(d[i])]++;
+    const pct = (q: number) => {
+      let acc = 0; const target = W * H * q;
+      for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= target) return v; }
+      return 255;
+    };
+    const lo = pct(0.001), hi = Math.max(lo + 30, pct(0.999));
+    for (let i = 0; i < d.length; i += 4) {
+      const v = Math.max(0, Math.min(255, (d[i] - lo) * 255 / (hi - lo)));
+      d[i] = d[i + 1] = d[i + 2] = v;
+    }
+    cx.putImageData(img, 0, 0);
+    // crop to ink (+ margin) when the writing is only part of the photo
+    let sx = 0, sy = 0, sw = W, sh = H;
+    if (maxX > minX && maxY > minY) {
+      const mx = (maxX - minX) * 0.08 + 20, my = (maxY - minY) * 0.12 + 20;
+      sx = Math.max(0, minX - mx); sy = Math.max(0, minY - my);
+      sw = Math.min(W - sx, maxX - minX + mx * 2);
+      sh = Math.min(H - sy, maxY - minY + my * 2);
+      if (sw < W * 0.25 || sh < H * 0.08) { sx = 0; sy = 0; sw = W; sh = H; }
+    }
+    const pad = 48;
+    const make = async (threshold: boolean): Promise<Blob> => {
+      // Upscale the cropped band: handwriting reads better big.
+      const up = Math.min(2.5, 1800 / Math.max(1, sw));
+      const out = document.createElement("canvas");
+      out.width = Math.round(sw * up) + pad * 2;
+      out.height = Math.round(sh * up) + pad * 2;
+      const ox = out.getContext("2d", { willReadFrequently: true })!;
+      ox.fillStyle = "#fff"; ox.fillRect(0, 0, out.width, out.height);
+      ox.imageSmoothingEnabled = true;
+      ox.drawImage(canvas, sx, sy, sw, sh, pad, pad, sw * up, sh * up);
+      if (threshold) {
+        // Otsu threshold: paper brightness varies per photo, a
+        // fixed cut turned whole pages black.
+        const im = ox.getImageData(0, 0, out.width, out.height);
+        const dd = im.data;
+        const hist = new Array(256).fill(0);
+        for (let i = 0; i < dd.length; i += 4) hist[dd[i]]++;
+        const totalPx = out.width * out.height;
+        let sum = 0; for (let v = 0; v < 256; v++) sum += v * hist[v];
+        let sumB = 0, wB = 0, best = 0, cut = 165;
+        for (let v = 0; v < 256; v++) {
+          wB += hist[v]; if (!wB) continue;
+          const wF = totalPx - wB; if (!wF) break;
+          sumB += v * hist[v];
+          const mB = sumB / wB, mF = (sum - sumB) / wF;
+          const between = wB * wF * (mB - mF) * (mB - mF);
+          if (between > best) { best = between; cut = v; }
+        }
+        for (let i = 0; i < dd.length; i += 4) {
+          const v = dd[i] <= Math.min(cut, 190) ? 0 : 255;
+          dd[i] = dd[i + 1] = dd[i + 2] = v;
+        }
+        ox.putImageData(im, 0, 0);
+      }
+      return new Promise<Blob>((res) =>
+        out.toBlob((b) => res(b ?? file), "image/png"));
+    };
+    const gray = await make(false), thresh = await make(true);
+    // Extra-big gray: handwritten Bangla digits (৫০) read better
+    // at 2x again (tested on the user's note).
+    const big = await (async (): Promise<Blob> => {
+      const bmp2 = await createImageBitmap(gray);
+      const out = document.createElement("canvas");
+      out.width = bmp2.width * 2; out.height = bmp2.height * 2;
+      const ox = out.getContext("2d")!;
+      ox.fillStyle = "#fff"; ox.fillRect(0, 0, out.width, out.height);
+      ox.imageSmoothingEnabled = true;
+      ox.drawImage(bmp2, 0, 0, out.width, out.height);
+      bmp2.close?.();
+      return new Promise<Blob>((res) => out.toBlob((b) => res(b ?? gray), "image/png"));
+    })();
+    return { gray, thresh, big };
+  } catch { return null; }
 }
 
 function AddPurchase({ view, act, busy, done }: any) {
@@ -2888,6 +3071,7 @@ function AddPurchase({ view, act, busy, done }: any) {
     try { ocrWorkerRef.current?.terminate(); } catch { /* noop */ }
     setOcr("idle"); setOcrNote("");
   };
+  const [ocrStage, setOcrStage] = useState<"download" | "read">("download");
   const readReceipt = async (file: File) => {
     if (!file.type.startsWith("image/")) {
       setOcrNote(t("Please choose a photo of the receipt.")); return;
@@ -2895,38 +3079,91 @@ function AddPurchase({ view, act, busy, done }: any) {
     if (file.size > 15 * 1024 * 1024) {
       setOcrNote(t("This photo is too big. Please choose a smaller photo.")); return;
     }
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setOcrNote(t("No internet. Receipt reading needs internet the first time. Please connect and try again, or write it."));
+      return;
+    }
     ocrCancelledRef.current = false;
-    setOcr("reading"); setOcrPct(0); setOcrNote("");
+    setOcr("reading"); setOcrPct(0); setOcrNote(""); setOcrStage("download");
+    const workers: any[] = [];
     try {
       // Shrink big photos first: faster, less memory on weak phones.
       let image: Blob = file;
       try {
         const bmp = await createImageBitmap(file);
-        const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+        const scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
         if (scale < 1) {
           const canvas = document.createElement("canvas");
           canvas.width = Math.round(bmp.width * scale);
           canvas.height = Math.round(bmp.height * scale);
           canvas.getContext("2d")?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
           image = await new Promise<Blob>((res) =>
-            canvas.toBlob((b) => res(b ?? file), "image/jpeg", 0.88));
+            canvas.toBlob((b) => res(b ?? file), "image/jpeg", 0.9));
         }
         bmp.close?.();
       } catch { /* use the original photo */ }
-      const Tesseract = await loadTesseract();
+      const logger = (m: any) => {
+        if (m?.status === "recognizing text") {
+          setOcrStage("read");
+          setOcrPct(Math.round((m.progress ?? 0) * 100));
+        } else if (m?.status && /load|download|initial/i.test(m.status)) {
+          setOcrStage("download");
+        }
+      };
+      type Attempt = { items: { product: string; price: number }[]; total: number | null; conf: number };
+      const attempts: Attempt[] = [];
+      const runPass = async (worker: any, img: Blob, psm: string) => {
+        await worker.setParameters({ tessedit_pageseg_mode: psm });
+        const { data } = await withTimeout<any>(worker.recognize(img), 120000, "read");
+        const parsed = parseReceiptText(data?.text ?? "");
+        attempts.push({ ...parsed, conf: data?.confidence ?? 0 });
+        return attempts[attempts.length - 1];
+      };
+      const goodEnough = (a: Attempt) =>
+        a.items.length >= 2 && a.conf >= 45;
+      // Pass 1: printed receipt, original photo, eng+ben.
+      const w1 = await createOcrWorker("eng+ben", () => setOcrStage("download"), logger);
+      workers.push(w1); ocrWorkerRef.current = w1;
       if (ocrCancelledRef.current) return;
-      const worker = await Tesseract.createWorker("eng+ben", 1, {
-        logger: (m: any) => {
-          if (m?.status === "recognizing text")
-            setOcrPct(Math.round((m.progress ?? 0) * 100));
-        },
-      });
-      ocrWorkerRef.current = worker;
-      const { data } = await worker.recognize(image);
-      try { await worker.terminate(); } catch { /* noop */ }
-      ocrWorkerRef.current = null;
+      let best = await runPass(w1, image, "6");
+      const consider = (a: Attempt) => {
+        if (receiptAttemptScore(a.items, a.conf) >
+            receiptAttemptScore(best.items, best.conf)) best = a;
+      };
+      // Handwriting passes: Bangla-only on the original, then
+      // preprocessed threshold/gray. Best-scoring attempt wins.
+      if (!goodEnough(best) && !ocrCancelledRef.current) {
+        const w2 = await createOcrWorker("ben", () => setOcrStage("download"), logger);
+        workers.push(w2); ocrWorkerRef.current = w2;
+        if (!ocrCancelledRef.current) consider(await runPass(w2, image, "6"));
+        if (!goodEnough(best) && !ocrCancelledRef.current) {
+          const pre = await preprocessPhoto(file);
+          if (pre && !ocrCancelledRef.current) {
+            consider(await runPass(w2, pre.thresh, "11"));
+            if (!goodEnough(best) && !ocrCancelledRef.current)
+              consider(await runPass(w2, pre.gray, "6"));
+            if (!goodEnough(best) && !ocrCancelledRef.current)
+              consider(await runPass(w2, pre.big, "6"));
+          }
+        }
+      }
       if (ocrCancelledRef.current) return;
-      const parsed = parseReceiptText(data?.text ?? "");
+      // Price voting across passes: the same item read as ১০০ in
+      // three passes and ১০০০ in one keeps ১০০.
+      const priceVotes = new Map<string, Map<number, number>>();
+      for (const a of attempts) for (const it of a.items) {
+        const key = it.product.replace(/[,\s]+/g, " ").trim();
+        if (!priceVotes.has(key)) priceVotes.set(key, new Map());
+        const m = priceVotes.get(key)!;
+        m.set(it.price, (m.get(it.price) ?? 0) + 1);
+      }
+      best = { ...best, items: best.items.map((it) => {
+        const m = priceVotes.get(it.product.replace(/[,\s]+/g, " ").trim());
+        if (!m) return it;
+        const voted = [...m.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
+        return { ...it, price: voted };
+      }) };
+      const parsed = best;
       setOcr("idle");
       if (parsed.items.length >= 2) {
         setVoiceItems(parsed.items); setItemsSource("receipt");
@@ -2944,10 +3181,16 @@ function AddPurchase({ view, act, busy, done }: any) {
       } else {
         setOcrNote(t("Could not read this photo. Take a clear, straight photo, or write it."));
       }
-    } catch {
+    } catch (e: any) {
       if (ocrCancelledRef.current) return;
       setOcr("idle");
-      setOcrNote(t("Could not read the receipt. First time needs internet. Please try again or write it."));
+      const msg = String(e?.message ?? e ?? "");
+      setOcrNote(t(msg.startsWith("timeout")
+        ? "Receipt reading took too long. Check your internet and try again, or write it."
+        : "Could not download receipt reading. Check your internet and try again, or write it."));
+    } finally {
+      for (const w of workers) { try { await w.terminate(); } catch { /* noop */ } }
+      ocrWorkerRef.current = null;
     }
   };
   const save = async () => {
@@ -2993,7 +3236,7 @@ function AddPurchase({ view, act, busy, done }: any) {
             <>
               <span className="voice-mic ocr-spin" aria-hidden="true"><Icon name="camera" size={19} /></span>
               <span className="voice-text">
-                <b>{t("Reading the receipt…")}{ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}</b>
+                <b>{ocrStage === "download" ? t("Downloading receipt reader…") : t("Reading the receipt…")}{ocrStage === "read" && ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}</b>
                 <span>{t("Photo stays on your phone. First time takes a little time.")}</span>
               </span>
               <button type="button" className="voice-stop" onClick={cancelOcr}>{t("Stop")}</button>

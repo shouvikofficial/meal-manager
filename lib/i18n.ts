@@ -328,6 +328,13 @@ export const BN: Record<string, string> = {
     "এই ছবি পড়া যায়নি। পরিষ্কার, সোজা করে ছবি তুলুন, অথবা লিখে দিন।",
   "Could not read the receipt. First time needs internet. Please try again or write it.":
     "রসিদ পড়া যায়নি। প্রথমবার ইন্টারনেট লাগবে। আবার চেষ্টা করুন অথবা লিখে দিন।",
+  "Downloading receipt reader…": "রসিদ পড়ার জিনিস ডাউনলোড হচ্ছে…",
+  "No internet. Receipt reading needs internet the first time. Please connect and try again, or write it.":
+    "ইন্টারনেট নেই। প্রথমবার রসিদ পড়তে ইন্টারনেট লাগবে। ইন্টারনেট চালু করে আবার চেষ্টা করুন, অথবা লিখে দিন।",
+  "Receipt reading took too long. Check your internet and try again, or write it.":
+    "রসিদ পড়তে অনেক সময় লাগছে। ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা লিখে দিন।",
+  "Could not download receipt reading. Check your internet and try again, or write it.":
+    "রসিদ পড়ার জিনিস ডাউনলোড হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা লিখে দিন।",
   "Fix or remove any wrong item. Same split, date and payer for all.":
     "ভুল জিনিস ঠিক করুন বা বাদ দিন। সবার জন্য একই ভাগ, তারিখ ও টাকা দেওয়া মানুষ।",
   "Item name": "জিনিসের নাম",

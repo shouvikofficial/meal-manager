@@ -2068,4 +2068,19 @@ ok("removal keeps account: invite join -> remove -> login works -> no-flat -> re
 }
 ok("receipt parse: EN/BN items+total, VAT/cash/header skipped, junk empty");
 
+// Handwritten Bangla note (user's photo, 2026-12-30):
+// "পেঁয়াজ, আলু = ১০০#" / "ডিম - ৫০#" plus real OCR misreads of it.
+{
+  const note = parseReceiptText("পেঁয়াজ, আলু = ১০০#\nডিম - ৫০#");
+  assert.deepEqual(note.items.map((it) => [it.product, it.price]),
+    [["পেঁয়াজ, আলু", 100], ["ডিম", 50]], "handwritten note = and - separators, # taka");
+  const misread = parseReceiptText("পেয়াঙ্, আনু - ১০০/\nডিম - ত০");
+  assert.deepEqual(misread.items.map((it) => [it.product, it.price]),
+    [["পেঁয়াজ, আলু", 100], ["ডিম", 50]], "OCR misreads fuzzy-fixed, ত০ -> ৫০");
+  const misread2 = parseReceiptText("প্যয়োড্‌ আবু | ১০০/\nভ্ম - ড০");
+  assert.deepEqual(misread2.items.map((it) => [it.product, it.price]),
+    [["পেঁয়াজ আলু", 100], ["ডিম", 50]], "second OCR pass misreads fixed");
+}
+ok("receipt parse: handwritten Bangla note, separators, fuzzy names");
+
 console.log(`\nAll ${passed} core checks passed.`);
