@@ -45,6 +45,7 @@ Environment variables (see `.env.example`):
 | `DATABASE_URL` | Postgres connection string. Leave empty only for local testing — then data is kept in `data/local-db.json` on your computer. **Never leave it empty on Vercel.** |
 | `ADMIN_EMAIL` | The main manager email (original flat only; new flats' creators are their own main managers). The main manager creates his account and logs in with this exact email — no admin code needed. Nobody else can claim the main manager account. Member names are never shown to logged-out visitors; names appear only after a correct flat invite code. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Web Push keys for the manual due-reminder notification. Generate once with `npx web-push generate-vapid-keys`; subject is a `mailto:` address. The private key is a server secret — never commit it. Without all three, notifications are unavailable and Remind buttons are hidden. |
+| `GROQ_API_KEY` | iPhone voice fallback: Safari has no SpeechRecognition, so the Add page records a short clip (max 15 s) and `POST /api/transcribe` (signed-in members only, size/rate limited) writes it down with Groq Whisper (`whisper-large-v3-turbo`, Bangla/English per the voice toggle). Server secret only — never commit it or send it to the browser. Without it, iPhone voice shows an easy "not set up yet" message and Android voice still works. |
 
 ### First-time setup
 

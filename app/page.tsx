@@ -2377,7 +2377,7 @@ const HELP_ITEMS = [
   { icon: "receipt", title: "Add a purchase and split it",
     text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
   { icon: "mic", title: "Add by voice",
-    text: "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add." },
+    text: "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add. On iPhone, tap the same button and speak: it records for a few seconds and writes it down for you." },
   { icon: "camera", title: "Add from a receipt photo",
     text: "On the Add page, tap “Receipt” and take a photo of the shop receipt, or choose one from your gallery. The app reads the items and prices on your phone — the photo is not uploaded or saved anywhere. A list appears: fix or remove any wrong item, then tap Add all. First time needs internet and takes a little time. A clear, straight photo of a printed receipt works best." },
   { icon: "download", title: "Monthly PDF report",
@@ -2406,6 +2406,8 @@ const PRIVACY_ITEMS = [
     text: "There are two notifications, both manual only: the due-money reminder, and the payment-confirmation reminder when a payer taps Remind on a waiting payment. Nothing is sent automatically for purchases or payments. You can turn notifications off any time in More → Your account." },
   { icon: "history", title: "History is kept for 2 months",
     text: "History shows who did what in the last 2 months. Older history is removed automatically, a little at a time. Your purchases, payments and balances are not removed by this." },
+  { icon: "mic", title: "Voice recordings",
+    text: "On Android, voice is heard by your browser. On iPhone, the app records a few seconds and sends only that short recording to a voice service to write it down. The app does not save the recording." },
   { icon: "download", title: "Backup files",
     text: "A backup file has the flat's purchases, payments and history, so keep it safe. It never has passwords, bKash / Nagad numbers, or the invite code." },
 ] as const;
@@ -3024,7 +3026,8 @@ function AddPurchase({ view, act, busy, done }: any) {
      does not parse into item+price it automatically listens once
      more in the other language — so Bangla speech works in English
      UI and English speech works in Bangla UI. */
-  const [voice, setVoice] = useState<"idle" | "listening" | "error">("idle");
+  const [voice, setVoice] =
+    useState<"idle" | "listening" | "transcribing" | "error">("idle");
   const [transcript, setTranscript] = useState("");
   const [voiceNote, setVoiceNote] = useState("");
   const [voiceLang, setVoiceLang] = useState<VoiceLang>(LANG === "bn" ? "bn" : "en");
@@ -3032,7 +3035,18 @@ function AddPurchase({ view, act, busy, done }: any) {
   const [retrying, setRetrying] = useState(false);
   const recRef = useRef<any>(null);
   const stoppedRef = useRef(false);
-  useEffect(() => () => { try { recRef.current?.abort(); } catch { /* noop */ } }, []);
+  /* iPhone fallback recording (no SpeechRecognition in Safari):
+     recorder + mic stream + silence watcher, all cleaned up on
+     stop/unmount so the mic never stays on. */
+  const mediaRecRef = useRef<any>(null);
+  const micStreamRef = useRef<any>(null);
+  const micCleanupRef = useRef<(() => void) | null>(null);
+  const transcribeAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    try { recRef.current?.abort(); } catch { /* noop */ }
+    try { micCleanupRef.current?.(); } catch { /* noop */ }
+    try { transcribeAbortRef.current?.abort(); } catch { /* noop */ }
+  }, []);
   useEffect(() => {
     try {
       const saved = localStorage.getItem("flat-manager-voice-lang");
@@ -3045,12 +3059,63 @@ function AddPurchase({ view, act, busy, done }: any) {
   };
   const stopVoice = () => {
     stoppedRef.current = true;
+    // Recording fallback: Stop finishes the clip and writes it down,
+    // exactly like Stop finalises SpeechRecognition on Android.
+    if (mediaRecRef.current) {
+      try { mediaRecRef.current.stop(); } catch { /* noop */ }
+      return;
+    }
     try { recRef.current?.stop(); } catch { /* noop */ }
+  };
+  /* Shared ending for both voice paths: parse the transcript into
+     item+price (or a multi-item list) and fill only — never submit.
+     `retry` runs once in the other language when the first listen
+     did not parse: Android listens again, iPhone re-reads the same
+     recording, so the user never has to repeat themselves there. */
+  const applyVoiceTranscript = (
+    said: string, lang: VoiceLang, attempt: number,
+    first: VoiceCommand | null, micBlocked: boolean,
+    retry: (other: VoiceLang, first: VoiceCommand | null) => void,
+  ) => {
+    const parsed = said ? parseVoiceCommand(said) : null;
+    if (shouldRetryVoiceCommand(
+        { parsed, attempt, stopped: stoppedRef.current, micBlocked })) {
+      const other = otherVoiceLang(lang);
+      setListenLang(other); setRetrying(true); setTranscript("");
+      retry(other, parsed);
+      return;
+    }
+    setVoice(micBlocked ? "error" : "idle");
+    setRetrying(false);
+    if (micBlocked) {
+      setVoiceNote(t("Microphone is blocked. Allow microphone for this site, or write it."));
+      return;
+    }
+    const merged = mergeVoiceCommand(first, parsed);
+    const priced = merged.items.filter((it) => it.product && it.price > 0);
+    let filled = false;
+    if (priced.length >= 2) {
+      // Many items: preview list below, Add all adds each one.
+      setVoiceItems(priced); setItemsSource("voice"); setReceiptTotal(null); filled = true;
+      setVoiceNote(t("{count} items from your voice. Check the list, then tap Add all.",
+        { count: priced.length }));
+    } else if (merged.items.length === 1) {
+      const it = merged.items[0];
+      if (it.product) setProduct(it.product);
+      if (it.price > 0) setPrice(String(it.price));
+      if (it.product || it.price > 0) { setVoiceItems(null); filled = true; }
+      setVoiceNote(filled
+        ? t("Filled from your voice. Please check, then tap Add.")
+        : t("Could not hear clearly. Please try again or write it."));
+    } else {
+      setVoiceNote(t("Could not hear clearly. Please try again or write it."));
+    }
+    if (filled && attempt === 1) chooseVoiceLang(lang); // remember what worked
   };
   const listen = (lang: VoiceLang, attempt: number, first: VoiceCommand | null) => {
     const SR = (window as any).SpeechRecognition
       || (window as any).webkitSpeechRecognition;
-    if (!SR) { setVoice("error"); setVoiceNote(t("Voice is not supported in this browser. Please write it.")); return; }
+    if (!SR) { recordVoice(lang, attempt, first); return; }
     const rec = new SR();
     recRef.current = rec;
     rec.lang = voiceRecognizerLang(lang);
@@ -3069,46 +3134,181 @@ function AddPurchase({ view, act, busy, done }: any) {
     rec.onerror = (e: any) => {
       micBlocked = e?.error === "not-allowed" || e?.error === "service-not-allowed";
     };
-    rec.onend = () => {
-      const said = finalText.trim();
-      const parsed = said
-        ? parseVoiceCommand(said) : null;
-      if (shouldRetryVoiceCommand({ parsed, attempt, stopped: stoppedRef.current, micBlocked })) {
-        const other = otherVoiceLang(lang);
-        setListenLang(other); setRetrying(true); setTranscript("");
-        listen(other, 1, parsed);
-        return;
-      }
-      setVoice(micBlocked ? "error" : "idle");
-      setRetrying(false);
-      if (micBlocked) {
-        setVoiceNote(t("Microphone is blocked. Allow microphone for this site, or write it."));
-        return;
-      }
-      const merged = mergeVoiceCommand(first, parsed);
-      const priced = merged.items.filter((it) => it.product && it.price > 0);
-      let filled = false;
-      if (priced.length >= 2) {
-        // Many items: preview list below, Add all adds each one.
-        setVoiceItems(priced); setItemsSource("voice"); setReceiptTotal(null); filled = true;
-        setVoiceNote(t("{count} items from your voice. Check the list, then tap Add all.",
-          { count: priced.length }));
-      } else if (merged.items.length === 1) {
-        const it = merged.items[0];
-        if (it.product) setProduct(it.product);
-        if (it.price > 0) setPrice(String(it.price));
-        if (it.product || it.price > 0) { setVoiceItems(null); filled = true; }
-        setVoiceNote(filled
-          ? t("Filled from your voice. Please check, then tap Add.")
-          : t("Could not hear clearly. Please try again or write it."));
-      } else {
-        setVoiceNote(t("Could not hear clearly. Please try again or write it."));
-      }
-      if (filled && attempt === 1) chooseVoiceLang(lang); // remember what worked
-    };
+    rec.onend = () =>
+      applyVoiceTranscript(finalText.trim(), lang, attempt, first, micBlocked,
+        (other, f) => listen(other, 1, f));
     setListenLang(lang);
     try { rec.start(); setVoice("listening"); }
     catch { setVoice("error"); setVoiceNote(t("Could not hear clearly. Please try again or write it.")); }
+  };
+  /* Send one recorded clip to our server, which writes it down
+     (Groq Whisper, key stays on the server). Returns the text, or
+     null after showing an easy BN/EN note. */
+  const transcribeClip = async (
+    clip: Blob, filename: string, lang: VoiceLang,
+  ): Promise<string | null> => {
+    setVoice("transcribing");
+    const ctl = new AbortController();
+    transcribeAbortRef.current = ctl;
+    const timer = setTimeout(() => ctl.abort(), 35_000);
+    try {
+      const form = new FormData();
+      form.append("audio", clip, filename);
+      form.append("lang", lang);
+      const res = await fetch("/api/transcribe", {
+        method: "POST", body: form, signal: ctl.signal,
+      });
+      const data = await res.json().catch(() => null) as
+        { ok?: boolean; text?: string; code?: string } | null;
+      if (res.ok && data?.ok) return String(data.text ?? "").trim();
+      setVoice("error"); setRetrying(false);
+      setVoiceNote(t(
+        data?.code === "not_configured"
+          ? "Voice is not set up on this phone yet. Please write it."
+          : data?.code === "rate_limited"
+          ? "Too many voice tries. Please wait a little, or write it."
+          : "Voice could not be written down. Please try again or write it."));
+      return null;
+    } catch {
+      setVoice("error"); setRetrying(false);
+      setVoiceNote(t(navigator.onLine
+        ? "Voice could not be written down. Please try again or write it."
+        : "Voice needs internet on this phone. Please write it."));
+      return null;
+    } finally {
+      clearTimeout(timer);
+      if (transcribeAbortRef.current === ctl)
+        transcribeAbortRef.current = null;
+    }
+  };
+  /* iPhone path: same tap → listening bar → Stop/auto-stop UX, but
+     the clip is recorded and written down by the server. Auto-stop
+     after a short silence once speech was heard; hard stop at
+     15 seconds; nothing heard in 7 seconds ends without uploading. */
+  const recordVoice = async (
+    lang: VoiceLang, attempt: number, first: VoiceCommand | null,
+  ) => {
+    const MR = (window as any).MediaRecorder;
+    if (!MR || !navigator.mediaDevices?.getUserMedia) {
+      setVoice("error");
+      setVoiceNote(t("Voice is not supported in this browser. Please write it."));
+      return;
+    }
+    setListenLang(lang);
+    let stream: any;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e: any) {
+      const blocked = e?.name === "NotAllowedError"
+        || e?.name === "SecurityError";
+      setVoice("error"); setRetrying(false);
+      setVoiceNote(t(blocked
+        ? "Microphone is blocked. Allow microphone for this site, or write it."
+        : "Voice is not supported in this browser. Please write it."));
+      return;
+    }
+    const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm",
+      "audio/ogg;codecs=opus", "audio/ogg"]
+      .find((m) => { try { return MR.isTypeSupported(m); } catch { return false; } });
+    const ext = mime?.includes("mp4") ? "m4a"
+      : mime?.includes("ogg") ? "ogg" : "webm";
+    let recorder: any;
+    try {
+      recorder = new MR(stream, mime ? { mimeType: mime } : undefined);
+    } catch {
+      stream.getTracks().forEach((tr: any) => tr.stop());
+      setVoice("error");
+      setVoiceNote(t("Voice is not supported in this browser. Please write it."));
+      return;
+    }
+    mediaRecRef.current = recorder;
+    micStreamRef.current = stream;
+    const chunks: Blob[] = [];
+    let heardSpeech = false;
+    let finished = false;
+    let audioCtx: any = null;
+    let watcher = 0;
+    const startedAt = Date.now();
+    let lastLoudAt = startedAt;
+    const cleanup = () => {
+      window.clearInterval(watcher);
+      try { audioCtx?.close(); } catch { /* noop */ }
+      stream.getTracks().forEach((tr: any) => tr.stop());
+      if (mediaRecRef.current === recorder) mediaRecRef.current = null;
+      if (micStreamRef.current === stream) micStreamRef.current = null;
+      if (micCleanupRef.current === cleanup) micCleanupRef.current = null;
+    };
+    micCleanupRef.current = cleanup;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      try { if (recorder.state !== "inactive") recorder.stop(); }
+      catch { /* onstop may not fire; handled below */ }
+    };
+    recorder.ondataavailable = (e: any) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+    recorder.onerror = () => {
+      cleanup();
+      setVoice("error"); setRetrying(false);
+      setVoiceNote(t("Could not hear clearly. Please try again or write it."));
+    };
+    recorder.onstop = async () => {
+      cleanup();
+      const clip = new Blob(chunks,
+        { type: recorder.mimeType || mime || "audio/mp4" });
+      if ((!heardSpeech && !stoppedRef.current) || clip.size < 512) {
+        setVoice("idle"); setRetrying(false);
+        setVoiceNote(t("Could not hear clearly. Please try again or write it."));
+        return;
+      }
+      const said = await transcribeClip(clip, `voice.${ext}`, lang);
+      if (said == null) return; // easy note already shown
+      setTranscript(said);
+      applyVoiceTranscript(said, lang, attempt, first, false,
+        async (other, f) => {
+          // Same recording, other language — no need to say it again.
+          const again = await transcribeClip(clip, `voice.${ext}`, other);
+          if (again == null) return;
+          setTranscript(again);
+          applyVoiceTranscript(again, other, 1, f, false, () => {});
+        });
+    };
+    // Silence watcher: peak level from an analyser on the mic stream.
+    try {
+      const AC = (window as any).AudioContext
+        || (window as any).webkitAudioContext;
+      if (AC) {
+        audioCtx = new AC();
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        audioCtx.createMediaStreamSource(stream).connect(analyser);
+        const buf = new Uint8Array(analyser.fftSize);
+        watcher = window.setInterval(() => {
+          analyser.getByteTimeDomainData(buf);
+          let peak = 0;
+          for (const v of buf) peak = Math.max(peak, Math.abs(v - 128) / 128);
+          const now = Date.now();
+          if (peak > 0.07) { heardSpeech = true; lastLoudAt = now; }
+          if (now - startedAt >= 15_000) finish();
+          else if (heardSpeech && now - lastLoudAt >= 1_800
+              && now - startedAt >= 1_200) finish();
+          else if (!heardSpeech && now - startedAt >= 7_000) finish();
+        }, 120);
+      } else {
+        watcher = window.setTimeout(finish, 15_000);
+      }
+    } catch {
+      watcher = window.setTimeout(finish, 15_000);
+    }
+    try {
+      recorder.start(250);
+      setVoice("listening");
+    } catch {
+      cleanup();
+      setVoice("error");
+      setVoiceNote(t("Could not hear clearly. Please try again or write it."));
+    }
   };
   const startVoice = () => {
     stoppedRef.current = false;
@@ -3388,7 +3588,7 @@ function AddPurchase({ view, act, busy, done }: any) {
         <p>{t("Tap a suggestion or write your own.")}</p>
       </div>
       <div className="add-layout">
-        <div className={"voice-bar" + (voice === "listening" || ocr === "reading" ? " listening" : "")} role="status">
+        <div className={"voice-bar" + (voice === "listening" || voice === "transcribing" || ocr === "reading" ? " listening" : "")} role="status">
           {ocr === "reading" ? (
             <>
               <span className="voice-mic ocr-spin" aria-hidden="true"><Icon name="camera" size={19} /></span>
@@ -3400,19 +3600,23 @@ function AddPurchase({ view, act, busy, done }: any) {
               </span>
               <button type="button" className="voice-stop" onClick={cancelOcr}>{t("Stop")}</button>
             </>
-          ) : voice === "listening" ? (
+          ) : voice === "listening" || voice === "transcribing" ? (
             <>
               <span className="voice-mic pulse" aria-hidden="true"><Icon name="mic" size={19} /></span>
               <span className="voice-bars" aria-hidden="true"><i /><i /><i /><i /></span>
               <span className="voice-text">
-                <b>{retrying
+                <b>{voice === "transcribing"
+                  ? t("Writing down what you said…")
+                  : retrying
                   ? t(listenLang === "bn"
                     ? "Again in Bangla… say it"
                     : "Again in English… say it")
                   : t("Listening… say item and price")}</b>
                 {transcript && <span>{num(transcript)}</span>}
               </span>
-              <button type="button" className="voice-stop" onClick={stopVoice}>{t("Stop")}</button>
+              {voice === "listening" && (
+                <button type="button" className="voice-stop" onClick={stopVoice}>{t("Stop")}</button>
+              )}
             </>
           ) : (
             <>
@@ -3447,9 +3651,9 @@ function AddPurchase({ view, act, busy, done }: any) {
           {ocr !== "reading" && (
           <span className="voice-lang" role="group" aria-label={t("Voice language")}>
             {(["bn", "en"] as VoiceLang[]).map((l) => (
-              <button type="button" key={l} disabled={voice === "listening"}
-                className={(voice === "listening" ? listenLang : voiceLang) === l ? "on" : ""}
-                aria-pressed={(voice === "listening" ? listenLang : voiceLang) === l}
+              <button type="button" key={l} disabled={voice === "listening" || voice === "transcribing"}
+                className={(voice === "listening" || voice === "transcribing" ? listenLang : voiceLang) === l ? "on" : ""}
+                aria-pressed={(voice === "listening" || voice === "transcribing" ? listenLang : voiceLang) === l}
                 onClick={() => chooseVoiceLang(l)}>
                 {l === "bn" ? "বাংলা" : "EN"}
               </button>
@@ -3482,7 +3686,7 @@ function AddPurchase({ view, act, busy, done }: any) {
             <span>{num(ocrNote)}</span>
           </p>
         )}
-        {voiceNote && !ocrNote && voice !== "listening" && ocr !== "reading" && (
+        {voiceNote && !ocrNote && voice !== "listening" && voice !== "transcribing" && ocr !== "reading" && (
           <p className="quick-note" role="status">{num(voiceNote)}</p>
         )}
         {voiceItems && voiceItems.length > 0 && (

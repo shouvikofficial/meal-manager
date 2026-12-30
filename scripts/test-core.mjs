@@ -17,6 +17,11 @@ import {
   parseVoiceCommand, shouldRetryVoiceCommand, mergeVoiceCommand,
 } from "../lib/voice-parse.ts";
 import { parseReceiptText } from "../lib/receipt-parse.ts";
+import {
+  cleanTranscribeLang, audioFileProblem, buildGroqForm,
+  transcribeWithGroq, TranscribeRateLimiter, GROQ_WHISPER_MODEL,
+  MAX_AUDIO_BYTES,
+} from "../lib/transcribe-server.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
 /* Existing checks run as a manager with Manager mode ON (the app
@@ -2137,5 +2142,87 @@ ok("receipt gate: certificate/sentence/year rejected, real items pass");
     ["Rice", "Chicken", "Egg"], "printed English names kept");
 }
 ok("receipt parse: handwritten English Peyaj/Alu, tk misreads, fuzzy Roman names");
+
+
+// iPhone voice fallback: server transcription helpers (Groq Whisper).
+// No network: fetch is faked, and the key must only ever go to Groq.
+{
+  assert.equal(cleanTranscribeLang("en"), "en");
+  assert.equal(cleanTranscribeLang("bn"), "bn");
+  assert.equal(cleanTranscribeLang("fr"), "bn", "unknown lang -> Bangla");
+  assert.equal(cleanTranscribeLang(undefined), "bn");
+
+  assert.equal(audioFileProblem(null), "missing");
+  assert.equal(audioFileProblem({ size: 100, type: "audio/mp4", name: "v.m4a" }),
+    "too_small");
+  assert.equal(audioFileProblem(
+    { size: MAX_AUDIO_BYTES + 1, type: "audio/mp4", name: "v.m4a" }), "too_big");
+  assert.equal(audioFileProblem(
+    { size: 50_000, type: "image/png", name: "v.png" }), "bad_type");
+  assert.equal(audioFileProblem(
+    { size: 50_000, type: "audio/mp4", name: "voice.m4a" }), null, "iPhone mp4 ok");
+  assert.equal(audioFileProblem(
+    { size: 50_000, type: "audio/webm;codecs=opus", name: "voice.webm" }),
+    null, "webm ok");
+  assert.equal(audioFileProblem(
+    { size: 50_000, type: "", name: "voice.m4a" }), null, "empty type, ext decides");
+
+  const form = buildGroqForm(new Blob(["x"]), "voice.m4a", "bn");
+  assert.equal(form.get("model"), GROQ_WHISPER_MODEL);
+  assert.equal(form.get("language"), "bn");
+  assert.ok(String(form.get("prompt")).includes("চাল"), "Bangla grocery prompt");
+  assert.equal(buildGroqForm(new Blob(["x"]), "v.webm", "en").get("language"), "en");
+
+  // No key: never calls out, app shows the easy not-set-up message.
+  let calls = 0;
+  const noKey = await transcribeWithGroq({
+    apiKey: undefined, file: new Blob(["x"]), filename: "v.m4a", lang: "bn",
+    fetchFn: async () => { calls++; throw new Error("must not be called"); },
+  });
+  assert.deepEqual(noKey, { ok: false, code: "not_configured" });
+  assert.equal(calls, 0);
+
+  // With a key: correct endpoint/model/language, key in header only,
+  // transcript trimmed and feeds the existing voice parser.
+  let seen = null;
+  const okRes = await transcribeWithGroq({
+    apiKey: "test-key", file: new Blob(["audio"]), filename: "voice.m4a",
+    lang: "bn",
+    fetchFn: async (url, init) => {
+      seen = { url, init };
+      return { ok: true, status: 200,
+        json: async () => ({ text: "  চাল ৫০০, তেল ২০০  " }) };
+    },
+  });
+  assert.deepEqual(okRes, { ok: true, text: "চাল ৫০০, তেল ২০০" });
+  assert.equal(seen.url, "https://api.groq.com/openai/v1/audio/transcriptions");
+  assert.equal(seen.init.headers.Authorization, "Bearer test-key");
+  assert.equal(seen.init.body.get("model"), "whisper-large-v3-turbo");
+  assert.deepEqual(
+    parseVoiceCommand(okRes.text).items.map((it) => [it.product, it.price]),
+    [["চাল", 500], ["তেল", 200]], "transcript -> multi-item parser");
+
+  const limited = await transcribeWithGroq({
+    apiKey: "k", file: new Blob(["x"]), filename: "v.m4a", lang: "en",
+    fetchFn: async () => ({ ok: false, status: 429, json: async () => ({}) }),
+  });
+  assert.deepEqual(limited, { ok: false, code: "rate_limited" });
+  const failed = await transcribeWithGroq({
+    apiKey: "k", file: new Blob(["x"]), filename: "v.m4a", lang: "en",
+    fetchFn: async () => { throw new Error("network down"); },
+  });
+  assert.deepEqual(failed, { ok: false, code: "failed" });
+
+  // Rate sanity: burst gap + window cap, per member.
+  const rl = new TranscribeRateLimiter(3, 60_000, 1_500);
+  assert.equal(rl.allow("m1", 0), true);
+  assert.equal(rl.allow("m1", 500), false, "too soon");
+  assert.equal(rl.allow("m2", 500), true, "other member unaffected");
+  assert.equal(rl.allow("m1", 2_000), true);
+  assert.equal(rl.allow("m1", 4_000), true);
+  assert.equal(rl.allow("m1", 6_000), false, "window cap");
+  assert.equal(rl.allow("m1", 70_000), true, "window slides");
+}
+ok("iPhone voice: Groq transcribe helpers, key server-only, rate limit");
 
 console.log(`\nAll ${passed} core checks passed.`);

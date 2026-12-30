@@ -309,6 +309,15 @@ export const BN: Record<string, string> = {
     "এই ব্রাউজারে ভয়েস চলবে না। লিখে দিন।",
   "Microphone is blocked. Allow microphone for this site, or write it.":
     "মাইক্রোফোন বন্ধ আছে। এই সাইটের জন্য মাইক্রোফোন Allow করুন, অথবা লিখে দিন।",
+  "Writing down what you said…": "আপনার কথা লিখে নিচ্ছি…",
+  "Voice is not set up on this phone yet. Please write it.":
+    "এই ফোনে ভয়েস এখনো চালু হয়নি। লিখে দিন।",
+  "Too many voice tries. Please wait a little, or write it.":
+    "অনেকবার ভয়েস চেষ্টা হয়েছে। একটু অপেক্ষা করুন, অথবা লিখে দিন।",
+  "Voice could not be written down. Please try again or write it.":
+    "ভয়েস লিখে নেওয়া যায়নি। আবার বলুন অথবা লিখে দিন।",
+  "Voice needs internet on this phone. Please write it.":
+    "এই ফোনে ভয়েসের জন্য ইন্টারনেট লাগবে। লিখে দিন।",
   "Receipt": "রসিদ",
   "Photo received. Reading it now…": "ছবি পেয়েছি। এখন পড়ছি…",
   "The photo did not reach the app. Please choose it from the gallery again.":
@@ -837,8 +846,8 @@ export const BN: Record<string, string> = {
   "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries.":
     "যোগ-এ ট্যাপ করে কী কিনেছেন ও দাম লিখুন। সব ফ্ল্যাটমেটের মধ্যে ভাগ করুন, বা শুধু কিছু মানুষ বেছে নিন। দাম পুরো টাকায় সমান ভাগ হয়, সবাই দেখতে পারে। নিজের এন্ট্রি বদলাতে বা মুছতে পারবেন।",
   "Add by voice": "বলে যোগ করুন",
-  "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add.":
-    "যোগ পেজে “বলে যোগ করুন” ট্যাপ করে জিনিস আর দাম বলুন, যেমন “চাল ৫০০ টাকা” — অ্যাপ বাংলা বা English যেকোনো ভাষায় থাকুক, বাংলা ও English দুটোই চলবে। এক বাক্যে অনেক জিনিসও বলতে পারবেন, যেমন “চাল ৫০০, তেল ২০০, ডিম ১৫০”: একটি তালিকা আসবে, ভুল জিনিস বাদ দিয়ে সব যোগ করুন ট্যাপ করুন। ভয়েস শুধু তালিকা বসায় — দেখে নিয়ে যোগ করুন না চাপলে কিছুই যোগ হয় না।",
+  "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add. On iPhone, tap the same button and speak: it records for a few seconds and writes it down for you.":
+    "যোগ পেজে “বলে যোগ করুন” ট্যাপ করে জিনিস আর দাম বলুন, যেমন “চাল ৫০০ টাকা” — অ্যাপ বাংলা বা English যেকোনো ভাষায় থাকুক, বাংলা ও English দুটোই চলবে। এক বাক্যে অনেক জিনিসও বলতে পারবেন, যেমন “চাল ৫০০, তেল ২০০, ডিম ১৫০”: একটি তালিকা আসবে, ভুল জিনিস বাদ দিয়ে সব যোগ করুন ট্যাপ করুন। ভয়েস শুধু তালিকা বসায় — দেখে নিয়ে যোগ করুন না চাপলে কিছুই যোগ হয় না। iPhone-এ একই বাটন ট্যাপ করে বলুন: কয়েক সেকেন্ড রেকর্ড হয়ে আপনার কথা লিখে বসিয়ে দেবে।",
   "Add from a receipt photo": "রসিদের ছবি থেকে যোগ করুন",
   "On the Add page, tap “Receipt” and take a photo of the shop receipt, or choose one from your gallery. The app reads the items and prices on your phone — the photo is not uploaded or saved anywhere. A list appears: fix or remove any wrong item, then tap Add all. First time needs internet and takes a little time. A clear, straight photo of a printed receipt works best.":
     "যোগ পেজে “রসিদ” ট্যাপ করে দোকানের রসিদের ছবি তুলুন, বা গ্যালারি থেকে একটি ছবি বেছে নিন। অ্যাপ আপনার ফোনেই জিনিস ও দাম পড়ে — ছবি কোথাও আপলোড বা সংরক্ষণ হয় না। একটি তালিকা আসবে: ভুল জিনিস ঠিক করুন বা বাদ দিন, তারপর সব যোগ করুন ট্যাপ করুন। প্রথমবার ইন্টারনেট লাগবে ও একটু সময় লাগবে। ছাপানো রসিদের পরিষ্কার, সোজা ছবি সবচেয়ে ভালো কাজ করে।",
@@ -878,6 +887,9 @@ export const BN: Record<string, string> = {
   "History shows who did what in the last 2 months. Older history is removed automatically, a little at a time. Your purchases, payments and balances are not removed by this.":
     "ইতিহাসে শেষ ২ মাসে কে কী করেছে তা দেখা যায়। এর চেয়ে পুরনো ইতিহাস নিজে থেকে অল্প অল্প করে মুছে যায়। এতে আপনার কেনাকাটা, পেমেন্ট ও ব্যালেন্স মুছে যায় না।",
   "Backup files": "ব্যাকআপ ফাইল",
+  "Voice recordings": "ভয়েস রেকর্ডিং",
+  "On Android, voice is heard by your browser. On iPhone, the app records a few seconds and sends only that short recording to a voice service to write it down. The app does not save the recording.":
+    "Android-এ ভয়েস আপনার ব্রাউজারই শোনে। iPhone-এ অ্যাপ কয়েক সেকেন্ড রেকর্ড করে শুধু সেই ছোট রেকর্ডিংটি একটি ভয়েস সার্ভিসে পাঠায় লিখে নেওয়ার জন্য। অ্যাপ রেকর্ডিং সংরক্ষণ করে না।",
   "A backup file has the flat's purchases, payments and history, so keep it safe. It never has passwords, bKash / Nagad numbers, or the invite code.":
     "ব্যাকআপ ফাইলে ফ্ল্যাটের কেনাকাটা, পেমেন্ট ও ইতিহাস থাকে, তাই এটি নিরাপদে রাখুন। এতে কখনো পাসওয়ার্ড, bKash / Nagad নম্বর বা ইনভাইট কোড থাকে না।",
   "Still confused? Ask your flat manager — they can show you in one minute.":
