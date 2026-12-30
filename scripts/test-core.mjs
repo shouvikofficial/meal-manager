@@ -1554,8 +1554,11 @@ ok("history older than 2 months removed; money data stays");
   bal = balances(flat);
   assert.equal(bal.get(a.id), 0); assert.equal(bal.get(b.id), -100000);
   assert.equal(bal.get(c.id), 100000);
+  // Dues are direct pair-by-pair debts (never rerouted through a
+  // third person), so a's net 0 still shows as receive 500 from b
+  // and pay 500 to c; b pays 500 to a and 500 to c.
   assert.deepEqual(whoWillPayWhom(flat).map((x) => [x.fromId, x.toId, x.amountCents]),
-    [[b.id, c.id, 100000]]);
+    [[a.id, c.id, 50000], [b.id, a.id, 50000], [b.id, c.id, 50000]]);
   // Bangla labels for the personal total
   assert.equal(translate("bn", "Flat total spent (all time)"), "ফ্ল্যাটের মোট খরচ (সব সময়)");
   assert.equal(translate("bn", "Your share {amount}", { amount: "৳৫০০" }), "আপনার ভাগ ৳৫০০");
@@ -1805,5 +1808,64 @@ ok("history older than 2 months removed; money data stays");
     "already in this flat");
   ok("invite link: check keeps code, join burns it + new code/link, used/wrong link easy error, already-in blocked");
 }
+
+// Reported settlement confusion: Shouvik will pay Siam ৳500
+// (waiting for confirmation), Shihan will pay Siam ৳389, then
+// Shouvik adds a ৳3,000 purchase split by all flatmates. Siam's
+// share must visibly offset Shouvik's due to Siam first — never
+// rerouted through Shihan/Kamal by global netting.
+for (const memberCount of [3, 4]) {
+  const q = seedState();
+  const [shouvik, shihan, siam, kamal] = q.groups[0].members;
+  applyAction(q, null, "createAccount",
+    { memberId: shouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  if (memberCount === 3)
+    applyAction(q, shouvik.id, "removeMember", { id: kamal.id }, SETUP);
+  const flat = q.groups[0];
+  const lineMap = () => Object.fromEntries(whoWillPayWhom(flat).map((d) =>
+    [`${flat.members.find((m) => m.id === d.fromId).name}->${flat.members.find((m) => m.id === d.toId).name}`,
+      [d.amountCents / 100, d.waitingCents / 100, d.payableCents / 100]]));
+  // Siam paid for Shouvik alone (500) and Shihan alone (389)
+  applyAction(q, shouvik.id, "addExpense",
+    { product: "For Shouvik", price: 500, date: "2026-12-30", payerId: siam.id, participantIds: [shouvik.id] }, SETUP);
+  applyAction(q, shouvik.id, "addExpense",
+    { product: "For Shihan", price: 389, date: "2026-12-30", payerId: siam.id, participantIds: [shihan.id] }, SETUP);
+  applyAction(q, shouvik.id, "recordPayment", { toId: siam.id, amount: 500 }, SETUP);
+  assert.deepEqual(lineMap(), {
+    "Shouvik->Siam": [500, 500, 0], // all waiting for confirmation
+    "Shihan->Siam": [389, 0, 389],
+  }, `${memberCount} members: before lines`);
+
+  applyAction(q, shouvik.id, "addExpense",
+    { product: "Demo", price: 3000, date: "2026-12-30" }, SETUP);
+  const share = 3000 / memberCount;
+  const expected = {
+    "Shihan->Shouvik": [share, 0, share],
+    "Shihan->Siam": [389, 0, 389], // his own due to Siam untouched
+    // Siam's share minus Shouvik's 500 due to him: he now pays
+    // Shouvik directly instead of still receiving from others.
+    "Siam->Shouvik": [share - 500, 0, share - 500],
+  };
+  if (memberCount === 4) expected["Kamal->Shouvik"] = [750, 0, 750];
+  assert.deepEqual(lineMap(), expected, `${memberCount} members: after lines`);
+  assert(!("Shouvik->Siam" in lineMap()), "old due fully offset by Siam's share");
+  assert.equal(flat.payments[0].status, "waiting",
+    "waiting payment itself is untouched by the new purchase");
+  // Pairwise lines still add up to each person's net balance
+  const bal = balances(flat);
+  for (const m of flat.members) {
+    const net = whoWillPayWhom(flat).reduce((sum, d) =>
+      sum + (d.toId === m.id ? d.amountCents : 0) - (d.fromId === m.id ? d.amountCents : 0), 0);
+    assert.equal(net, bal.get(m.id), `${m.name}: lines net = balance`);
+  }
+  if (memberCount === 4) {
+    // If Siam confirms the waiting ৳500 cash, he has received it,
+    // so his full ৳750 share is due to Shouvik again.
+    applyAction(q, siam.id, "decidePayment", { id: flat.payments[0].id, confirm: true }, SETUP);
+    assert.deepEqual(lineMap()["Siam->Shouvik"], [750, 0, 750],
+      "confirmed waiting cash restores Siam's full share due");
+  }
+}
+ok("settlement: 500 waiting + 389 to Siam, then 3000 split all — Siam's share offsets Shouvik's due first (3 and 4 members), no rerouting");
 
 console.log(`\nAll ${passed} core checks passed.`);

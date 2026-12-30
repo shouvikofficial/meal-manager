@@ -2126,7 +2126,7 @@ const HELP_ITEMS = [
   { icon: "receipt", title: "Add a purchase and split it",
     text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
   { icon: "swap", title: "Pay due money and confirm",
-    text: "Home and Due show who will pay whom. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later." },
+    text: "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later." },
   { icon: "bell", title: "Remind about due money",
     text: "If someone will pay you, tap Remind on that line. They get one notification on their phone. Paid already and waiting? Tap Remind on that waiting payment, and the receiver gets a notification to confirm. Turn notifications on in More → Your account so flatmates can remind you too." },
   { icon: "wallet", title: "Pay with bKash or Nagad",

@@ -459,26 +459,64 @@ export function waitingCents(state: Flat, fromId: string, toId: string): number 
     .reduce((s, p) => s + p.amountCents, 0);
 }
 
+/**
+ * Who will pay whom, as DIRECT pair-by-pair debts.
+ *
+ * Each purchase makes every participant owe the payer their share,
+ * and a confirmed payment cancels debt between that same pair.
+ * Opposite debts between the SAME two people offset each other,
+ * but a debt is never rerouted through a third flatmate.
+ *
+ * Why not one global netting (largest debtor pays largest
+ * creditor)? It is mathematically equal in total, but nobody can
+ * follow it. Example: Shouvik owed Siam ৳500 and Shihan owed Siam
+ * ৳389; Shouvik then paid ৳3,000 split by 4 (৳750 each). Global
+ * netting hid Siam's ৳750 share inside the ৳889 owed to him and
+ * showed Siam still receiving ৳139 from someone else, so it looked
+ * like Siam owed Shouvik nothing. Pairwise shows the real story:
+ * Siam's ৳750 share first cancels Shouvik's ৳500 due to him, so
+ * Siam will pay Shouvik ৳250; Shihan still pays Siam his own ৳389
+ * and Shouvik his ৳750 share. A flatmate may therefore both pay
+ * one person and receive from another — that is the direct ledger,
+ * and the per-person balance still equals received minus paid.
+ *
+ * Waiting (unconfirmed) payments do not change the amount; they
+ * only reduce what can be paid now on that same pair's line.
+ */
 export function whoWillPayWhom(state: Flat): DueLine[] {
-  const bal = balances(state);
-  const debtors = [...bal.entries()].filter(([, v]) => v < 0).map(([id, v]) => ({ id, amt: -v })).sort((a, b) => b.amt - a.amt);
-  const creditors = [...bal.entries()].filter(([, v]) => v > 0).map(([id, v]) => ({ id, amt: v })).sort((a, b) => b.amt - a.amt);
+  // Signed net per unordered pair: positive = first id owes second.
+  const pairNet = new Map<string, { a: string; b: string; net: number }>();
+  const addDebt = (fromId: string, toId: string, amountCents: number) => {
+    if (fromId === toId || amountCents === 0) return;
+    const [a, b] = fromId < toId ? [fromId, toId] : [toId, fromId];
+    const key = `${a}\n${b}`;
+    const entry = pairNet.get(key) ?? { a, b, net: 0 };
+    entry.net += fromId === a ? amountCents : -amountCents;
+    pairNet.set(key, entry);
+  };
+  for (const e of state.expenses)
+    for (const s of e.shares) addDebt(s.memberId, e.payerId, s.shareCents);
+  for (const p of state.payments)
+    if (p.status === "confirmed") addDebt(p.toId, p.fromId, p.amountCents);
+
+  const memberOrder = new Map(state.members.map((m, i) => [m.id, i]));
   const lines: DueLine[] = [];
-  let i = 0, j = 0;
-  while (i < debtors.length && j < creditors.length) {
-    const amt = Math.min(debtors[i].amt, creditors[j].amt);
-    if (amt > 0) {
-      const waiting = waitingCents(state, debtors[i].id, creditors[j].id);
-      lines.push({
-        fromId: debtors[i].id, toId: creditors[j].id, amountCents: amt,
-        waitingCents: waiting,
-        payableCents: Math.max(0, amt - waiting),
-      });
-    }
-    debtors[i].amt -= amt; creditors[j].amt -= amt;
-    if (debtors[i].amt === 0) i++;
-    if (creditors[j].amt === 0) j++;
+  for (const { a, b, net } of pairNet.values()) {
+    if (net === 0) continue;
+    const fromId = net > 0 ? a : b;
+    const toId = net > 0 ? b : a;
+    const amountCents = Math.abs(net);
+    const waiting = waitingCents(state, fromId, toId);
+    lines.push({
+      fromId, toId, amountCents,
+      waitingCents: waiting,
+      payableCents: Math.max(0, amountCents - waiting),
+    });
   }
+  lines.sort((x, y) =>
+    y.amountCents - x.amountCents ||
+    (memberOrder.get(x.fromId) ?? 0) - (memberOrder.get(y.fromId) ?? 0) ||
+    (memberOrder.get(x.toId) ?? 0) - (memberOrder.get(y.toId) ?? 0));
   return lines;
 }
 
