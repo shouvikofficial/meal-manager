@@ -2083,4 +2083,32 @@ ok("receipt parse: EN/BN items+total, VAT/cash/header skipped, junk empty");
 }
 ok("receipt parse: handwritten Bangla note, separators, fuzzy names");
 
+// Strict gate: non-receipt photos (certificate etc.) create nothing.
+{
+  const cert = parseReceiptText([
+    "Daffodil International University",
+    "Certificate of Achievement",
+    "This is to certify that Shouvik Dhali has successfully",
+    "completed the Bachelor of Science in Computer Science",
+    "Awarded on 30 December 2026",
+    "CGPA 3.25",
+    "Roll No 123456",
+    "Department of Computer Science and Engineering 2022",
+    "Session 2022-2026",
+  ].join("\n"));
+  assert.deepEqual(cert, { items: [], total: null }, "certificate creates no items");
+  const certBn = parseReceiptText(
+    "ঢাকা বিশ্ববিদ্যালয়\nসনদপত্র\nপরীক্ষায় উত্তীর্ণ ২০২৬\nমোট নম্বর ৮৫০");
+  assert.deepEqual(certBn.items, [], "Bangla certificate creates no items");
+  const sentence = parseReceiptText(
+    "The quick brown fox jumps over the lazy dog 500\nMeeting at Dhaka 2026\nPage 42");
+  assert.deepEqual(sentence.items, [], "long sentences / years / pages rejected");
+  // Real items still pass: unknown short name, year-sized price with Tk.
+  const real = parseReceiptText("Detergent Powder 250\nচাল Tk 2026\nডিম - ৫০#");
+  assert.deepEqual(real.items.map((it) => [it.product, it.price]),
+    [["Detergent Powder", 250], ["চাল", 2026], ["ডিম", 50]],
+    "short items and clear year-sized price still pass");
+}
+ok("receipt gate: certificate/sentence/year rejected, real items pass");
+
 console.log(`\nAll ${passed} core checks passed.`);

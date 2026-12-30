@@ -8,10 +8,15 @@
    Push: only the manual due reminder — a flatmate who is owed money
    taps Remind and this device shows one notification. Tapping it
    opens the Due page. Nothing is ever pushed automatically. */
-const VERSION = "flat-manager-v40-2026-12-31";
+const VERSION = "flat-manager-v41-2026-12-31";
 const SHELL_CACHE = VERSION + "-shell";
 const STATE_CACHE = VERSION + "-state";
 const SHELL = ["/", "/manifest.webmanifest", "/logo.svg"];
+/* OCR assets (/ocr/*, several MB, same-origin): cached cache-first
+   in their own cache that survives app-shell version bumps, so a
+   deploy does not force phones to download them again. Bump the
+   suffix only when the tesseract version changes. */
+const OCR_CACHE = "flat-manager-ocr-v1";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -25,7 +30,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys
-        .filter((k) => k.startsWith("flat-manager-") && k !== SHELL_CACHE && k !== STATE_CACHE)
+        .filter((k) => k.startsWith("flat-manager-") && k !== SHELL_CACHE && k !== STATE_CACHE && k !== OCR_CACHE)
         .map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
@@ -112,8 +117,8 @@ async function networkFirstPage(request) {
 
 /* Hashed Next.js assets and images: cache-first (they never change
    under the same name), filled at runtime so the precache stays tiny. */
-async function cacheFirst(request) {
-  const cache = await caches.open(SHELL_CACHE);
+async function cacheFirst(request, cacheName = SHELL_CACHE) {
+  const cache = await caches.open(cacheName);
   const saved = await cache.match(request);
   if (saved) return saved;
   const response = await fetch(request);
@@ -132,6 +137,8 @@ self.addEventListener("fetch", (event) => {
     return; // other API reads (backup etc.): network only
   } else if (request.mode === "navigate") {
     event.respondWith(networkFirstPage(request));
+  } else if (url.pathname.startsWith("/ocr/")) {
+    event.respondWith(cacheFirst(request, OCR_CACHE));
   } else if (
     url.pathname.startsWith("/_next/static/") ||
     /\.(?:svg|png|ico|webmanifest|woff2?)$/.test(url.pathname)

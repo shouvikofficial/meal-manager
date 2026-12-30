@@ -77,6 +77,53 @@ function fixGroceryWord(word: string): string {
   return best && bestD <= limit ? best : word;
 }
 
+
+/* Strict gate (2026-12-31): a non-receipt photo (certificate,
+   notice, book page...) must NOT create items. A line qualifies
+   only with a clear price pattern and a short grocery-like name.
+   Long sentences, certificate/university/award wording, dates and
+   years-as-prices are rejected; if nothing qualifies the UI says
+   "this does not look like a shopping receipt or list". */
+const NON_RECEIPT_RE = /(certificate|certify|university|college|institute|school|academy|award|awarded|presented|hereby|degree|bachelor|master|graduation|convocation|department|faculty|student|scholarship|merit|examination|semester|session|cgpa|gpa|result|roll\s*(no|number)|registration|signature|principal|professor|dean|chairman|board\s+of|in\s+recognition|successfully\s+completed|course|training|workshop|seminar|conference|page|chapter|figure|section|volume|edition|isbn|সনদ|সার্টিফিকেট|বিশ্ববিদ্যালয়|কলেজ|ইনস্টিটিউট|স্কুল|পুরস্কার|ডিগ্রি|বিভাগ|ছাত্র|ছাত্রী|পরীক্ষা|ফলাফল|অধ্যক্ষ|স্বাক্ষর|সম্মাননা|কোর্স|প্রশিক্ষণ)/i;
+const DATE_RE = /(\b\d{1,2}\s*[\/-]\s*\d{1,2}\s*[\/-]\s*\d{2,4}\b|\b\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b)/i;
+const GROCERY_EN = /^(rice|chicken|oil|egg|eggs|milk|fish|meat|beef|mutton|onion|potato|garlic|ginger|chili|chilli|salt|sugar|flour|vegetable|vegetables|banana|apple|lemon|tea|coffee|bread|biscuit|soap|shampoo|tissue|gas|water|internet|dal|lentil|soybean|mustard|tomato|cucumber|carrot|brinjal|pumpkin|papaya|mango|orange|dates|honey|butter|cheese|yogurt|curd|noodles|pasta|spice|turmeric|cumin|coriander)$/i;
+
+function isGroceryLike(product: string): boolean {
+  const words = product.split(/[\s,]+/).filter(Boolean);
+  return words.some((w) => GROCERY_BN.includes(w) || GROCERY_EN.test(w));
+}
+
+/* Does this line look like "<short item name> <price>"? */
+function qualifiesAsItem(
+  line: string, before: string, product: string, amount: number,
+): boolean {
+  if (NON_RECEIPT_RE.test(line) || DATE_RE.test(line)) return false;
+  const words = product.split(/[\s,]+/).filter(Boolean);
+  // Item names are short; a sentence is not an item.
+  if (words.length === 0 || words.length > 5) return false;
+  if (product.length > 40) return false;
+  // Mostly letters, not a number/code line with a stray word.
+  const letters = (product.match(/[a-zA-Z\u0980-\u09FF]/g) ?? []).length;
+  if (letters < 2 || letters < product.replace(/\s/g, "").length * 0.6)
+    return false;
+  if (amount < 5 || amount > 100000) return false;
+  // Clear price pattern: currency mark, decimal, thousand comma,
+  // or a handwritten separator (=, -, #, /-) before the amount.
+  const clearPrice = /(৳|tk\.?|bdt|#|\/-)\s*$/i.test(line)
+    || /\d[.,]\d{2}\s*$/.test(line)
+    || /(৳|tk\.?|bdt)\s*[\d,]+/i.test(line)
+    || /[=\-:]\s*[\d,]+\s*(#|\/-)?\s*$/.test(line);
+  // A bare year (1900-2099) is a date, not a price — unless the
+  // price pattern is clear or the name is a known grocery.
+  if (amount >= 1900 && amount <= 2099 && !clearPrice
+      && !isGroceryLike(product)) return false;
+  // Unknown long-ish names need a clear price pattern; short
+  // grocery-like names (printed or handwritten) pass bare.
+  if (!clearPrice && !isGroceryLike(product) && words.length > 3)
+    return false;
+  return true;
+}
+
 function cleanProduct(raw: string): string {
   let p = raw
     .replace(/[|_~^`]+/g, " ")
@@ -119,7 +166,10 @@ export function parseReceiptText(raw: string): ReceiptParse {
       before = line.slice(0, m.index).trim();
     } else continue;
     if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (NON_RECEIPT_RE.test(line) || DATE_RE.test(line)) continue;
     if (TOTAL_RE.test(before) && !/sub/i.test(before)) {
+      if (amount >= 1900 && amount <= 2099
+          && !/(৳|tk\.?|bdt|#|\/-|\d[.,]\d{2})\s*$/i.test(line)) continue;
       const rank = /grand|net|সর্বমোট/i.test(before) ? 2
         : /total|মোট/i.test(before) ? 1 : 0;
       if (rank >= totalRank) { total = amount; totalRank = rank; }
@@ -130,6 +180,7 @@ export function parseReceiptText(raw: string): ReceiptParse {
     const product = cleanProduct(before);
     if (!product || !/[a-zA-Z\u0980-\u09FF]/.test(product)) continue;
     if (product.length < 2) continue;
+    if (!qualifiesAsItem(line, before, product, amount)) continue;
     items.push({ product, price: amount });
     if (items.length >= 30) break;
   }

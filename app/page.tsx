@@ -2734,71 +2734,47 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, 
   );
 }
 
-/* Receipt / handwritten-note OCR (tesseract.js from CDN, loaded only
-   when first used — library + worker + core + eng/ben data are
-   several MB; the browser caches them after the first time).
-   Robust on phones (2026-12-30, user's phone could not load it):
-   three CDN sources tried in order with timeouts, explicit
-   worker/core/lang paths pinned to the same source, clear stage +
-   error reason, and multi-pass reading: printed receipt first
+/* Receipt / handwritten-note OCR (tesseract.js, loaded only when
+   first used — library + worker + core + eng/ben data are several
+   MB; the service worker caches them after the first time).
+   Self-hosted from our own origin (/ocr/, copied from node_modules
+   at build time by scripts/copy-ocr.mjs): the user's phone network
+   could not reach any CDN (2026-12-31), so no external host is
+   involved at all. Multi-pass reading: printed receipt first
    (eng+ben), then preprocessed Bangla passes for handwriting. */
-type OcrSource = { name: string; lib: string; worker: string; core: string; lang?: string };
-const OCR_SOURCES: OcrSource[] = [
-  { name: "jsDelivr",
-    lib: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
-    worker: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
-    core: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1" },
-  { name: "unpkg",
-    lib: "https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js",
-    worker: "https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js",
-    core: "https://unpkg.com/tesseract.js-core@5.1.1",
-    lang: "https://tessdata.projectnaptha.com/4.0.0" },
-  { name: "cdnjs",
-    lib: "https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js",
-    worker: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js",
-    core: "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1" },
-];
-let ocrGoodSource = 0;
+const OCR_BASE = "/ocr";
 const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> =>
   Promise.race([p, new Promise<T>((_, rej) =>
     setTimeout(() => rej(new Error("timeout:" + label)), ms))]);
 
-function loadOcrLib(src: OcrSource): Promise<any> {
+function loadOcrLib(): Promise<any> {
   if ((window as any).Tesseract) return Promise.resolve((window as any).Tesseract);
   return withTimeout(new Promise((resolve, reject) => {
     const s = document.createElement("script");
-    s.src = src.lib;
+    s.src = OCR_BASE + "/tesseract.min.js";
     s.onload = () => (window as any).Tesseract
       ? resolve((window as any).Tesseract) : reject(new Error("ocr load"));
-    s.onerror = () => reject(new Error("ocr load " + src.name));
+    s.onerror = () => reject(new Error("ocr load"));
     document.head.appendChild(s);
-  }), 15000, "download");
+  }), 30000, "download");
 }
 
-/* Create a worker, trying each CDN source until one works.
-   onStage("download") fires while files are coming down. */
+/* Create a worker from same-origin assets. onStage("download")
+   fires while files are coming down. First use downloads ~6 MB
+   (core + eng/ben data) from our own site; after that the service
+   worker serves them from cache, even offline. */
 async function createOcrWorker(
   langs: string, onStage: (s: string) => void, logger: (m: any) => void,
 ): Promise<any> {
-  let lastErr: any = null;
-  for (let i = 0; i < OCR_SOURCES.length; i++) {
-    const src = OCR_SOURCES[(ocrGoodSource + i) % OCR_SOURCES.length];
-    try {
-      onStage("download");
-      const Tesseract = await loadOcrLib(src);
-      const worker = await withTimeout(Tesseract.createWorker(langs, 1, {
-        workerPath: src.worker, corePath: src.core,
-        // No langPath on jsDelivr: tesseract's default adds
-        // /{lang}/4.0.0_best_int itself. An explicit langPath is
-        // used as-is, so fallbacks point at a folder holding both
-        // eng.traineddata.gz and ben.traineddata.gz.
-        ...(src.lang ? { langPath: src.lang } : {}), cacheMethod: "none", logger,
-      }), 60000, "worker");
-      ocrGoodSource = (ocrGoodSource + i) % OCR_SOURCES.length;
-      return worker;
-    } catch (e) { lastErr = e; }
-  }
-  throw lastErr ?? new Error("ocr load");
+  onStage("download");
+  const Tesseract = await loadOcrLib();
+  return withTimeout(Tesseract.createWorker(langs, 1, {
+    workerPath: OCR_BASE + "/worker.min.js",
+    // Directory: the worker picks simd / non-simd LSTM core itself.
+    corePath: OCR_BASE,
+    // Explicit langPath is used as-is: /ocr/eng.traineddata.gz etc.
+    langPath: OCR_BASE, cacheMethod: "none", logger,
+  }), 120000, "worker");
 }
 
 /* Preprocess for handwriting: crop to the ink, grayscale, contrast
@@ -3056,8 +3032,8 @@ function AddPurchase({ view, act, busy, done }: any) {
     setRetrying(false); setTranscript(""); setVoiceNote("");
     listen(voiceLang, 0, null);
   };
-  /* Receipt photo: OCR runs in the browser (tesseract.js, loaded
-     from CDN only when first used — never in the app bundle).
+  /* Receipt photo: OCR runs in the browser (tesseract.js from our
+     own /ocr/, loaded only when first used — never in the bundle).
      The photo stays on this device: it is not uploaded or stored.
      Fill/preview only — never submits. */
   const [ocr, setOcr] = useState<"idle" | "reading">("idle");
@@ -3105,11 +3081,6 @@ function AddPurchase({ view, act, busy, done }: any) {
     if (file.size > 15 * 1024 * 1024) {
       setOcr("idle"); setOcrPhoto("");
       showOcrNote(t("This photo is too big. Please choose a smaller photo."), "error"); return;
-    }
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      setOcr("idle"); setOcrPhoto("");
-      showOcrNote(t("No internet. Receipt reading needs internet the first time. Please connect and try again, or write it."), "error");
-      return;
     }
     ocrCancelledRef.current = false;
     setOcr("reading"); setOcrPct(0); setOcrNote(""); setOcrStage("download");
@@ -3207,7 +3178,7 @@ function AddPurchase({ view, act, busy, done }: any) {
         setPrice(String(parsed.total)); setVoiceItems(null);
         showOcrNote(t("Only the total was found. Write the item name, check, then tap Add."));
       } else {
-        showOcrNote(t("Could not read this photo. Take a clear, straight photo, or write it."), "error");
+        showOcrNote(t("This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."), "error");
       }
     } catch (e: any) {
       if (ocrCancelledRef.current) return;

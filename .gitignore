@@ -5,3 +5,6 @@ node_modules/
 data/
 *.log
 .DS_Store
+
+# Generated at build time by scripts/copy-ocr.mjs (OCR assets)
+public/ocr/

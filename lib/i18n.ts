@@ -331,6 +331,8 @@ export const BN: Record<string, string> = {
     "শুধু মোট টাকা পাওয়া গেছে। জিনিসের নাম লিখে দেখে নিয়ে যোগ করুন চাপুন।",
   "Could not read this photo. Take a clear, straight photo, or write it.":
     "এই ছবি পড়া যায়নি। পরিষ্কার, সোজা করে ছবি তুলুন, অথবা লিখে দিন।",
+  "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it.":
+    "এটা কেনাকাটার রসিদ/তালিকা মনে হচ্ছে না। রসিদের ছবি তুলুন, অথবা লিখে দিন।",
   "Could not read the receipt. First time needs internet. Please try again or write it.":
     "রসিদ পড়া যায়নি। প্রথমবার ইন্টারনেট লাগবে। আবার চেষ্টা করুন অথবা লিখে দিন।",
   "Downloading receipt reader…": "রসিদ পড়ার জিনিস ডাউনলোড হচ্ছে…",
