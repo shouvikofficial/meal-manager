@@ -184,14 +184,17 @@ function LangToggle({ lang, setLang, className }: any) {
    the deferred beforeinstallprompt does a real install; if it has
    not fired yet when Install is tapped, easy Chrome-menu steps show
    inside the card. iPhone: Share → Add to Home Screen steps.
-   Skip hides it for ~3 days. Never shown when installed/standalone.
+   Skip closes it for this view only — it shows again on every
+   refresh/open in the browser. Never shown when installed/standalone.
    onResolved fires once the modal is gone (or never shows), so the
    notification prompt can follow without stacking. */
-/* v2 key: skipping the old small install card must not suppress
-   this modal — it shows once even if the old card was skipped. */
-const INSTALL_DISMISSED_KEY = "flat-manager-install-dismissed-at-v2";
-const INSTALL_OLD_KEYS = ["flat-manager-install-dismissed-at", "flat-manager-installed"];
-const INSTALL_RESHOW_MS = 3 * 24 * 3600 * 1000;
+/* Old dismissal keys are deleted on sight: no saved skip may ever
+   suppress this modal again. */
+const INSTALL_OLD_KEYS = [
+  "flat-manager-install-dismissed-at",
+  "flat-manager-install-dismissed-at-v2",
+  "flat-manager-installed",
+];
 function InstallPrompt({ onResolved, onShowChange }: {
   onResolved?: () => void; onShowChange?: (showing: boolean) => void;
 }) {
@@ -215,8 +218,7 @@ function InstallPrompt({ onResolved, onShowChange }: {
          A saved "installed" flag from before must not hide it in a
          plain browser tab (the app may have been uninstalled). */
       if (standalone) { resolve(); return; }
-      const dismissedAt = Number(localStorage.getItem(INSTALL_DISMISSED_KEY) ?? 0);
-      if (dismissedAt && Date.now() - dismissedAt < INSTALL_RESHOW_MS) { resolve(); return; }
+      /* No dismissal memory: every refresh/open shows it again. */
     } catch { /* private mode: still offer install */ }
     const ua = navigator.userAgent;
     const isIos = /iphone|ipad|ipod/i.test(ua) ||
@@ -250,9 +252,9 @@ function InstallPrompt({ onResolved, onShowChange }: {
     return () => { document.body.style.overflow = prev; };
   }, [show]);
 
+  /* Skip: close for this view only, remember nothing — the next
+     refresh/open in the browser shows the modal again. */
   const dismiss = useCallback(() => {
-    try { localStorage.setItem(INSTALL_DISMISSED_KEY, String(Date.now())); }
-    catch { /* ignore */ }
     setShow(false);
     resolve();
   }, [resolve]);
@@ -266,7 +268,7 @@ function InstallPrompt({ onResolved, onShowChange }: {
       if (choice?.outcome === "accepted") {
         setShow(false);
         resolve();
-      } else dismiss(); // cancelled the native box: ask again in ~3 days
+      } else dismiss(); // cancelled the native box: ask again next open
     } catch { setShowSteps(true); }
   };
 
