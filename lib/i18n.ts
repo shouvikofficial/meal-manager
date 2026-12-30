@@ -1,9 +1,23 @@
 /* English / Bangla for the whole app.
    Keys are the easy-English UI sentences; {name}-style parts are filled in.
-   Default is English. The choice is saved on this device.
-   Amounts keep readable digits (৳1,230) in both languages. */
+   Bangla is the default; the choice is saved on this device.
+   In Bangla every number shown uses Bangla digits (০১২৩৪৫৬৭৮৯):
+   amounts ৳১,২৩০, counts, dates, phone numbers, codes. Values stored
+   and copied stay in English digits, and typing either digit set in
+   a number field works (it is converted back before saving). */
 
 export type Lang = "en" | "bn";
+
+const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
+/** English digits → Bangla digits; everything else untouched. */
+export const toBanglaDigits = (v: string | number): string =>
+  String(v).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]);
+/** Bangla digits → English digits, for values the user typed/pasted. */
+export const toEnglishDigits = (v: string | number): string =>
+  String(v).replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+/** Show a number in the current language's digits. */
+export const localizeDigits = (lang: Lang, v: string | number): string =>
+  lang === "bn" ? toBanglaDigits(v) : String(v);
 
 export const BN: Record<string, string> = {
   // brand / nav
@@ -647,17 +661,23 @@ const SERVER_PATTERNS: [RegExp, string][] = [
 
 export function translateServerMessage(message: string, lang: Lang): string {
   if (lang !== "bn" || !message) return message;
-  if (SERVER_EXACT[message]) return SERVER_EXACT[message];
+  // Amounts and counts inside the message become Bangla digits too.
+  if (SERVER_EXACT[message]) return toBanglaDigits(SERVER_EXACT[message]);
   for (const [re, bn] of SERVER_PATTERNS) {
-    if (re.test(message)) return message.replace(re, bn);
+    if (re.test(message)) return toBanglaDigits(message.replace(re, bn));
   }
-  return message;
+  return toBanglaDigits(message);
 }
 
 export function translate(lang: Lang, en: string, vars?: Record<string, string | number>): string {
-  let out = lang === "bn" ? (BN[en] ?? en) : en;
+  // Digits written in the sentence itself (24 hours, 6 letters…)
+  // become Bangla digits; {count}-style number values do too.
+  // Text values (names, products) stay exactly as the user wrote them.
+  let out = localizeDigits(lang, lang === "bn" ? (BN[en] ?? en) : en);
   if (vars) {
-    for (const [k, v] of Object.entries(vars)) out = out.split(`{${k}}`).join(String(v));
+    for (const [k, v] of Object.entries(vars))
+      out = out.split(`{${k}}`).join(
+        typeof v === "number" ? localizeDigits(lang, v) : String(v));
   }
   return out;
 }

@@ -6,6 +6,7 @@ import {
   migrateToGroups, GROUPS_EPOCH, migrateAccounts, ACCOUNTS_EPOCH, membershipsOf,
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
+import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
 let passed = 0;
@@ -1162,6 +1163,46 @@ ok("history older than 2 months removed; money data stays");
   applyAction(q, qShihan.id, "savePaymentNumbers", { bkashNumber: "", nagadNumber: "", password: "secret1" }, SETUP);
   assert.equal(publicView(q, qShouvik).members.find((m) => m.id === qShihan.id).bkashNumber, null);
   ok("bKash/Nagad: password-gated add/edit, save+clean, validation, same-flat only visibility, method on payment/history/backup, numbers never in backup");
+}
+
+// Bangla digits: shown everywhere in bn, English in en; typing either works
+{
+  assert.equal(toBanglaDigits("৳1,230.50"), "৳১,২৩০.৫০");
+  assert.equal(toEnglishDigits("০১৭১২৩৪৫৬৭৮"), "01712345678");
+  assert.equal(localizeDigits("en", 1230), "1230");
+  assert.equal(translate("bn", "{count} purchases", { count: 12 }), "১২টি কেনাকাটা");
+  assert.equal(translate("en", "{count} purchases", { count: 12 }), "12 purchases");
+  assert(translate("bn", "Give this code to {name}. It works one time only, for 24 hours. He logs in with his email and this code instead of his password.", { name: "Siam" }).includes("২৪ ঘণ্টা"));
+  assert.equal(translateServerMessage("You can pay now ৳1,230 only. Your due is ৳2,000.", "bn"),
+    "এখন শুধু ৳১,২৩০ দিতে পারবেন।");
+  assert.equal(translateServerMessage("Purchase saved.", "en"), "Purchase saved.");
+
+  const b = seedState();
+  const [bShouvik, bShihan, bSiam] = b.groups[0].members;
+  b.groups[0].inviteCode = "AB12CD34";
+  // Invite code typed with Bangla digits (as shown in Bangla mode) works
+  applyAction(b, null, "checkInviteCode", { code: "AB১২CD৩৪" }, SETUP);
+  applyAction(b, null, "createAccount",
+    { memberId: bShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(b, null, "createAccount",
+    { memberId: bShihan.id, email: "bn@example.com", password: "secret1", code: "ab১২cd৩৪" }, SETUP);
+  // Price and payment amount typed with Bangla digits + comma
+  applyAction(b, bShihan.id, "addExpense",
+    { product: "Rice", price: "১,২৩০.৫০", date: "2026-12-30" }, SETUP);
+  assert.equal(b.groups[0].expenses[0].priceCents, 123050);
+  applyAction(b, bSiam.id, "recordPayment",
+    { toId: bShihan.id, amount: "১০০", method: "bkash" }, SETUP);
+  assert.equal(b.groups[0].payments[0].amountCents, 10000);
+  // Phone number typed with Bangla digits is stored in English digits
+  applyAction(b, bShihan.id, "savePaymentNumbers",
+    { bkashNumber: "০১৭১২৩৪৫৬৭৮", nagadNumber: "", password: "secret1" }, SETUP);
+  assert.equal(publicView(b, bShihan).me.bkashNumber, "01712345678");
+  // One-time reset code typed with Bangla digits logs in
+  const madeBn = applyAction(b, bShouvik.id, "resetPassword", { id: bShihan.id }, SETUP);
+  const loginBn = applyAction(b, null, "login",
+    { email: "bn@example.com", password: toBanglaDigits(madeBn.resetCode) }, SETUP);
+  assert(loginBn.sessionToken, "reset code with Bangla digits works");
+  ok("Bangla digits: amounts/counts/server messages in bn, en unchanged; price, payment, phone, invite and reset codes accept Bangla digits and store English digits");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

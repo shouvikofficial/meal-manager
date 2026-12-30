@@ -1,22 +1,40 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { smartItemSuggestions } from "../lib/suggestions";
-import { translate, translateServerMessage, type Lang } from "../lib/i18n";
+import {
+  translate, translateServerMessage, localizeDigits, toEnglishDigits,
+  type Lang,
+} from "../lib/i18n";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type View = any;
-const money = (c: number) =>
-  "৳" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 /* Current language (Bangla is the default for new visitors; a saved
    choice on the device wins). Page owns the state and keeps this in
-   step; every component reads strings through t(). */
+   step; every component reads strings through t(). In Bangla, every
+   number shown uses Bangla digits — money(), num(), fmtDate/Time and
+   t() all convert; stored/copied values stay English digits. */
 let LANG: Lang = "bn";
 const t = (en: string, vars?: Record<string, string | number>) => translate(LANG, en, vars);
-const dateLocale = () => (LANG === "bn" ? "bn-BD" : "en-GB");
-const fmtDate = (iso: string) =>
-  new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" });
-const fmtTime = (iso: string) =>
-  new Date(iso).toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+/** Any number/count/code/phone shown on screen, in Bangla digits in bn. */
+const num = (v: string | number) => localizeDigits(LANG, v);
+const money = (c: number) =>
+  "৳" + num((c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 }));
+const dateLocale = () => (LANG === "bn" ? "bn-BD-u-nu-beng" : "en-GB");
+const fmtDate = (iso: string) => num(
+  new Date(iso.length === 10 ? iso + "T12:00:00" : iso).toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" }));
+const fmtTime = (iso: string) => num(
+  new Date(iso).toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }));
+/* Number fields keep an English-digit value in state (so saving and
+   copying are unchanged) but display Bangla digits in Bangla mode.
+   Typing English or Bangla digits both work. */
+const cleanMoneyInput = (raw: string): string => {
+  const s = toEnglishDigits(raw).replace(/[,\\s৳]/g, "").replace(/[^0-9.]/g, "");
+  const [whole, ...rest] = s.split(".");
+  return rest.length ? whole + "." + rest.join("") : whole;
+};
+const cleanPhoneInput = (raw: string): string =>
+  toEnglishDigits(raw).replace(/[^0-9+\\s-]/g, "");
+const cleanCodeInput = (raw: string): string => toEnglishDigits(raw);
 const todayStr = () => new Date().toLocaleDateString("en-CA");
 
 const NAV = [
@@ -106,6 +124,31 @@ function Empty({ icon, title, text }: { icon: string; title: string; text: strin
       <div className="empty-ico"><Icon name={icon} size={27} /></div>
       <h3>{title}</h3><p>{text}</p>
     </div>
+  );
+}
+
+/* Date shown in the app language's digits (৩০ ডিসে, ২০২৬); tapping
+   opens the phone/browser date picker. The native date input's own
+   display follows the browser locale, so it stays hidden. */
+function DateField({ id, value, onChange }: any) {
+  const ref = useRef<HTMLInputElement>(null);
+  const open = () => {
+    const el = ref.current;
+    if (!el) return;
+    try { (el as any).showPicker(); }
+    catch { el.focus(); el.click(); }
+  };
+  return (
+    <span className="date-field-wrap">
+      <button type="button" id={id} className="date-field" onClick={open}
+        aria-label={t("Date")}>
+        <span>{value ? fmtDate(value) : t("Date")}</span>
+        <Icon name="calendar" size={17} />
+      </button>
+      <input ref={ref} type="date" className="date-field-native" tabIndex={-1}
+        aria-hidden="true" lang={LANG === "bn" ? "bn-BD" : "en-GB"}
+        value={value} onChange={(e) => onChange(e.target.value)} />
+    </span>
   );
 }
 
@@ -266,7 +309,7 @@ export default function Page() {
               <span className="nav-label">{t(n.label)}</span>
               {n.id === "due" && waitingForMe > 0 && (
                 <span className="nav-badge" aria-label={t(waitingForMe > 1 ? "{count} payments waiting for you" : "{count} payment waiting for you", { count: waitingForMe })}>
-                  {waitingForMe > 9 ? "9+" : waitingForMe}
+                  {waitingForMe > 9 ? num("9+") : num(waitingForMe)}
                 </span>
               )}
               {n.id === "due" && waitingForMe === 0 && myDue && (
@@ -292,7 +335,7 @@ export default function Page() {
                 <span className="phone-tab-label">{t(n.label)}</span>
                 {n.id === "due" && waitingForMe > 0 && (
                   <span className="nav-badge phone-badge" aria-label={t(waitingForMe > 1 ? "{count} payments waiting for you" : "{count} payment waiting for you", { count: waitingForMe })}>
-                    {waitingForMe > 9 ? "9+" : waitingForMe}
+                    {waitingForMe > 9 ? num("9+") : num(waitingForMe)}
                   </span>
                 )}
                 {n.id === "due" && waitingForMe === 0 && myDue && (
@@ -355,7 +398,7 @@ export default function Page() {
             <div className="modal-ico"><Icon name="shield" size={26} /></div>
             <h2 className="modal-title">{t("One-time code for {name}", { name: resetCodeFor.name })}</h2>
             <p className="modal-msg">{t("Give this code to {name}. It works one time only, for 24 hours. He logs in with his email and this code instead of his password.", { name: resetCodeFor.name })}</p>
-            <div className="reset-code">{resetCodeFor.code}</div>
+            <div className="reset-code">{num(resetCodeFor.code)}</div>
             <div className="modal-actions">
               <button className="btn ghost" onClick={async () => {
                 try { await navigator.clipboard.writeText(resetCodeFor.code); show(t("Code copied.")); }
@@ -564,7 +607,7 @@ function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
         {mode === "join" && !options && (
           <>
             <label className="modal-label">{t("Flat invite code")}</label>
-            <input value={code} onChange={(e) => setCode(e.target.value)}
+            <input value={num(code)} onChange={(e) => setCode(cleanCodeInput(e.target.value))}
               placeholder={t("Write the code here")} autoCapitalize="characters" autoFocus
               onKeyDown={(e) => { if (e.key === "Enter" && code.trim()) checkCode(); }} />
             <div className="modal-actions">
@@ -778,7 +821,7 @@ function Auth({ view, act, busy, lang, setLang }: any) {
         {tab === "create" && mode === "code" && (
           <>
             <label>{t("Flat invite code")}</label>
-            <input value={code} onChange={(e) => setCode(e.target.value)}
+            <input value={num(code)} onChange={(e) => setCode(cleanCodeInput(e.target.value))}
               placeholder={t("Write the code here")} autoCapitalize="characters"
               onKeyDown={(e) => { if (e.key === "Enter") checkCode(); }} />
             <p className="muted code-hint" style={{ marginTop: 7 }}>{t("Ask manager for the flat invite code. You need it one time to join the flat.")}</p>
@@ -939,13 +982,13 @@ function AccountCard({ view, act, busy, confirmLogout }: any) {
             <div className="more-saved-number">
               <span>{t("bKash number")}</span>
               {savedBkash
-                ? <b>{savedBkash}</b>
+                ? <b>{num(savedBkash)}</b>
                 : <em>{t("Not saved yet")}</em>}
             </div>
             <div className="more-saved-number">
               <span>{t("Nagad number")}</span>
               {savedNagad
-                ? <b>{savedNagad}</b>
+                ? <b>{num(savedNagad)}</b>
                 : <em>{t("Not saved yet")}</em>}
             </div>
             <button type="button" disabled={busy} onClick={openNumbersPw}
@@ -960,15 +1003,15 @@ function AccountCard({ view, act, busy, confirmLogout }: any) {
               <label htmlFor="bkash-number">
                 <b>{t("bKash number")}</b><span>{t("(if you want)")}</span>
               </label>
-              <input id="bkash-number" value={bkashInput} inputMode="tel" autoComplete="tel"
-                placeholder="01712345678" onChange={(e) => setBkashInput(e.target.value)} />
+              <input id="bkash-number" value={num(bkashInput)} inputMode="tel" autoComplete="tel"
+                placeholder={num("01712345678")} onChange={(e) => setBkashInput(cleanPhoneInput(e.target.value))} />
             </div>
             <div className="more-number-field">
               <label htmlFor="nagad-number">
                 <b>{t("Nagad number")}</b><span>{t("(if you want)")}</span>
               </label>
-              <input id="nagad-number" value={nagadInput} inputMode="tel" autoComplete="tel"
-                placeholder="01712345678" onChange={(e) => setNagadInput(e.target.value)} />
+              <input id="nagad-number" value={num(nagadInput)} inputMode="tel" autoComplete="tel"
+                placeholder={num("01712345678")} onChange={(e) => setNagadInput(cleanPhoneInput(e.target.value))} />
             </div>
             <button className="btn more-account-save" disabled={busy}
               onClick={async () => {
@@ -1142,7 +1185,7 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
         </div>
         <div className="card stat">
           <div className="stat-top"><span className="stat-ico"><Icon name="users" size={19} /></span><span className="muted">{t("Flatmates")}</span></div>
-          <div className="big">{view.members.filter((m: any) => m.active).length}</div>
+          <div className="big">{num(view.members.filter((m: any) => m.active).length)}</div>
           <div className="stat-note">{t("Every purchase is split equally.")}</div>
         </div>
       </div>
@@ -1174,10 +1217,10 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
         </div>
       )}
       <div className="card who-pay-card">
-        <div className="card-head"><div>
+        <div className="card-head who-pay-head">
+          <span className="who-pay-ico" aria-hidden="true"><Icon name="swap" size={20} /></span>
           <h2>{t("Who will pay whom")}</h2>
-          <p className="sub">{t("Your dues come first. Tap Pay when you have paid.")}</p>
-        </div></div>
+        </div>
         {view.dues.length === 0 && <Empty icon="check" title={t("All settled")} text={t("Nobody has any due. Great — the flat money is fully clear.")} />}
         {[...myDues, ...view.dues.filter((d: any) => d.fromId !== view.me.id)].map((d: any, i: number) => (
           <DueRow key={i} view={view} name={name} line={d} goPay={goPay} />
@@ -1343,7 +1386,7 @@ function AddPurchase({ view, act, busy, done }: any) {
         <div className="card add-card compact buy-steps-card">
           <section className="buy-step">
             <div className="buy-step-head">
-              <span className="buy-step-num" aria-hidden="true">1</span>
+              <span className="buy-step-num" aria-hidden="true">{num(1)}</span>
               <label htmlFor="add-product">
                 <b>{t("What did you buy?")}</b>
                 <span>{t("Tap a suggestion or write your own.")}</span>
@@ -1366,7 +1409,7 @@ function AddPurchase({ view, act, busy, done }: any) {
 
           <section className="buy-step">
             <div className="buy-step-head">
-              <span className="buy-step-num" aria-hidden="true">2</span>
+              <span className="buy-step-num" aria-hidden="true">{num(2)}</span>
               <label htmlFor="add-price">
                 <b>{t("How much did it cost?")}</b>
                 <span>{each
@@ -1379,15 +1422,15 @@ function AddPurchase({ view, act, busy, done }: any) {
             </div>
             <div className="price-wrap add-price-wrap">
               <span className="price-prefix" aria-hidden="true">৳</span>
-              <input id="add-price" className="add-big-input" type="number" inputMode="decimal" min="0" value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder="600" />
+              <input id="add-price" className="add-big-input" type="text" inputMode="decimal" value={num(price)}
+                onChange={(e) => setPrice(cleanMoneyInput(e.target.value))}
+                placeholder={num("600")} />
             </div>
           </section>
 
           <section className="buy-step">
             <div className="buy-step-head">
-              <span className="buy-step-num" aria-hidden="true">3</span>
+              <span className="buy-step-num" aria-hidden="true">{num(3)}</span>
               <div className="buy-step-title">
                 <b>{t("Split between who?")}</b>
                 <span>{t("All flatmates, or choose some people")}</span>
@@ -1421,7 +1464,7 @@ function AddPurchase({ view, act, busy, done }: any) {
                 <button type="button" className={date === today ? "on" : ""} onClick={() => setDate(today)}>{t("Today")}</button>
                 <button type="button" className={date === yesterday ? "on" : ""} onClick={() => setDate(yesterday)}>{t("Yesterday")}</button>
               </div>
-              <input id="add-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <DateField id="add-date" value={date} onChange={setDate} />
             </div>
           </div>
         </div>
@@ -1439,7 +1482,7 @@ function AddPurchase({ view, act, busy, done }: any) {
           </div>
           <button className="btn add-save-btn add-big-btn" disabled={busy || saved} onClick={save}>
             {saved ? <><Icon name="check" size={21} />{t("Saved")}</>
-              : busy ? "Saving…"
+              : busy ? t("Saving…")
               : <><Icon name="plus" size={21} />{t("Add this purchase")}</>}
           </button>
         </div>
@@ -1507,7 +1550,7 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
         <div className="due-stat get"><span>{t("Total spent")}</span><b>{money(view.totalSpentCents)}</b>
           <small>{t("{count} purchases", { count: view.expenses.length })}</small></div>
         <div className="due-stat"><span>{t("This month")}</span><b>{money(monthTotal)}</b>
-          <small>{fmtDate(todayStr()).replace(/^\d+ /, "")}</small></div>
+          <small>{fmtDate(todayStr()).replace(/^[0-9০-৯]+ /, "")}</small></div>
         <div className="due-stat wait"><span>{t("You paid")}</span><b>{money(youPaid)}</b>
           <small>{t("All time")}</small></div>
       </div>
@@ -1577,9 +1620,9 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                           <label>{t("What was bought?")}</label>
                           <input value={form.product} onChange={(ev) => setForm({ ...form, product: ev.target.value })} />
                           <label>{t("Price (৳)")}</label>
-                          <input type="number" inputMode="decimal" value={form.price} onChange={(ev) => setForm({ ...form, price: ev.target.value })} />
+                          <input type="text" inputMode="decimal" value={num(form.price ?? "")} onChange={(ev) => setForm({ ...form, price: cleanMoneyInput(ev.target.value) })} />
                           <label>{t("Date")}</label>
-                          <input type="date" value={form.date} onChange={(ev) => setForm({ ...form, date: ev.target.value })} />
+                          <DateField value={form.date} onChange={(v: string) => setForm({ ...form, date: v })} />
                           {view.me.isAdmin && (<><label>{t("Who paid?")}</label>
                             <select value={form.payerId} onChange={(ev) => setForm({ ...form, payerId: ev.target.value })}>
                               {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -1685,7 +1728,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
      only copies the number and records the payment. */
   const copyAndOpenApp = async () => {
     if (!receiverNumber) return;
-    await copyText(receiverNumber, t("{app} number copied: {number}", { app: appName, number: receiverNumber }));
+    await copyText(receiverNumber, t("{app} number copied: {number}", { app: appName, number: num(receiverNumber) }));
     const pkg = method === "bkash" ? "com.bKash.customerapp" : "com.konasl.nagad";
     const play = `https://play.google.com/store/apps/details?id=${pkg}`;
     const store = method === "bkash"
@@ -1843,9 +1886,8 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
             ) : (
               <>
                 <label>{t("Amount (৳)")}</label>
-                <input type="number" inputMode="decimal" min="0"
-                  max={chosenDue ? chosenPayable / 100 : undefined}
-                  value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <input type="text" inputMode="decimal"
+                  value={num(amount)} onChange={(e) => setAmount(cleanMoneyInput(e.target.value))} />
                 {amountTooMuch && (
                   <p className="pay-error">
                     {mine ? t("You can pay now {amount} only.", { amount: money(chosenPayable) })
@@ -1871,7 +1913,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                         <div className="pay-send-top">
                           <div>
                             <span>{t("{name}'s {app} number", { name: name(toId), app: appName })}</span>
-                            <b className="pay-send-number">{receiverNumber}</b>
+                            <b className="pay-send-number">{num(receiverNumber)}</b>
                           </div>
                           <div className="pay-send-amount">
                             <span>{t("Amount to write")}</span>
@@ -1998,7 +2040,7 @@ function Monthly({ view, name }: any) {
   };
   const picked = pickedDay ? byDay[pickedDay] : null;
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth();
-  const monthLabel = first.toLocaleDateString(dateLocale(), { month: "long", year: "numeric" });
+  const monthLabel = num(first.toLocaleDateString(dateLocale(), { month: "long", year: "numeric" }));
   return (
     <>
       <PageHead eyebrow={t("Monthly")} title={t("Monthly")}
@@ -2027,7 +2069,7 @@ function Monthly({ view, name }: any) {
             <span>{t("Each person share")}</span><b>{money(eachShare)}</b>
           </div>
           <div className="month-stat">
-            <span>{t("Purchases")}</span><b>{monthExpenses.length}</b>
+            <span>{t("Purchases")}</span><b>{num(monthExpenses.length)}</b>
           </div>
         </div>
         <p className="month-alltime">{t("Total spent all time:")} <b>{money(view.totalSpentCents)}</b></p>
@@ -2043,11 +2085,11 @@ function Monthly({ view, name }: any) {
                 const info = byDay[day];
                 return (
                   <button key={day} onClick={() => setPickedDay(day)}
-                    aria-label={`${day} ${monthLabel}${info ? t(", spent {amount}", { amount: money(info.total) }) : ""}`}
+                    aria-label={`${num(day)} ${monthLabel}${info ? t(", spent {amount}", { amount: money(info.total) }) : ""}`}
                     className={"cal-day" + (isThisMonth && day === now.getDate() ? " today" : "") + (pickedDay === day ? " picked" : "")}>
-                    <span className="cal-num">{day}</span>
+                    <span className="cal-num">{num(day)}</span>
                     {info && <><span className="cal-total">{info.total >= 100000
-                      ? `৳${(info.total / 100000).toFixed(1).replace(/\.0$/, "")}k`
+                      ? num(`৳${(info.total / 100000).toFixed(1).replace(/\.0$/, "")}k`)
                       : money(info.total)}</span><span className="cal-dot" /></>}
                   </button>
                 );
@@ -2057,7 +2099,7 @@ function Monthly({ view, name }: any) {
           {pickedDay && (
             <div className="card month-card">
               <div className="month-day-head">
-                <h2>{pickedDay} {monthLabel}</h2>
+                <h2>{num(pickedDay)} {monthLabel}</h2>
                 {picked && <b>{money(picked.total)}</b>}
               </div>
               {!picked && <p className="month-empty">{t("Nothing bought this day.")}</p>}
@@ -2102,7 +2144,7 @@ function Monthly({ view, name }: any) {
             {topItems.length === 0 && <p className="month-empty">{t("No purchase this month yet.")}</p>}
             {topItems.map((item, i) => (
               <div className="month-top-row" key={item.label + i}>
-                <span className="month-rank">{i + 1}</span>
+                <span className="month-rank">{num(i + 1)}</span>
                 <div className="month-item-id">
                   <b>{item.label}</b>
                   <span>{t(item.count === 1 ? "{count} time" : "{count} times", { count: item.count })}</span>
@@ -2128,7 +2170,7 @@ function History({ view }: any) {
           {view.history.map((h: any) => (
             <div className="tl-item" key={h.id}>
               <span className="tl-dot" />
-              <div className="tl-text">{h.text}</div>
+              <div className="tl-text">{num(h.text)}</div>
               <div className="tl-time">{fmtTime(h.createdAt)}</div>
             </div>
           ))}
@@ -2204,7 +2246,7 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
             <h2>{t("Flat invite code")}</h2>
             <p>{t("One code works for one flatmate only. After they join, a new code comes automatically.")}</p>
           </div>
-          <div className="invite-code">{view.inviteCode}</div>
+          <div className="invite-code">{num(view.inviteCode)}</div>
           <div className="invite-actions">
             <button className="btn gold" onClick={copyCode}>{t("Copy code")}</button>
             <button className="btn invite-ghost" disabled={busy}
@@ -2324,11 +2366,11 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
             </button>
             <button className="btn ghost small" disabled={busy || downloading}
               onClick={() => downloadBackup("excel")}>
-              <Icon name="download" size={15} />Excel file
+              <Icon name="download" size={15} />{t("Excel file")}
             </button>
             <button className="btn ghost small" disabled={busy || downloading}
               onClick={() => backupFileRef.current?.click()}>
-              <Icon name="upload" size={15} />Restore
+              <Icon name="upload" size={15} />{t("Restore")}
             </button>
             <input ref={backupFileRef} type="file" accept=".json,application/json"
               aria-label={t("Choose backup file")} style={{ display: "none" }}

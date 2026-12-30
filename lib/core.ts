@@ -81,6 +81,12 @@ export const nowISO = (): string => new Date().toISOString();
 export const money = (cents: number): string =>
   "৳" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const BAD_CODE = "This code is not working. Ask manager for the new flat invite code.";
+/** Bangla digits (০-৯) typed in the app → English digits for storage.
+ *  Display conversion lives in lib/i18n.ts; kept local here so the
+ *  server core has no UI imports. */
+const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
+const toEnglishDigits = (v: string): string =>
+  v.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
 
 /**
  * One-time migration into separate flat groups (2026-12-30): old saved
@@ -211,7 +217,8 @@ function syncIdentity(root: State, account: Account): void {
  *  Spaces/dashes and a +880 / 880 start are accepted and cleaned to
  *  the normal 01XXXXXXXXX form. Anything else is refused. */
 export function cleanBdNumber(raw: unknown, label: string): string | null {
-  let n = String(raw ?? "").replace(/[\s-]/g, "");
+  // Bangla digits typed in the app (০১৭…) are accepted like English ones.
+  let n = toEnglishDigits(String(raw ?? "")).replace(/[\s-]/g, "");
   if (!n) return null;
   if (n.startsWith("+880")) n = "0" + n.slice(4);
   else if (n.startsWith("880") && n.length === 13) n = "0" + n.slice(3);
@@ -410,7 +417,10 @@ function requireMember(state: Flat, actorId: string | null): Member {
 }
 const clean = (v: unknown, max = 120): string => String(v ?? "").trim().slice(0, max);
 function toCents(v: unknown): number {
-  const n = Math.round(Number(v) * 100);
+  // Price/amount may be typed with Bangla digits or a comma (১,২৩০).
+  const cleaned = typeof v === "string"
+    ? toEnglishDigits(v).replace(/[,\s৳]/g, "") : v;
+  const n = Math.round(Number(cleaned) * 100);
   if (!Number.isFinite(n) || n <= 0) fail("Please write a correct price.");
   return n;
 }
@@ -455,8 +465,10 @@ export function applyAction(
   migrateAccounts(root);
   pruneHistory(root);
   for (const g of root.groups) ensureMainAdmin(g);
+  // Codes are shown with Bangla digits in Bangla mode; accept both.
   const flatByCode = (code: string) =>
-    root.groups.find((g) => g.inviteCode.toUpperCase() === code.toUpperCase()) ?? null;
+    root.groups.find((g) => g.inviteCode.toUpperCase() ===
+      toEnglishDigits(code).toUpperCase()) ?? null;
   // One email + password = one account, in as many flats as he joins.
   // An email that already has an account joins with the same account
   // when the password is correct; a wrong password joins nothing.
@@ -593,7 +605,7 @@ export function applyAction(
     // is correct), or logged in with no second password at all.
     const email = clean(args.email).toLowerCase();
     const password = String(args.password ?? "");
-    const code = clean(args.code).toUpperCase();
+    const code = toEnglishDigits(clean(args.code)).toUpperCase();
     const claimingOriginalMain = action === "createAccount" && (args.mainManager === true ||
       originalFlat(root).members.some((m) => m.id === clean(args.memberId) && isMainAdmin(m)));
     const state: Flat | null = claimingOriginalMain
@@ -664,7 +676,7 @@ export function applyAction(
     const given = String(args.password ?? "");
     if (!checkPassword(given, acct.passwordHash)) {
       // Or a manager-given one-time code, typed instead of the password.
-      const code = given.replace(/[-\s]/g, "").toUpperCase();
+      const code = toEnglishDigits(given).replace(/[-\s]/g, "").toUpperCase();
       if (acct.resetCodeHash && code && tokenHash(code) === acct.resetCodeHash) {
         if (!acct.resetCodeExpiresAt || new Date(acct.resetCodeExpiresAt) <= new Date())
           fail("This code is finished. Ask your flat manager for a new code.");
