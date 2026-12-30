@@ -194,6 +194,9 @@ export const BN: Record<string, string> = {
   // More page
   "Sections": "বিভাগ",
   "Your flats": "আপনার ফ্ল্যাট",
+  "Flat options": "ফ্ল্যাটের অপশন",
+  "Remove this flat": "এই ফ্ল্যাট সরান",
+  "You are in this flat now.": "আপনি এখন এই ফ্ল্যাটে আছেন।",
   "Leave": "ছেড়ে দিন",
   "Leave this flat": "এই ফ্ল্যাট ছেড়ে দিন",
   "Leave this flat?": "এই ফ্ল্যাট ছেড়ে দেবেন?",
@@ -693,8 +696,8 @@ export const BN: Record<string, string> = {
   "Your flat money is private. Here is how Flat Manager keeps it safe, in easy words.":
     "আপনার ফ্ল্যাটের হিসাব গোপনীয়। Flat Manager কিভাবে এটি নিরাপদ রাখে, সহজ কথায় এখানে আছে।",
   "Join a flat or create your own": "ফ্ল্যাটে যোগ দিন বা নিজের ফ্ল্যাট তৈরি করুন",
-  "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats you can also leave a flat; the main manager can delete the whole flat there.":
-    "যোগ দিতে ম্যানেজারের দেওয়া ইনভাইট কোড লিখুন ও আপনার নাম বেছে নিন। কোডটি একবারই কাজ করে। নতুন ফ্ল্যাট শুরু করতে ফ্ল্যাট তৈরি করুন, আপনি প্রধান ম্যানেজার হবেন। একটি অ্যাকাউন্ট অনেক ফ্ল্যাটে যোগ দিতে পারে — আরও থেকে ফ্ল্যাট বদলান। আরও → আপনার ফ্ল্যাট থেকে ফ্ল্যাট ছেড়েও দিতে পারবেন; প্রধান ম্যানেজার ওখান থেকে পুরো ফ্ল্যাট মুছে ফেলতে পারবেন।",
+  "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats, tap the dots button on a flat to remove it; the flat you are in now cannot be removed, so switch to another flat first. The main manager can delete the whole flat from the same menu.":
+    "যোগ দিতে ম্যানেজারের দেওয়া ইনভাইট কোড লিখুন ও আপনার নাম বেছে নিন। কোডটি একবারই কাজ করে। নতুন ফ্ল্যাট শুরু করতে ফ্ল্যাট তৈরি করুন, আপনি প্রধান ম্যানেজার হবেন। একটি অ্যাকাউন্ট অনেক ফ্ল্যাটে যোগ দিতে পারে — আরও থেকে ফ্ল্যাট বদলান। আরও → আপনার ফ্ল্যাটে কোনো ফ্ল্যাটের ডট বাটনে ট্যাপ করে সেটি সরাতে পারবেন; এখন যে ফ্ল্যাটে আছেন সেটি সরানো যাবে না, আগে অন্য ফ্ল্যাটে যান। প্রধান ম্যানেজার একই মেনু থেকে পুরো ফ্ল্যাট মুছে ফেলতে পারবেন।",
   "Add a purchase and split it": "কেনাকাটা যোগ করে ভাগ করুন",
   "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries.":
     "যোগ-এ ট্যাপ করে কী কিনেছেন ও দাম লিখুন। সব ফ্ল্যাটমেটের মধ্যে ভাগ করুন, বা শুধু কিছু মানুষ বেছে নিন। দাম পুরো টাকায় সমান ভাগ হয়, সবাই দেখতে পারে। নিজের এন্ট্রি বদলাতে বা মুছতে পারবেন।",

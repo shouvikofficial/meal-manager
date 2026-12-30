@@ -1532,9 +1532,11 @@ export function applyAction(
   }
 
   if (action === "leaveFlat" || action === "deleteFlat") {
-    // Leave / delete the flat the actor is in now (flatId may name
-    // another of his own flats; membership is checked here, never
-    // trusted from the browser).
+    // Leave / delete one of the actor's OTHER flats from the dots
+    // menu in More → Your flats. The flat he is entered in now
+    // (this session's active flat, found on the server) can never
+    // be removed — he must switch to another flat first.
+    // Membership is checked here, never trusted from the browser.
     const account = accountOfMember(root, actor);
     if (!account) fail("Please log in first.");
     const acct = account as Account;
@@ -1542,6 +1544,8 @@ export function applyAction(
     const mine = membershipsOf(root, acct.id).find((x) => x.flat.id === wanted);
     if (!mine) fail("You are not in that flat.");
     const { flat, member: me } = mine;
+    if (flat.id === state.id)
+      fail("You are in this flat now. Switch to another flat first.");
 
     if (action === "leaveFlat") {
       // Own-account action: member and manager can leave; Manager
@@ -1552,18 +1556,12 @@ export function applyAction(
       const fallback = flat.members.find((m) => m.id !== me.id && isMainAdmin(m))?.id
         ?? flat.members.find((m) => m.id !== me.id)?.id ?? me.id;
       // Same full delete as a manager removal, but his account and
-      // other flats always stay; no flat left = create/join screen.
-      const remaining = removeMemberData(root, flat, me, fallback, true);
-      if (remaining.length > 0) {
-        const next = remaining.find((x) => x.flat.id === acct.lastFlatId) ?? remaining[0];
-        return {
-          sessionToken: startSession(root, next.member.id, next.flat.id, opts.sessionToken),
-          message: `You left ${flatName}. You are now in ${next.flat.name}.`,
-        };
-      }
+      // other flats always stay. He stays entered in the flat he
+      // is in now — only the other flat is removed.
+      removeMemberData(root, flat, me, fallback, true);
       return {
-        sessionToken: startAccountSession(root, acct, opts.sessionToken),
-        message: `You left ${flatName}. Create a new flat or join a flat with an invite code.`,
+        sessionToken: startSession(root, actor.id, state.id, opts.sessionToken),
+        message: `You left ${flatName}. You are now in ${state.name}.`,
       };
     }
 
@@ -1601,17 +1599,10 @@ export function applyAction(
       }
       if (a.lastFlatId === flat.id) a.lastFlatId = next?.flat.id ?? null;
     }
-    const remaining = membershipsOf(root, acct.id);
-    if (remaining.length > 0) {
-      const next = remaining.find((x) => x.flat.id === acct.lastFlatId) ?? remaining[0];
-      return {
-        sessionToken: startSession(root, next.member.id, next.flat.id, opts.sessionToken),
-        message: `${flatName} is deleted. You are now in ${next.flat.name}.`,
-      };
-    }
+    // He stays entered in the flat he is in now.
     return {
-      sessionToken: startAccountSession(root, acct, opts.sessionToken),
-      message: `${flatName} is deleted. Create a new flat or join a flat with an invite code.`,
+      sessionToken: startSession(root, actor.id, state.id, opts.sessionToken),
+      message: `${flatName} is deleted. You are now in ${state.name}.`,
     };
   }
 

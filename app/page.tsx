@@ -1727,6 +1727,21 @@ function AccountCard({ view, act, busy, show, confirmLogout, managerMode, setMan
 
 function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, askConfirm, lang, setLang, managerMode, setManagerMode }: any) {
   const role = view.me.realIsMainAdmin ? "Main manager" : view.me.realIsAdmin ? "Manager" : "Member";
+  // Dots menu for one flat in Your flats. Fixed position (from the
+  // button's place on screen) so the scrolling flat list can never
+  // clip it; opens upward when there is no room below.
+  const [flatMenu, setFlatMenu] = useState<any>(null);
+  const openFlatMenu = (e: any, f: any) => {
+    if (flatMenu?.id === f.id) { setFlatMenu(null); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    const menuH = f.current ? 132 : 64;
+    const below = r.bottom + 6 + menuH <= window.innerHeight;
+    setFlatMenu({
+      id: f.id,
+      right: Math.max(12, window.innerWidth - r.right),
+      ...(below ? { top: r.bottom + 6 } : { bottom: window.innerHeight - r.top + 6 }),
+    });
+  };
   return (
     <div className="more-page">
       <div className="more-page-head">
@@ -1779,34 +1794,53 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
                   ? <span className="more-item-check"><Icon name="check" size={15} /></span>
                   : <span className="more-item-chev"><Icon name="chevR" size={16} /></span>}
               </button>
-              {f.current && (
-                <button type="button" disabled={busy} className="more2-flat-danger"
-                  aria-label={t(f.isMainAdmin ? "Delete this flat" : "Leave this flat")}
-                  onClick={async () => {
-                    if (f.isMainAdmin) {
-                      if (!managerMode) {
-                        show(t("Manager mode is off. Turn on Manager mode in More first."), true);
-                        return;
-                      }
-                      const password = await askConfirm({
-                        title: t("Delete this flat?"),
-                        message: t("The whole flat will be deleted for everyone: all purchases, payments and history in {name} will be gone. This cannot be undone. Your account and your other flats will stay.", { name: f.name }),
-                        actionLabel: t("Delete this flat"), danger: true, icon: "trash",
-                        passwordPrompt: t("Delete this flat"),
-                      });
-                      if (password) act("deleteFlat", { flatId: f.id, password });
-                    } else if (await askConfirm({
-                      title: t("Leave this flat?"),
-                      message: (view.myFlats?.length ?? 1) > 1
-                        ? t("Your purchases, payments and history in {name} will be deleted, and this flat's money will be split again without you. Your account and your other flats will stay.", { name: f.name })
-                        : t("Your purchases, payments and history in {name} will be deleted, and this flat's money will be split again without you. Your account will stay, and you can then create a new flat or join a flat with an invite code.", { name: f.name }),
-                      actionLabel: t("Leave this flat"), danger: true, icon: "logout",
-                    })) act("leaveFlat", { flatId: f.id });
-                  }}>
-                  <Icon name={f.isMainAdmin ? "trash" : "logout"} size={14} />
-                  {t(f.isMainAdmin ? "Delete" : "Leave")}
+              <div className="member-menu-wrap">
+                <button type="button" disabled={busy} className="member-menu-btn more2-flat-dots"
+                  aria-label={t("Flat options")} aria-haspopup="menu"
+                  aria-expanded={flatMenu?.id === f.id}
+                  onClick={(e) => openFlatMenu(e, f)}>
+                  <Icon name="dots" size={20} />
                 </button>
-              )}
+                {flatMenu?.id === f.id && (
+                  <>
+                    <button type="button" className="menu-catcher" aria-label={t("Close menu")}
+                      onClick={() => setFlatMenu(null)} />
+                    <div className="member-menu more2-flat-menu" role="menu"
+                      style={{ right: flatMenu.right, top: flatMenu.top, bottom: flatMenu.bottom }}>
+                      {f.current ? (
+                        <p className="more2-flat-menu-note">
+                          {t("You are in this flat now.")}
+                        </p>
+                      ) : (
+                        <button type="button" role="menuitem" className="danger" disabled={busy}
+                          onClick={async () => {
+                            setFlatMenu(null);
+                            if (f.isMainAdmin) {
+                              if (!managerMode) {
+                                show(t("Manager mode is off. Turn on Manager mode in More first."), true);
+                                return;
+                              }
+                              const password = await askConfirm({
+                                title: t("Delete this flat?"),
+                                message: t("The whole flat will be deleted for everyone: all purchases, payments and history in {name} will be gone. This cannot be undone. Your account and your other flats will stay.", { name: f.name }),
+                                actionLabel: t("Delete this flat"), danger: true, icon: "trash",
+                                passwordPrompt: t("Delete this flat"),
+                              });
+                              if (password) act("deleteFlat", { flatId: f.id, password });
+                            } else if (await askConfirm({
+                              title: t("Leave this flat?"),
+                              message: t("Your purchases, payments and history in {name} will be deleted, and this flat's money will be split again without you. Your account and your other flats will stay.", { name: f.name }),
+                              actionLabel: t("Leave this flat"), danger: true, icon: "logout",
+                            })) act("leaveFlat", { flatId: f.id });
+                          }}>
+                          <Icon name={f.isMainAdmin ? "trash" : "logout"} size={17} />
+                          {t(f.isMainAdmin ? "Delete this flat" : "Remove this flat")}
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -1829,7 +1863,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
    Every line is plain and true to how the app actually works. */
 const HELP_ITEMS = [
   { icon: "users", title: "Join a flat or create your own",
-    text: "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats you can also leave a flat; the main manager can delete the whole flat there." },
+    text: "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats, tap the dots button on a flat to remove it; the flat you are in now cannot be removed, so switch to another flat first. The main manager can delete the whole flat from the same menu." },
   { icon: "receipt", title: "Add a purchase and split it",
     text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
   { icon: "swap", title: "Pay due money and confirm",
