@@ -2084,7 +2084,7 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
         <h1>{t("Purchases")}</h1>
         <p>{t("Recent first. Search or filter by who paid.")}</p>
       </div>
-      <div className="due-summary" role="status">
+      <div className="due-summary purchase-summary" role="status">
         <div className="due-stat get"><span>{t("Your total spent")}</span><b>{money(myTotal)}</b>
           <small>{t("{count} purchases · Flat {amount}", { count: myPurchaseCount, amount: money(flatTotal) })}</small></div>
         <div className="due-stat"><span>{t("Your share this month")}</span><b>{money(monthTotal)}</b>

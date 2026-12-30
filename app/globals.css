@@ -2553,3 +2553,27 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 .member-row-sub{display:flex;align-items:center;gap:7px;min-width:0;white-space:nowrap}
 .month-person-sub{font-size:12px;color:var(--muted);margin-top:1px;font-variant-numeric:tabular-nums}
 .month-day-head b{font-size:14.5px;text-align:right}
+
+/* Purchases top summary: 3 uniform boxes, labels/amounts fully inside
+   on every device (labels may wrap to 2 lines instead of spilling out). */
+.purchase-summary{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+.purchase-summary .due-stat{min-width:0;height:100%}
+.purchase-summary .due-stat span{white-space:normal;overflow-wrap:break-word;
+  line-height:1.3;min-height:2.6em;display:flex;align-items:flex-start}
+.purchase-summary .due-stat b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-width:100%;line-height:1.3}
+.purchase-summary .due-stat small{white-space:normal;overflow-wrap:break-word;
+  line-height:1.35;min-height:2.7em}
+@media(max-width:767px){
+  .purchase-summary{gap:7px}
+  .purchase-summary .due-stat{padding:10px 9px}
+  .purchase-summary .due-stat span{font-size:10.5px}
+  .purchase-summary .due-stat b{font-size:clamp(13.5px,4.1vw,16px)}
+  .purchase-summary .due-stat small{font-size:10px}
+}
+@media(max-width:380px){
+  .purchase-summary{gap:6px}
+  .purchase-summary .due-stat{padding:9px 7px;border-radius:13px}
+  .purchase-summary .due-stat span{font-size:10px}
+  .purchase-summary .due-stat small{font-size:9.5px}
+}
