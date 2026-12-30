@@ -3924,12 +3924,6 @@ function AddPurchase({ view, act, busy, done }: any) {
             )}
             <div className="voice-items-foot">
               <span>{t("Total")} <b>{money(voiceTotal * 100)}</b></span>
-              <button type="button" className="btn voice-add-all"
-                disabled={busy || saved || voiceItems.some((it) => !it.product.trim() || it.price <= 0)}
-                onClick={saveAll}>
-                <Icon name="plus" size={18} />
-                {t("Add all {count} items", { count: voiceItems.length })}
-              </button>
             </div>
           </div>
         )}
@@ -4038,7 +4032,9 @@ function AddPurchase({ view, act, busy, done }: any) {
               <><b>{t("Almost ready")}</b><span>{t("Write item and price.")}</span></>
             )}
           </div>
-          <button className="btn add-save-btn add-big-btn" disabled={busy || saved}
+          <button className="btn add-save-btn add-big-btn"
+            disabled={busy || saved || !!(voiceItems && voiceItems.length > 0 &&
+              voiceItems.some((it) => !it.product.trim() || it.price <= 0))}
             onClick={voiceItems && voiceItems.length > 0 ? saveAll : save}>
             {saved ? <><Icon name="check" size={21} />{t("Saved")}</>
               : busy ? t("Saving…")
