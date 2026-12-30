@@ -53,6 +53,9 @@ export type PushSubscriptionRecord = {
  *  the person belongs to; each flat keeps its own member record/role. */
 export type Account = {
   id: string; email: string; passwordHash: string; createdAt: string;
+  /** Display name, kept on the account so it survives leaving every
+   *  flat (the create/join screen still knows who is signed in). */
+  name?: string;
   resetCodeHash?: string | null; resetCodeExpiresAt?: string | null;
   mustChangePassword?: boolean;
   /** Own bKash / Nagad numbers for receiving due money. Per account,
@@ -185,6 +188,7 @@ export function migrateAccounts(state: State): boolean {
         byEmail.set(email, account);
         changed = true;
       }
+      if (!account.name && m.name) { account.name = m.name; changed = true; }
       if (!account.bkashNumber && m.bkashNumber) { account.bkashNumber = m.bkashNumber; changed = true; }
       if (!account.nagadNumber && m.nagadNumber) { account.nagadNumber = m.nagadNumber; changed = true; }
       if (m.accountId !== account.id) { m.accountId = account.id; changed = true; }
@@ -322,7 +326,8 @@ export function flatOfMember(root: State, memberId: string | null): Flat | null 
   if (!memberId) return null;
   return root.groups.find((g) => g.members.some((m) => m.id === memberId)) ?? null;
 }
-export function originalFlat(root: State): Flat {
+export function originalFlat(root: State): Flat | undefined {
+  // Undefined only when every flat was deleted.
   return root.groups.find((g) => g.original) ?? root.groups[0];
 }
 
@@ -672,6 +677,10 @@ export type AuthOptions = {
   localDev?: boolean;
   /** Current session token, so switching flat replaces this session. */
   sessionToken?: string | null;
+  /** Signed-in account id from the session. Needed when the account
+   *  is in no flat right now (left/deleted its last flat): it can
+   *  still create or join a flat without a second password. */
+  accountId?: string | null;
 };
 
 /** One-time reset code like "KJTC-62PD" (no confusing 0/O/1/I letters). */
@@ -686,6 +695,108 @@ export function joinOptions(state: Flat): { id: string; name: string }[] {
   return state.members
     .filter((m) => m.active && !m.passwordHash && !isMainAdmin(m))
     .map((m) => ({ id: m.id, name: m.name }));
+}
+
+/**
+ * Full delete of one member from one flat (manager removal, and a
+ * member leaving by himself): his purchases, payments involving
+ * him, his shares (remaining purchases re-split equally among their
+ * remaining participants), his history and his member record go.
+ * Other flats are untouched. With keepAccount the login account
+ * stays even when no flat is left (he lands on create/join);
+ * without it (manager removal) an account with no flat left is
+ * deleted and logged out, as before. Open sessions move to another
+ * of his flats, or become no-flat sessions when keepAccount.
+ * Returns his remaining memberships.
+ */
+function removeMemberData(
+  root: State, flat: Flat, t: Member, fallbackId: string,
+  keepAccount: boolean,
+): { flat: Flat; member: Member }[] {
+  flat.expenses = flat.expenses
+    .filter((e) => e.payerId !== t.id)
+    .flatMap((e) => {
+      const rest = e.shares.filter((x) => x.memberId !== t.id).map((x) => x.memberId);
+      if (rest.length === 0) return [];
+      return [{
+        ...e,
+        participants: e.participants?.filter((id) => id !== t.id),
+        shares: splitShares(e.priceCents, rest),
+        addedBy: e.addedBy === t.id ? fallbackId : e.addedBy,
+      }];
+    });
+  flat.payments = flat.payments
+    .filter((pay) => pay.fromId !== t.id && pay.toId !== t.id)
+    .map((pay) => ({
+      ...pay,
+      addedBy: pay.addedBy === t.id ? fallbackId : pay.addedBy,
+      decidedBy: pay.decidedBy === t.id ? null : pay.decidedBy,
+    }));
+  flat.history = flat.history.filter(
+    (h) => h.actorId !== t.id && !h.text.includes(t.name));
+  flat.members = flat.members.filter((m) => m.id !== t.id);
+  const tAccount = t.accountId
+    ? (root.accounts ?? []).find((a) => a.id === t.accountId) ?? null : null;
+  const remaining = tAccount ? membershipsOf(root, tAccount.id) : [];
+  if (tAccount && remaining.length > 0) {
+    const next = remaining.find((x) => x.flat.id === tAccount.lastFlatId) ?? remaining[0];
+    for (const sess of root.sessions) {
+      if (sess.memberId === t.id ||
+          (sess.accountId === tAccount.id && sess.activeFlatId === flat.id)) {
+        sess.memberId = next.member.id;
+        sess.groupId = next.flat.id;
+        sess.activeFlatId = next.flat.id;
+        sess.accountId = tAccount.id;
+      }
+    }
+    if (tAccount.lastFlatId === flat.id) tAccount.lastFlatId = next.flat.id;
+  } else if (tAccount && keepAccount) {
+    // No flat left, but the account stays: sessions become no-flat
+    // sessions so he can create or join a flat straight away.
+    for (const sess of root.sessions) {
+      if (sess.memberId === t.id ||
+          (sess.accountId === tAccount.id && sess.activeFlatId === flat.id)) {
+        sess.memberId = "";
+        sess.groupId = undefined;
+        sess.activeFlatId = undefined;
+        sess.accountId = tAccount.id;
+      }
+    }
+    if (tAccount.lastFlatId === flat.id) tAccount.lastFlatId = null;
+  } else {
+    root.sessions = root.sessions.filter(
+      (x) => x.memberId !== t.id && (!tAccount || x.accountId !== tAccount.id));
+    if (tAccount)
+      root.accounts = (root.accounts ?? []).filter((a) => a.id !== tAccount.id);
+  }
+  return remaining;
+}
+
+/** A session for an account that is in no flat right now. */
+function startAccountSession(
+  root: State, account: Account, replaceToken?: string | null,
+): string {
+  if (replaceToken)
+    root.sessions = root.sessions.filter((x) => x.tokenHash !== tokenHash(replaceToken));
+  const token = randomBytes(32).toString("hex");
+  root.sessions.push({
+    tokenHash: tokenHash(token), memberId: "", accountId: account.id,
+    expiresAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+  });
+  return token;
+}
+
+/** The signed-in account when it has no flat membership to show
+ *  (left/deleted its last flat), else null. */
+export function accountForToken(root: State, token: string | null): Account | null {
+  if (!token) return null;
+  migrateToGroups(root);
+  migrateAccounts(root);
+  migrateWholeTaka(root);
+  const sess = root.sessions.find((x) => x.tokenHash === tokenHash(token) && new Date(x.expiresAt) > new Date());
+  if (!sess?.accountId) return null;
+  if (memberForToken(root, token)) return null;
+  return (root.accounts ?? []).find((a) => a.id === sess.accountId) ?? null;
 }
 
 /** All write actions. Returns { sessionToken? } for login/create. Throws AppError with easy words.
@@ -731,13 +842,21 @@ export function applyAction(
     const flat = flatOfMember(root, actorId);
     return flat?.members.find((m) => m.id === actorId && m.active) ?? null;
   };
-  /** Logged-in identity, or the email+password identity from the form. */
-  const identityFor = (email: string, password: string): Account => {
+  /** Signed-in account, also when it is in no flat right now. */
+  const actorAccountEarly = (): Account | null => {
     const me = actorMemberEarly();
     if (me) {
       const account = accountOfMember(root, me);
       if (account) return account;
     }
+    if (opts.accountId)
+      return (root.accounts ?? []).find((a) => a.id === opts.accountId) ?? null;
+    return null;
+  };
+  /** Logged-in identity, or the email+password identity from the form. */
+  const identityFor = (email: string, password: string): Account => {
+    const account = actorAccountEarly();
+    if (account) return account;
     return resolveAccount(email, password);
   };
   const linkMember = (member: Member, account: Account): void => {
@@ -745,6 +864,7 @@ export function applyAction(
     member.email = account.email;
     member.passwordHash = account.passwordHash;
     member.active = true;
+    if (!account.name) account.name = member.name;
   };
   const alreadyInFlat = (account: Account, flat: Flat): boolean =>
     flat.members.some((m) => m.active && m.accountId === account.id);
@@ -753,8 +873,7 @@ export function applyAction(
     // Logged-out visitors see no names until a flat invite code is correct.
     const flat = flatByCode(clean(args.code));
     if (!flat) fail(BAD_CODE);
-    const meEarly = actorMemberEarly();
-    const myAccount = meEarly ? accountOfMember(root, meEarly) : null;
+    const myAccount = actorAccountEarly();
     if (myAccount && alreadyInFlat(myAccount, flat as Flat))
       fail("You are already in this flat. Use Switch flat to open it.");
     return {
@@ -818,9 +937,10 @@ export function applyAction(
     const password = String(args.password ?? "");
     if (!flatName) fail("Please write your flat name.");
     const meNow = actorMemberEarly();
-    const name = yourName || meNow?.name || "";
-    if (!name) fail("Please write your name.");
     const account = identityFor(email, password);
+    const name = yourName || meNow?.name || account.name || "";
+    if (!name) fail("Please write your name.");
+    if (!account.name) account.name = name;
     const creator: Member = {
       id: uid(), name, isAdmin: true, isMainAdmin: true, active: true,
       accountId: account.id, email: account.email,
@@ -845,10 +965,12 @@ export function applyAction(
     const email = clean(args.email).toLowerCase();
     const password = String(args.password ?? "");
     const code = toEnglishDigits(clean(args.code)).toUpperCase();
-    const claimingOriginalMain = action === "createAccount" && (args.mainManager === true ||
-      originalFlat(root).members.some((m) => m.id === clean(args.memberId) && isMainAdmin(m)));
+    const orig = originalFlat(root);
+    const claimingOriginalMain = action === "createAccount" && !!orig?.original &&
+      (args.mainManager === true ||
+        orig.members.some((m) => m.id === clean(args.memberId) && isMainAdmin(m)));
     const state: Flat | null = claimingOriginalMain
-      ? originalFlat(root) : flatByCode(code);
+      ? (orig as Flat) : flatByCode(code);
     if (!state) fail(BAD_CODE);
     const flat = state as Flat;
     const account = identityFor(email, password);
@@ -860,7 +982,8 @@ export function applyAction(
       ? (flat.members.find((m) => isMainAdmin(m))?.id ?? "")
       : clean(args.memberId);
     const meNow = actorMemberEarly();
-    const newName = clean(args.name, 40) || (action === "joinAnotherFlat" ? meNow?.name ?? "" : "");
+    const newName = clean(args.name, 40) ||
+      (action === "joinAnotherFlat" ? meNow?.name ?? account.name ?? "" : "");
     if (claimId) {
       member = flat.members.find((m) => m.id === claimId);
       if (!member) fail("This name was not found.");
@@ -908,11 +1031,20 @@ export function applyAction(
     if (!account) fail("Email or password is not correct.");
     const acct = account as Account;
     const mine = membershipsOf(root, acct.id);
-    if (mine.length === 0) fail("Email or password is not correct.");
+    const given = String(args.password ?? "");
+    if (mine.length === 0) {
+      // Account kept after leaving/deleting its last flat: correct
+      // password lands on the create/join screen, still signed in.
+      if (!checkPassword(given, acct.passwordHash))
+        fail("Email or password is not correct.");
+      return {
+        sessionToken: startAccountSession(root, acct),
+        message: `Welcome back, ${acct.name ?? "friend"}.`,
+      };
+    }
     // Open the last flat he used, or his first flat.
     const chosen = mine.find((x) => x.flat.id === acct.lastFlatId) ?? mine[0];
     const { flat, member: m } = chosen;
-    const given = String(args.password ?? "");
     if (!checkPassword(given, acct.passwordHash)) {
       // Or a manager-given one-time code, typed instead of the password.
       const code = toEnglishDigits(given).replace(/[-\s]/g, "").toUpperCase();
@@ -940,6 +1072,32 @@ export function applyAction(
       addHistory(original.flat, original.member.id, `${original.member.name} is the main manager.`);
     }
     return { sessionToken: startSession(root, m.id, flat.id), message: `Welcome back, ${m.name}.` };
+  }
+
+  // Signed in but in no flat (left/deleted the last one): only
+  // create/join above, plus logout and finishing a password reset.
+  if (!actorMemberEarly()) {
+    const acct = actorAccountEarly();
+    if (acct && action === "logout") {
+      endAccountSessions(root, acct.id);
+      return { message: "You are logged out." };
+    }
+    if (acct && action === "setNewPassword") {
+      if (!acct.mustChangePassword)
+        fail("Use Change password in Your account.");
+      const password = String(args.password ?? "");
+      if (password.length < 6) fail("Password must be at least 6 letters or numbers.");
+      if (args.confirm !== undefined && String(args.confirm) !== password)
+        fail("The two passwords are not the same. Please write again.");
+      acct.passwordHash = hashPassword(password);
+      acct.mustChangePassword = false;
+      acct.resetCodeHash = null; acct.resetCodeExpiresAt = null;
+      endAccountSessions(root, acct.id);
+      return {
+        sessionToken: startAccountSession(root, acct),
+        message: "New password saved. Welcome back.",
+      };
+    }
   }
 
   // Everything below works only inside the actor's own flat.
@@ -1366,56 +1524,95 @@ export function applyAction(
     const t = target as Member;
     if (isMainAdmin(t)) fail(`${t.name} is the main manager. He cannot be removed.`);
     if (t.id === actor.id) fail("You cannot remove yourself.");
-    // Full delete: member, account, sessions, his purchases, payments
-    // involving him, his shares (remaining purchases re-split equally
-    // among their remaining participants) and his history all go.
-    state.expenses = state.expenses
-      .filter((e) => e.payerId !== t.id)
-      .flatMap((e) => {
-        const rest = e.shares.filter((x) => x.memberId !== t.id).map((x) => x.memberId);
-        if (rest.length === 0) return [];
-        return [{
-          ...e,
-          participants: e.participants?.filter((id) => id !== t.id),
-          shares: splitShares(e.priceCents, rest),
-          addedBy: e.addedBy === t.id ? actor.id : e.addedBy,
-        }];
-      });
-    state.payments = state.payments
-      .filter((pay) => pay.fromId !== t.id && pay.toId !== t.id)
-      .map((pay) => ({
-        ...pay,
-        addedBy: pay.addedBy === t.id ? actor.id : pay.addedBy,
-        decidedBy: pay.decidedBy === t.id ? null : pay.decidedBy,
-      }));
-    state.history = state.history.filter(
-      (h) => h.actorId !== t.id && !h.text.includes(t.name));
-    state.members = state.members.filter((m) => m.id !== t.id);
-    // Only this flat goes. If he is in other flats, his account and
-    // login stay, and his open sessions move to another of his flats.
-    // With no flat left, his account is deleted and he is logged out.
-    const tAccount = t.accountId
-      ? (root.accounts ?? []).find((a) => a.id === t.accountId) ?? null : null;
-    const remaining = tAccount ? membershipsOf(root, tAccount.id) : [];
-    if (tAccount && remaining.length > 0) {
-      const next = remaining.find((x) => x.flat.id === tAccount.lastFlatId) ?? remaining[0];
+    // Full delete from this flat only (see removeMemberData). If he
+    // is in other flats, his account and login stay and his open
+    // sessions move there; with no flat left his account is deleted.
+    removeMemberData(root, state, t, actor.id, false);
+    return { message: `${t.name} removed from this flat. All his information in this flat is deleted.` };
+  }
+
+  if (action === "leaveFlat" || action === "deleteFlat") {
+    // Leave / delete the flat the actor is in now (flatId may name
+    // another of his own flats; membership is checked here, never
+    // trusted from the browser).
+    const account = accountOfMember(root, actor);
+    if (!account) fail("Please log in first.");
+    const acct = account as Account;
+    const wanted = clean(args.flatId) || state.id;
+    const mine = membershipsOf(root, acct.id).find((x) => x.flat.id === wanted);
+    if (!mine) fail("You are not in that flat.");
+    const { flat, member: me } = mine;
+
+    if (action === "leaveFlat") {
+      // Own-account action: member and manager can leave; Manager
+      // mode is not needed (it guards acting on other people).
+      if (isMainAdmin(me))
+        fail("You are the main manager of this flat, so you cannot leave it. Delete this flat instead, or stay as main manager.");
+      const flatName = flat.name;
+      const fallback = flat.members.find((m) => m.id !== me.id && isMainAdmin(m))?.id
+        ?? flat.members.find((m) => m.id !== me.id)?.id ?? me.id;
+      // Same full delete as a manager removal, but his account and
+      // other flats always stay; no flat left = create/join screen.
+      const remaining = removeMemberData(root, flat, me, fallback, true);
+      if (remaining.length > 0) {
+        const next = remaining.find((x) => x.flat.id === acct.lastFlatId) ?? remaining[0];
+        return {
+          sessionToken: startSession(root, next.member.id, next.flat.id, opts.sessionToken),
+          message: `You left ${flatName}. You are now in ${next.flat.name}.`,
+        };
+      }
+      return {
+        sessionToken: startAccountSession(root, acct, opts.sessionToken),
+        message: `You left ${flatName}. Create a new flat or join a flat with an invite code.`,
+      };
+    }
+
+    // Delete the whole flat: main manager only, Manager mode on,
+    // and his login password again. Everyone's data in this flat
+    // goes; every account and other flat stays.
+    if (!isMainAdmin(me))
+      fail("Only the main manager can delete this flat. You can leave this flat instead.");
+    if (!managerMode) needManagerMode();
+    if (!checkPassword(String(args.password ?? ""), actor.passwordHash))
+      fail("Wrong password. Write your own login password to delete this flat.");
+    const flatName = flat.name;
+    const memberAccounts = flat.members
+      .map((m) => m.accountId
+        ? (root.accounts ?? []).find((a) => a.id === m.accountId) ?? null : null)
+      .filter((a): a is Account => !!a);
+    root.groups = root.groups.filter((g) => g.id !== flat.id);
+    root.remindLog = (root.remindLog ?? []).filter((r) => r.flatId !== flat.id);
+    // Move every open session that was looking at this flat to
+    // another flat of that account, or to the create/join screen.
+    for (const a of memberAccounts) {
+      const remaining = membershipsOf(root, a.id);
+      const next = remaining.find((x) => x.flat.id === a.lastFlatId) ?? remaining[0];
       for (const sess of root.sessions) {
-        if (sess.memberId === t.id ||
-            (sess.accountId === tAccount.id && sess.activeFlatId === state.id)) {
+        if (sess.accountId !== a.id || sess.activeFlatId !== flat.id) continue;
+        if (next) {
           sess.memberId = next.member.id;
           sess.groupId = next.flat.id;
           sess.activeFlatId = next.flat.id;
-          sess.accountId = tAccount.id;
+        } else {
+          sess.memberId = "";
+          sess.groupId = undefined;
+          sess.activeFlatId = undefined;
         }
       }
-      if (tAccount.lastFlatId === state.id) tAccount.lastFlatId = next.flat.id;
-    } else {
-      root.sessions = root.sessions.filter(
-        (x) => x.memberId !== t.id && (!tAccount || x.accountId !== tAccount.id));
-      if (tAccount)
-        root.accounts = (root.accounts ?? []).filter((a) => a.id !== tAccount.id);
+      if (a.lastFlatId === flat.id) a.lastFlatId = next?.flat.id ?? null;
     }
-    return { message: `${t.name} removed from this flat. All his information in this flat is deleted.` };
+    const remaining = membershipsOf(root, acct.id);
+    if (remaining.length > 0) {
+      const next = remaining.find((x) => x.flat.id === acct.lastFlatId) ?? remaining[0];
+      return {
+        sessionToken: startSession(root, next.member.id, next.flat.id, opts.sessionToken),
+        message: `${flatName} is deleted. You are now in ${next.flat.name}.`,
+      };
+    }
+    return {
+      sessionToken: startAccountSession(root, acct, opts.sessionToken),
+      message: `${flatName} is deleted. Create a new flat or join a flat with an invite code.`,
+    };
   }
 
   if (action === "newInviteCode") {
@@ -1468,6 +1665,13 @@ export function memberForToken(root: State, token: string | null): Member | null
       sess.groupId = next.flat.id;
       sess.activeFlatId = next.flat.id;
       return next.member;
+    }
+    // No flat left: keep the session as a no-flat session (the
+    // account can create/join) when the account still exists.
+    if ((root.accounts ?? []).some((a) => a.id === sess.accountId)) {
+      sess.memberId = "";
+      sess.groupId = undefined;
+      sess.activeFlatId = undefined;
     }
   }
   return null;
@@ -1842,15 +2046,33 @@ export function buildBackupCsv(root: State, actorId: string | null,
  *  hashes or other people's emails. Logged out: no flat data at all. */
 export function publicView(
   root: State, me: Member | null,
-  opts: { vapidPublicKey?: string | null } = {},
+  opts: { vapidPublicKey?: string | null; account?: Account | null } = {},
 ) {
   migrateToGroups(root);
   migrateAccounts(root);
   migrateWholeTaka(root);
   pruneHistory(root);
   for (const g of root.groups) ensureMainAdmin(g);
-  const adminNeedsSetup =
-    !originalFlat(root).members.find((m) => isMainAdmin(m))?.passwordHash;
+  const orig = originalFlat(root);
+  const adminNeedsSetup = !!orig?.original &&
+    !orig.members.find((m) => isMainAdmin(m))?.passwordHash;
+  if (!me && opts.account) {
+    // Signed in, but in no flat (left/deleted the last one): only
+    // his own account basics, so the app shows create/join.
+    const a = opts.account;
+    return {
+      me: {
+        id: "", name: a.name ?? a.email.split("@")[0], isAdmin: false,
+        isMainAdmin: false, email: a.email,
+        mustChangePassword: a.mustChangePassword === true,
+        bkashNumber: a.bkashNumber ?? null, nagadNumber: a.nagadNumber ?? null,
+      },
+      noFlat: true, adminNeedsSetup, pushPublicKey: opts.vapidPublicKey ?? null,
+      flatName: null, flatId: null, myFlats: [], inviteCode: null,
+      members: [], expenses: [], payments: [], history: [], dues: [],
+      myTotalSpentCents: 0, flatTotalSpentCents: 0, totalSpentCents: 0,
+    };
+  }
   if (!me) return { me: null, adminNeedsSetup };
   const flat = flatOfMember(root, me.id);
   if (!flat) return { me: null, adminNeedsSetup };

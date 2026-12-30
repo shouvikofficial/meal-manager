@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import {
   seedState, applyAction as applyActionRaw, balances, whoWillPayWhom, calendarMonth,
-  pruneHistory, memberForToken, publicView, AppError,
+  pruneHistory, memberForToken, accountForToken, publicView, AppError,
   applyOneTimeReset, RESET_EPOCH,
   buildBackupCsv as buildBackupCsvRaw, buildBackupJson as buildBackupJsonRaw,
   parseBackup,
@@ -1586,6 +1586,104 @@ ok("history older than 2 months removed; money data stays");
   assert(job.payload.body.includes("৳৭৭২"), job.payload.body);
   assert(!job.payload.body.includes("."), "no decimal in notification: " + job.payload.body);
   ok("whole taka: .50 up/below down, whole shares sum to price, old fractional due migrates and clears fully, history/notification whole");
+}
+
+// Leave a flat / delete a flat (More -> Your flats)
+{
+  const s = seedState();
+  const [main, shihan, siam, kamal] = s.groups[0].members;
+  applyAction(s, null, "createAccount",
+    { memberId: main.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  const shihanLogin = applyAction(s, null, "createAccount",
+    { memberId: shihan.id, email: "leave-shihan@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
+  applyAction(s, null, "createAccount",
+    { memberId: siam.id, email: "leave-siam@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
+  // Shihan also joins a second flat with the same account
+  applyAction(s, null, "createFlat",
+    { flatName: "Second Mess", name: "Arif", email: "leave-arif@example.com", password: "secret1" }, SETUP);
+  const flatB = s.groups[1];
+  const arif = flatB.members[0];
+  applyAction(s, shihan.id, "joinAnotherFlat", { code: flatB.inviteCode }, SETUP);
+  const shihanB = flatB.members.find((m) => m.name === "Shihan");
+  applyAction(s, shihan.id, "addExpense", { product: "Rice A", price: 400, date: "2026-12-30" }, SETUP);
+  applyAction(s, main.id, "addExpense", { product: "Oil A", price: 300, date: "2026-12-30" }, SETUP);
+
+  // Main manager cannot leave; member/manager cannot delete
+  throws(() => applyAction(s, main.id, "leaveFlat", {}, SETUP), "main manager");
+  throws(() => applyAction(s, shihan.id, "deleteFlat", { password: "secret1" }, SETUP),
+    "Only the main manager can delete");
+  // Not in that flat: cannot leave/delete it
+  throws(() => applyAction(s, siam.id, "leaveFlat", { flatId: flatB.id }, SETUP),
+    "not in that flat");
+  throws(() => applyAction(s, siam.id, "deleteFlat", { flatId: flatB.id, password: "secret1" }, SETUP),
+    "not in that flat");
+
+  // Manager can leave too, even with Manager mode OFF (own action)
+  applyAction(s, main.id, "setAdminRole", { id: siam.id, makeAdmin: true, password: "secret1" }, SETUP);
+  const siamLeft = applyActionRaw(s, siam.id, "leaveFlat", { managerMode: false }, SETUP);
+  assert(!s.groups[0].members.some((m) => m.id === siam.id), "manager left the flat");
+  assert.equal(accountForToken(s, siamLeft.sessionToken)?.email, "leave-siam@example.com",
+    "last flat left: account session stays");
+  let view = publicView(s, memberForToken(s, siamLeft.sessionToken),
+    { account: accountForToken(s, siamLeft.sessionToken) });
+  assert.equal(view.noFlat, true);
+  assert.equal(view.me.name, "Siam");
+  assert.deepEqual(view.myFlats, []);
+  // Login still works with no flat; wrong password does not
+  throws(() => applyAction(s, null, "login",
+    { email: "leave-siam@example.com", password: "wrong-pass" }, SETUP), "not correct");
+  const siamLogin = applyAction(s, null, "login",
+    { email: "leave-siam@example.com", password: "secret1" }, SETUP);
+  assert.equal(publicView(s, null, { account: accountForToken(s, siamLogin.sessionToken) }).noFlat, true);
+  // Create a flat from the no-flat screen, no second password
+  const siamFlat = applyAction(s, null, "createFlat", { flatName: "Siam Flat" },
+    { ...SETUP, accountId: accountForToken(s, siamLogin.sessionToken).id,
+      sessionToken: siamLogin.sessionToken });
+  assert.equal(memberForToken(s, siamFlat.sessionToken)?.isMainAdmin, true);
+  assert.equal(publicView(s, memberForToken(s, siamFlat.sessionToken)).flatName, "Siam Flat");
+
+  // Member leaves one of two flats: data there deleted, other flat stays,
+  // session lands in the other flat
+  const shihanLeft = applyAction(s, shihan.id, "leaveFlat", {},
+    { ...SETUP, sessionToken: shihanLogin.sessionToken });
+  assert(!s.groups[0].members.some((m) => m.name === "Shihan"), "gone from flat A");
+  assert.deepEqual(s.groups[0].expenses.map((e) => e.product), ["Oil A"],
+    "his purchase deleted, remaining purchase re-split");
+  assert.equal(s.groups[0].expenses[0].shares.reduce((a, x) => a + x.shareCents, 0), 30000);
+  assert(flatB.members.some((m) => m.id === shihanB.id), "other flat stays");
+  assert.equal(memberForToken(s, shihanLeft.sessionToken)?.id, shihanB.id,
+    "session moved to remaining flat");
+  assert(s.accounts.some((a) => a.email === "leave-shihan@example.com"), "account stays");
+
+  // Delete flat gates: Manager mode OFF blocks, wrong password blocks
+  throws(() => applyActionRaw(s, arif.id, "deleteFlat",
+    { managerMode: false, password: "secret1" }, SETUP), "Manager mode is off");
+  throws(() => applyAction(s, arif.id, "deleteFlat", { password: "wrong-pass" }, SETUP),
+    "Wrong password");
+  assert(s.groups.some((g) => g.id === flatB.id), "flat not deleted by blocked tries");
+  // Main manager + Manager mode + password deletes for everyone;
+  // accounts stay, Shihan lands on create/join, Arif too
+  const arifLogin = applyAction(s, null, "login",
+    { email: "leave-arif@example.com", password: "secret1" }, SETUP);
+  const deleted = applyAction(s, arif.id, "deleteFlat", { password: "secret1" },
+    { ...SETUP, sessionToken: arifLogin.sessionToken });
+  assert(!s.groups.some((g) => g.id === flatB.id), "flat deleted");
+  assert.equal(accountForToken(s, deleted.sessionToken)?.email, "leave-arif@example.com");
+  assert.equal(accountForToken(s, shihanLeft.sessionToken)?.email, "leave-shihan@example.com",
+    "flatmate session becomes no-flat, account stays");
+  assert(s.accounts.some((a) => a.email === "leave-shihan@example.com"));
+  // Join another flat from no-flat with invite code, same account
+  const rejoined = applyAction(s, null, "joinAnotherFlat",
+    { code: s.groups[0].inviteCode },
+    { ...SETUP, accountId: accountForToken(s, shihanLeft.sessionToken).id,
+      sessionToken: shihanLeft.sessionToken });
+  assert.equal(publicView(s, memberForToken(s, rejoined.sessionToken)).flatName, "Shouvik's flat");
+  // Logout from no-flat works
+  const arifOut = applyAction(s, null, "logout", {},
+    { ...SETUP, accountId: accountForToken(s, deleted.sessionToken).id });
+  assert.equal(arifOut.message, "You are logged out.");
+  assert.equal(accountForToken(s, deleted.sessionToken), null, "session ended");
+  ok("leave/delete flat: member+manager leave (Manager mode off ok), main cannot leave, delete needs main+Manager mode+password, data deleted, account/other flats stay, last flat -> create/join");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

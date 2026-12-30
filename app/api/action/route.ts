@@ -2,8 +2,8 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { mutate } from "@/lib/store";
 import {
-  applyAction, memberForToken, publicView, AppError,
-  prepareRemind, finishRemind,
+  accountForToken, accountOfMember, applyAction, memberForToken,
+  publicView, AppError, prepareRemind, finishRemind,
 } from "@/lib/core";
 import { pushConfigured, sendPushNotifications, vapidPublicKey } from "@/lib/push";
 
@@ -12,8 +12,9 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const token = (await cookies()).get("mm_session")?.value ?? null;
-  const viewOf = (state: Parameters<typeof publicView>[0], me: Parameters<typeof publicView>[1]) =>
-    publicView(state, me, { vapidPublicKey: vapidPublicKey() });
+  const viewOf = (state: Parameters<typeof publicView>[0], me: Parameters<typeof publicView>[1],
+    account?: NonNullable<Parameters<typeof publicView>[2]>["account"]) =>
+    publicView(state, me, { vapidPublicKey: vapidPublicKey(), account });
   try {
     // Manual due reminder: check + record the rate limit inside the
     // locked transaction, send the push OUTSIDE it (never hold the
@@ -48,14 +49,22 @@ export async function POST(req: Request) {
 
     const result = await mutate((state) => {
       const me = memberForToken(state, token);
+      const account = me ? accountOfMember(state, me) : accountForToken(state, token);
       const out = applyAction(state, me?.id ?? null, String(body.action ?? ""), body.args ?? {}, {
         adminEmail: process.env.ADMIN_EMAIL,
         setupCode: process.env.ADMIN_SETUP_CODE,
         localDev: !process.env.DATABASE_URL,
         sessionToken: token,
+        accountId: account?.id ?? null,
       });
       const meAfter = out.sessionToken ? memberForToken(state, out.sessionToken) : me;
-      return { ...out, view: viewOf(state, body.action === "logout" ? null : meAfter) };
+      const accountAfter = body.action === "logout" ? null
+        : meAfter ? accountOfMember(state, meAfter)
+        : accountForToken(state, out.sessionToken ?? token);
+      return {
+        ...out,
+        view: viewOf(state, body.action === "logout" ? null : meAfter, accountAfter),
+      };
     });
     const res = NextResponse.json({
       ok: true, message: result.message, view: result.view,

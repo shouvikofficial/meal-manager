@@ -194,6 +194,20 @@ export const BN: Record<string, string> = {
   // More page
   "Sections": "বিভাগ",
   "Your flats": "আপনার ফ্ল্যাট",
+  "Leave": "ছেড়ে দিন",
+  "Leave this flat": "এই ফ্ল্যাট ছেড়ে দিন",
+  "Leave this flat?": "এই ফ্ল্যাট ছেড়ে দেবেন?",
+  "Your purchases, payments and history in {name} will be deleted, and this flat's money will be split again without you. Your account and your other flats will stay.":
+    "{name}-এ আপনার কেনাকাটা, পেমেন্ট ও ইতিহাস মুছে যাবে, আর এই ফ্ল্যাটের টাকা আপনাকে ছাড়া আবার ভাগ হবে। আপনার অ্যাকাউন্ট ও অন্য ফ্ল্যাটগুলো থাকবে।",
+  "Your purchases, payments and history in {name} will be deleted, and this flat's money will be split again without you. Your account will stay, and you can then create a new flat or join a flat with an invite code.":
+    "{name}-এ আপনার কেনাকাটা, পেমেন্ট ও ইতিহাস মুছে যাবে, আর এই ফ্ল্যাটের টাকা আপনাকে ছাড়া আবার ভাগ হবে। আপনার অ্যাকাউন্ট থাকবে, তারপর আপনি নতুন ফ্ল্যাট তৈরি করতে বা ইনভাইট কোড দিয়ে ফ্ল্যাটে যোগ দিতে পারবেন।",
+  "Delete this flat": "এই ফ্ল্যাট মুছে ফেলুন",
+  "Delete this flat?": "এই ফ্ল্যাট মুছে ফেলবেন?",
+  "The whole flat will be deleted for everyone: all purchases, payments and history in {name} will be gone. This cannot be undone. Your account and your other flats will stay.":
+    "পুরো ফ্ল্যাট সবার জন্য মুছে যাবে: {name}-এর সব কেনাকাটা, পেমেন্ট ও ইতিহাস চলে যাবে। এটি আর ফিরিয়ে আনা যাবে না। আপনার অ্যাকাউন্ট ও অন্য ফ্ল্যাটগুলো থাকবে।",
+  "You are not in any flat now": "আপনি এখন কোনো ফ্ল্যাটে নেই",
+  "Hello, {name}. Join a flat with an invite code, or create your own flat. Your account stays the same.":
+    "হ্যালো, {name}। ইনভাইট কোড দিয়ে ফ্ল্যাটে যোগ দিন, বা নিজের ফ্ল্যাট তৈরি করুন। আপনার অ্যাকাউন্ট একই থাকবে।",
   "Monthly, History and Members live on the \"More\" page.":
     "মাসিক, ইতিহাস ও সদস্য “আরও” পেজে আছে।",
 
@@ -679,8 +693,8 @@ export const BN: Record<string, string> = {
   "Your flat money is private. Here is how Flat Manager keeps it safe, in easy words.":
     "আপনার ফ্ল্যাটের হিসাব গোপনীয়। Flat Manager কিভাবে এটি নিরাপদ রাখে, সহজ কথায় এখানে আছে।",
   "Join a flat or create your own": "ফ্ল্যাটে যোগ দিন বা নিজের ফ্ল্যাট তৈরি করুন",
-  "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More.":
-    "যোগ দিতে ম্যানেজারের দেওয়া ইনভাইট কোড লিখুন ও আপনার নাম বেছে নিন। কোডটি একবারই কাজ করে। নতুন ফ্ল্যাট শুরু করতে ফ্ল্যাট তৈরি করুন, আপনি প্রধান ম্যানেজার হবেন। একটি অ্যাকাউন্ট অনেক ফ্ল্যাটে যোগ দিতে পারে — আরও থেকে ফ্ল্যাট বদলান।",
+  "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats you can also leave a flat; the main manager can delete the whole flat there.":
+    "যোগ দিতে ম্যানেজারের দেওয়া ইনভাইট কোড লিখুন ও আপনার নাম বেছে নিন। কোডটি একবারই কাজ করে। নতুন ফ্ল্যাট শুরু করতে ফ্ল্যাট তৈরি করুন, আপনি প্রধান ম্যানেজার হবেন। একটি অ্যাকাউন্ট অনেক ফ্ল্যাটে যোগ দিতে পারে — আরও থেকে ফ্ল্যাট বদলান। আরও → আপনার ফ্ল্যাট থেকে ফ্ল্যাট ছেড়েও দিতে পারবেন; প্রধান ম্যানেজার ওখান থেকে পুরো ফ্ল্যাট মুছে ফেলতে পারবেন।",
   "Add a purchase and split it": "কেনাকাটা যোগ করে ভাগ করুন",
   "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries.":
     "যোগ-এ ট্যাপ করে কী কিনেছেন ও দাম লিখুন। সব ফ্ল্যাটমেটের মধ্যে ভাগ করুন, বা শুধু কিছু মানুষ বেছে নিন। দাম পুরো টাকায় সমান ভাগ হয়, সবাই দেখতে পারে। নিজের এন্ট্রি বদলাতে বা মুছতে পারবেন।",
@@ -843,6 +857,12 @@ const SERVER_EXACT: Record<string, string> = {
     "মনে করানো পাঠানো যায়নি। আবার চেষ্টা করুন।",
   "Manager mode is off. Turn on Manager mode in More first.":
     "ম্যানেজার মোড বন্ধ আছে। প্রথমে আরও থেকে ম্যানেজার মোড চালু করুন।",
+  "You are the main manager of this flat, so you cannot leave it. Delete this flat instead, or stay as main manager.":
+    "আপনি এই ফ্ল্যাটের প্রধান ম্যানেজার, তাই ফ্ল্যাট ছেড়ে যেতে পারবেন না। এর বদলে ফ্ল্যাটটি মুছে ফেলুন, বা প্রধান ম্যানেজার হিসেবে থাকুন।",
+  "Only the main manager can delete this flat. You can leave this flat instead.":
+    "শুধু প্রধান ম্যানেজার এই ফ্ল্যাট মুছে ফেলতে পারবেন। এর বদলে আপনি ফ্ল্যাট ছেড়ে দিতে পারবেন।",
+  "Wrong password. Write your own login password to delete this flat.":
+    "ভুল পাসওয়ার্ড। এই ফ্ল্যাট মুছতে আপনার নিজের লগইন পাসওয়ার্ড লিখুন।",
   "You can remind only a flatmate who has due money to you.":
     "শুধু যার কাছে আপনার বাকি টাকা আছে, তাকেই মনে করাতে পারবেন।",
 };
@@ -863,6 +883,14 @@ const SERVER_PATTERNS: [RegExp, string][] = [
   [/^Welcome, (.+)\. You are now in (.+)\.$/, "স্বাগতম, $1। আপনি এখন $2-এ আছেন।"],
   [/^Welcome, (.+)\. Your flat is ready\.$/, "স্বাগতম, $1। আপনার ফ্ল্যাট তৈরি।"],
   [/^You are now in (.+)\.$/, "আপনি এখন $1-এ আছেন।"],
+  [/^You left (.+)\. You are now in (.+)\.$/,
+    "আপনি $1 ছেড়ে দিয়েছেন। আপনি এখন $2-এ আছেন।"],
+  [/^You left (.+)\. Create a new flat or join a flat with an invite code\.$/,
+    "আপনি $1 ছেড়ে দিয়েছেন। নতুন ফ্ল্যাট তৈরি করুন বা ইনভাইট কোড দিয়ে ফ্ল্যাটে যোগ দিন।"],
+  [/^(.+) is deleted\. You are now in (.+)\.$/,
+    "$1 মুছে গেছে। আপনি এখন $2-এ আছেন।"],
+  [/^(.+) is deleted\. Create a new flat or join a flat with an invite code\.$/,
+    "$1 মুছে গেছে। নতুন ফ্ল্যাট তৈরি করুন বা ইনভাইট কোড দিয়ে ফ্ল্যাটে যোগ দিন।"],
   [/^(.+) has no due to (.+)\.$/, "$2-এর কাছে $1-এর বাকি নেই।"],
   [/^(.+) has no account yet\.$/, "$1-এর এখনো অ্যাকাউন্ট নেই।"],
   [/^(.+) is already a manager\.$/, "$1 ইতিমধ্যে ম্যানেজার।"],

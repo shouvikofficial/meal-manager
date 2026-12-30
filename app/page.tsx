@@ -635,7 +635,7 @@ export default function Page() {
       }
       // After login / account creation always land on Home, whatever
       // section was open before logout.
-      if (["login", "createAccount", "createFlat", "restoreAsNewFlat", "logout", "switchFlat", "joinAnotherFlat"].includes(action)) setSection("home");
+      if (["login", "createAccount", "createFlat", "restoreAsNewFlat", "logout", "switchFlat", "joinAnotherFlat", "leaveFlat", "deleteFlat"].includes(action)) setSection("home");
       if (action === "logout") {
         // Forget the saved flat information on this device.
         navigator.serviceWorker?.controller?.postMessage({ type: "clear-state" });
@@ -681,6 +681,41 @@ export default function Page() {
     <>
       {offline && <OfflineBanner />}
       <SetNewPassword view={view} act={act} busy={busy} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />
+      <InstallPrompt onResolved={onInstallResolved} onShowChange={onInstallShowChange} />
+      {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
+      {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
+    </>
+  );
+
+  if (view.noFlat) return (
+    <>
+      {offline && <OfflineBanner />}
+      <div className="noflat-wrap">
+        <div className="noflat-card">
+          <BrandMark size={64} />
+          <h1>{t("You are not in any flat now")}</h1>
+          <p>{t("Hello, {name}. Join a flat with an invite code, or create your own flat. Your account stays the same.", { name: view.me.name })}</p>
+          <button type="button" className="btn noflat-join" disabled={busy}
+            onClick={() => setFlatDialog("join")}>
+            <Icon name="users" size={18} />{t("Join a flat with invite code")}
+          </button>
+          <button type="button" className="btn ghost noflat-create" disabled={busy}
+            onClick={() => setFlatDialog("create")}>
+            <Icon name="plus" size={18} />{t("Create a new flat")}
+          </button>
+          <div className="noflat-foot">
+            <LangToggle lang={lang} setLang={setLang} className="more" />
+            <button type="button" className="noflat-logout" disabled={busy} onClick={confirmLogout}>
+              <Icon name="logout" size={16} />{t("Log out")}
+            </button>
+          </div>
+        </div>
+      </div>
+      {flatDialog && (
+        <FlatDialog key={flatDialog} view={view} act={act} busy={busy}
+          mode={flatDialog} setMode={setFlatDialog} close={() => setFlatDialog(null)}
+          allowSwitch={false} />
+      )}
       <InstallPrompt onResolved={onInstallResolved} onShowChange={onInstallShowChange} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
@@ -816,7 +851,7 @@ export default function Page() {
         {section === "members" && <Members view={effView} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
         {section === "help" && <InfoPage kind="help" go={setSection} />}
         {section === "privacy" && <InfoPage kind="privacy" go={setSection} />}
-        {section === "more" && <MorePage view={effView} act={act} busy={busy} show={show} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} lang={lang} setLang={setLang} managerMode={managerMode} setManagerMode={setManagerMode} />}
+        {section === "more" && <MorePage view={effView} act={act} busy={busy} show={show} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} askConfirm={askConfirm} lang={lang} setLang={setLang} managerMode={managerMode} setManagerMode={setManagerMode} />}
       </div></main>
 
       {flatDialog && (
@@ -947,7 +982,7 @@ function ConfirmDialog({ box, onClose }: any) {
               onKeyDown={(e) => { if (e.key === "Enter" && password) onClose(password); }} />
             <div className="modal-actions">
               <button className="btn ghost" onClick={() => onClose(false)}>{t("Cancel")}</button>
-              <button className="btn" disabled={!password} onClick={() => onClose(password)}>
+              <button className={"btn" + (box.danger ? " danger" : "")} disabled={!password} onClick={() => onClose(password)}>
                 {box.actionLabel || t("Yes")}
               </button>
             </div>
@@ -980,7 +1015,7 @@ function BalanceText({ cents }: { cents: number }) {
 
 /* Switch flat / join another flat / create a new flat — one account,
    no second password. The server checks membership on every switch. */
-function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
+function FlatDialog({ view, act, busy, mode, setMode, close, allowSwitch = true }: any) {
   const [code, setCode] = useState("");
   const [options, setOptions] = useState<any[] | null>(null);
   const [joinFlatName, setJoinFlatName] = useState("");
@@ -1049,7 +1084,7 @@ function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
               placeholder={t("Write the code here")} autoCapitalize="characters" autoFocus
               onKeyDown={(e) => { if (e.key === "Enter" && code.trim()) checkCode(); }} />
             <div className="modal-actions">
-              <button className="btn ghost" disabled={busy} onClick={() => setMode("switch")}>{t("Back")}</button>
+              <button className="btn ghost" disabled={busy} onClick={() => allowSwitch ? setMode("switch") : close()}>{t("Back")}</button>
               <button className="btn" disabled={busy || !code.trim()} onClick={checkCode}>{t("Continue")}</button>
             </div>
           </>
@@ -1098,7 +1133,7 @@ function FlatDialog({ view, act, busy, mode, setMode, close }: any) {
             <input value={newName} onChange={(e) => setNewName(e.target.value)}
               placeholder={t("Write your name")} />
             <div className="modal-actions">
-              <button className="btn ghost" disabled={busy} onClick={() => setMode("switch")}>{t("Back")}</button>
+              <button className="btn ghost" disabled={busy} onClick={() => allowSwitch ? setMode("switch") : close()}>{t("Back")}</button>
               <button className="btn" disabled={busy || !flatName.trim() || !newName.trim()}
                 onClick={() => done("createFlat", { flatName, name: newName })}>{t("Create my flat")}</button>
             </div>
@@ -1690,7 +1725,7 @@ function AccountCard({ view, act, busy, show, confirmLogout, managerMode, setMan
   );
 }
 
-function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, lang, setLang, managerMode, setManagerMode }: any) {
+function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, askConfirm, lang, setLang, managerMode, setManagerMode }: any) {
   const role = view.me.realIsMainAdmin ? "Main manager" : view.me.realIsAdmin ? "Manager" : "Member";
   return (
     <div className="more-page">
@@ -1733,16 +1768,46 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, lan
         <div className="more2-card-head"><b>{t("Your flats")}</b></div>
         <div className="more2-flat-list">
           {(view.myFlats ?? []).map((f: any) => (
-            <button key={f.id} type="button" disabled={busy}
-              aria-current={f.current ? "true" : undefined}
-              className={"more2-flat-row" + (f.current ? " on" : "")}
-              onClick={() => { if (!f.current) act("switchFlat", { flatId: f.id }); }}>
-              <span className="more-row-ico tone-flat"><Icon name="building" size={19} /></span>
-              <span className="more-item-text"><b>{f.name}</b><span>{t(f.role)}</span></span>
-              {f.current
-                ? <span className="more-item-check"><Icon name="check" size={15} /></span>
-                : <span className="more-item-chev"><Icon name="chevR" size={16} /></span>}
-            </button>
+            <div key={f.id} className={"more2-flat-row" + (f.current ? " on" : "")}>
+              <button type="button" disabled={busy}
+                aria-current={f.current ? "true" : undefined}
+                className="more2-flat-main"
+                onClick={() => { if (!f.current) act("switchFlat", { flatId: f.id }); }}>
+                <span className="more-row-ico tone-flat"><Icon name="building" size={19} /></span>
+                <span className="more-item-text"><b>{f.name}</b><span>{t(f.role)}</span></span>
+                {f.current
+                  ? <span className="more-item-check"><Icon name="check" size={15} /></span>
+                  : <span className="more-item-chev"><Icon name="chevR" size={16} /></span>}
+              </button>
+              {f.current && (
+                <button type="button" disabled={busy} className="more2-flat-danger"
+                  aria-label={t(f.isMainAdmin ? "Delete this flat" : "Leave this flat")}
+                  onClick={async () => {
+                    if (f.isMainAdmin) {
+                      if (!managerMode) {
+                        show(t("Manager mode is off. Turn on Manager mode in More first."), true);
+                        return;
+                      }
+                      const password = await askConfirm({
+                        title: t("Delete this flat?"),
+                        message: t("The whole flat will be deleted for everyone: all purchases, payments and history in {name} will be gone. This cannot be undone. Your account and your other flats will stay.", { name: f.name }),
+                        actionLabel: t("Delete this flat"), danger: true, icon: "trash",
+                        passwordPrompt: t("Delete this flat"),
+                      });
+                      if (password) act("deleteFlat", { flatId: f.id, password });
+                    } else if (await askConfirm({
+                      title: t("Leave this flat?"),
+                      message: (view.myFlats?.length ?? 1) > 1
+                        ? t("Your purchases, payments and history in {name} will be deleted, and this flat's money will be split again without you. Your account and your other flats will stay.", { name: f.name })
+                        : t("Your purchases, payments and history in {name} will be deleted, and this flat's money will be split again without you. Your account will stay, and you can then create a new flat or join a flat with an invite code.", { name: f.name }),
+                      actionLabel: t("Leave this flat"), danger: true, icon: "logout",
+                    })) act("leaveFlat", { flatId: f.id });
+                  }}>
+                  <Icon name={f.isMainAdmin ? "trash" : "logout"} size={14} />
+                  {t(f.isMainAdmin ? "Delete" : "Leave")}
+                </button>
+              )}
+            </div>
           ))}
         </div>
         <div className="more2-flat-actions">
@@ -1764,7 +1829,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, lan
    Every line is plain and true to how the app actually works. */
 const HELP_ITEMS = [
   { icon: "users", title: "Join a flat or create your own",
-    text: "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More." },
+    text: "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More. In More → Your flats you can also leave a flat; the main manager can delete the whole flat there." },
   { icon: "receipt", title: "Add a purchase and split it",
     text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
   { icon: "swap", title: "Pay due money and confirm",
