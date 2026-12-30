@@ -319,16 +319,17 @@ function InstallPrompt({ onResolved, onShowChange }: {
 }
 
 /* Notification Allow prompt: logged-in, on Home, after the install
-   modal is resolved — never stacked with it. Only when permission
-   is still "default" and this device is not subscribed. Never when
-   already on, blocked, logged out, unsupported, or on an iPhone
-   browser that has not installed yet (install first). Skip is
-   remembered for ~7 days. The only notification is the manual due
-   reminder. */
-/* v2 key: an old skip must not hide the prompt after this fix. */
-const NOTIF_DISMISSED_KEY = "flat-manager-notif-dismissed-at-v2";
-const NOTIF_OLD_KEY = "flat-manager-notif-dismissed-at";
-const NOTIF_RESHOW_MS = 7 * 24 * 3600 * 1000;
+   modal is resolved — never stacked with it. Shows on EVERY
+   refresh/open while notifications are not on (this device not
+   subscribed). Skip closes it for that view only — nothing is
+   remembered, so the next refresh shows it again. Never when
+   already on/subscribed, blocked, logged out, unsupported, or on
+   an iPhone browser that has not installed yet (install first).
+   The only notification is the manual due reminder. */
+const NOTIF_OLD_KEYS = [
+  "flat-manager-notif-dismissed-at",
+  "flat-manager-notif-dismissed-at-v2",
+];
 function NotificationPrompt({ view, act, busy, show, ready }: any) {
   const [visible, setVisible] = useState(false);
   const [working, setWorking] = useState(false);
@@ -340,9 +341,8 @@ function NotificationPrompt({ view, act, busy, show, ready }: any) {
     checkedRef.current = true;
     (async () => {
       try {
-        localStorage.removeItem(NOTIF_OLD_KEY);
-        const dismissedAt = Number(localStorage.getItem(NOTIF_DISMISSED_KEY) ?? 0);
-        if (dismissedAt && Date.now() - dismissedAt < NOTIF_RESHOW_MS) return;
+        /* Old skip keys must never suppress the prompt again. */
+        for (const k of NOTIF_OLD_KEYS) localStorage.removeItem(k);
       } catch { /* private mode: still offer */ }
       const ua = navigator.userAgent;
       const isIos = /iphone|ipad|ipod/i.test(ua) ||
@@ -367,11 +367,9 @@ function NotificationPrompt({ view, act, busy, show, ready }: any) {
     })();
   }, [ready, publicKey]);
 
-  const skip = useCallback(() => {
-    try { localStorage.setItem(NOTIF_DISMISSED_KEY, String(Date.now())); }
-    catch { /* ignore */ }
-    setVisible(false);
-  }, []);
+  /* Skip closes this view only; next refresh/open shows it again
+     until notifications are turned on. */
+  const skip = useCallback(() => setVisible(false), []);
   const allow = async () => {
     setWorking(true);
     try {
