@@ -98,7 +98,7 @@ export const RECEIPT_VISION_PROMPT = [
   "double-check every single digit of every price against the",
   "photo, especially the first digit.",
   "Reply with ONLY this JSON, no other text:",
-  '{"isList": true, "items": [{"name": "পেঁয়াজ, আলু", "priceText": "১০০", "price": 100}, {"name": "ডিম", "priceText": "৫০", "price": 50}]}',
+  '{"isList": true, "items": [{"name": "চাল", "priceText": "৫৫০", "price": 550}, {"name": "তেল", "priceText": "১৮০", "price": 180}]}',
 ].join(" ");
 
 export function buildGroqVisionBody(dataUrl: string, model = GROQ_VISION_MODEL) {
@@ -116,9 +116,9 @@ export function buildGroqVisionBody(dataUrl: string, model = GROQ_VISION_MODEL) 
        default (no reasoning) kept misreading Bangla ১ as ২.
        Only sent for qwen3.8 — other models reject the value. */
     ...(model.includes("qwen3.8")
-      ? { reasoning_effort: "medium", reasoning_format: "hidden" }
+      ? { reasoning_effort: "low", reasoning_format: "hidden" }
       : {}),
-    max_completion_tokens: 4096,
+    max_completion_tokens: 2048,
     response_format: { type: "json_object" },
   };
 }

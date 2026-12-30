@@ -531,7 +531,17 @@ export function inkThreshold(hist: number[]): number {
     const between = wB * wF * (mB - mF) * (mB - mF);
     if (between > best) { best = between; cut = v; }
   }
-  return Math.max(70, Math.min(175, cut));
+  /* Grey paper (raw camera photo: paper mode ~145, ink ~60)
+     breaks plain Otsu: it splits the PAPER itself, cut ~150,
+     so half the page counts as ink, the writing band becomes
+     the whole page and the scan crop never crops — the model
+     again sees tiny grey writing (the 2026-12-31 regression,
+     simulated on the user's photo). Ink must be clearly
+     darker than the paper mode. White scans are unchanged
+     (mode 255, Otsu cut wins). */
+  let mode = 0;
+  for (let v = 1; v < 256; v++) if ((hist[v] ?? 0) > (hist[mode] ?? 0)) mode = v;
+  return Math.max(60, Math.min(175, cut, mode - 35));
 }
 
 /** CamScanner-like crop box around the writing bounds, with a

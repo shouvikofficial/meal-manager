@@ -2430,7 +2430,7 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.deepEqual(noEvidence.disagreements, []);
 
   const body2 = buildGroqVisionBody("data:image/jpeg;base64,AAAA");
-  assert.equal(body2.reasoning_effort, "medium",
+  assert.equal(body2.reasoning_effort, "low",
     "qwen vision uses thinking mode for Bangla digits");
   assert.equal(buildGroqVisionBody("data:x", "other/model")
     .reasoning_effort, undefined, "other models get no qwen-only param");
@@ -2501,6 +2501,14 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.ok(inkThreshold(greyHist) > 50 && inkThreshold(greyHist) <= 175,
     "adaptive threshold splits ink from grey paper");
   assert.equal(inkThreshold(new Array(256).fill(0)), 120, "empty hist fallback");
+  // Real raw-camera histogram (paper mode 145, ink ~60): plain
+  // Otsu cut ~150 counted half the paper as ink and the scan
+  // crop became the whole page. Cut must sit well below paper.
+  const cameraHist = new Array(256).fill(0);
+  for (let v = 130; v <= 170; v++) cameraHist[v] = 40000 - Math.abs(v - 145) * 1500;
+  cameraHist[60] = 20000; cameraHist[80] = 10000;
+  assert.ok(inkThreshold(cameraHist) <= 115,
+    "grey-paper camera photo: ink cut below paper mode");
   // Writing small in a big page -> tight crop with margin.
   const crop = scanCropBox(1200, 1600,
     { minX: 200, minY: 600, maxX: 850, maxY: 950 });

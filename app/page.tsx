@@ -2990,6 +2990,11 @@ type Preprocessed = {
      check-carefully note under them; the closer-photo
      warning stands alone only when zero items were found. */
   quality: PhotoQuality;
+  /* Scan-crop area as a fraction of the frame: writing small
+     in a big page (< 0.75) means the scan crop is the best
+     single image to send; a full-page receipt sends the
+     original. */
+  scanAreaFraction: number;
   dispose: () => void;
 };
 async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
@@ -3210,6 +3215,7 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
       makeScan: () => makeScanRegion(scanBox),
       makePriceCrop: () => makeScanRegion(priceCropBox(scanBox)),
       quality,
+      scanAreaFraction: (scanBox.w * scanBox.h) / (W * H),
       dispose: () => { canvas.width = 0; canvas.height = 0; },
     };
   } catch { return null; }
@@ -3934,41 +3940,37 @@ function AddPurchase({ view, act, busy, done }: any) {
           if (ocrCancelledRef.current) return;
           const scanOk = scan && scan.size <= VISION_MAX_BYTES ? scan : null;
           setOcrPct(35);
-          /* BOTH readings, in parallel (600ms stagger past the
-             route's 500ms per-member gap): the original photo
-             is primary for item names, the scan crop gives
-             clearer digits. Scan-first-only regressed detail
-             — names/details that read fine before went
-             missing — so neither reading is skipped when the
-             other succeeds; they merge in combineVisionData. */
+          /* ONE vision call on the best image (2026-12-31 audit:
+             dual parallel calls + verify burned Groq free quota
+             3x per photo and merged two imperfect readings;
+             the single-call version read best). Writing small
+             in a big page -> the scan crop; full-page receipt
+             -> the original. Only when that call finds no
+             items do we try the other image once. */
           const diag: string[] = [];
           const codeOf = (d: any) => !d ? "net"
             : d.ok ? (d.isList === false ? "notlist"
               : d.items?.length ? "items" : "empty")
             : String(d.code || "fail");
-          const origPromise = tryVision(image);
-          const scanPromise = scanOk
-            ? (async () => {
-                await new Promise((r) => setTimeout(r, 600));
-                return ocrCancelledRef.current
-                  ? null : tryVision(scanOk);
-              })()
-            : Promise.resolve(null);
-          const [orig, scanData] = await Promise.all(
-            [origPromise, scanPromise]);
-          diag.push("orig:" + codeOf(orig));
-          if (scanOk) diag.push("scan:" + codeOf(scanData));
+          const scanFirst = Boolean(scanOk
+            && ((pre as Preprocessed | null)?.scanAreaFraction ?? 1) < 0.75);
+          const first = scanFirst ? scanOk! : image;
+          const second = scanFirst ? image : scanOk;
+          let data: any = await tryVision(first);
+          diag.push((scanFirst ? "scan:" : "orig:") + codeOf(data));
           if (ocrCancelledRef.current) return;
-          const data: any = combineVisionData(orig, scanData);
-          const readingsAgree = visionReadingsAgree(
-            orig?.ok && Array.isArray(orig.items) ? orig.items : [],
-            scanData?.ok && Array.isArray(scanData.items)
-              ? scanData.items : []);
+          if (visionOutcome(data) !== "items" && second) {
+            const retry = await tryVision(second);
+            diag.push((scanFirst ? "orig:" : "scan:") + codeOf(retry));
+            if (ocrCancelledRef.current) return;
+            data = combineVisionData(data, retry);
+          }
+          const readingsAgree = false;
           const outcome = visionOutcome(data);
           if (outcome === "items" && data?.items) {
             let items = data.items;
             setOcrPct(70);
-            const ocrDone = await withTimeout(ocrPromise, 45000, "ocr")
+            const ocrDone = await withTimeout(ocrPromise, 12000, "ocr")
               .catch(() => null);
             if (ocrCancelledRef.current) return;
             const attempts = ocrDone && "r" in ocrDone && ocrDone.r
@@ -3991,8 +3993,7 @@ function AddPurchase({ view, act, busy, done }: any) {
                extra call is made — the crop pass must not
                overwrite a price two readings already settled. */
             let verifyConfirmed = false;
-            if (check.disagreements.length > 0
-                || (!check.hasEvidence && !readingsAgree)) {
+            if (check.disagreements.length > 0) {
               setOcrPct(85);
               const crop = pre
                 ? await (pre as Preprocessed).makePriceCrop()
