@@ -713,7 +713,7 @@ export default function Page() {
           </button>
         )}
       <div className="fade-in" key={section}>
-        {section === "home" && <Home view={view} name={name} go={setSection} goPay={goPay} act={act} busy={busy} askConfirm={askConfirm} />}
+        {section === "home" && <Home view={view} name={name} goPay={goPay} act={act} busy={busy} askConfirm={askConfirm} />}
         {section === "add" && <AddPurchase view={view} act={act} busy={busy} done={() => setSection("purchases")} />}
         {section === "purchases" && <Purchases view={view} name={name} act={act} busy={busy} askConfirm={askConfirm} />}
         {section === "due" && <DueMoney view={view} name={name} act={act} busy={busy} show={show} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
@@ -1610,7 +1610,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, lan
   );
 }
 
-function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
+function Home({ view, name, goPay, act, busy, askConfirm }: any) {
   const me = view.members.find((m: any) => m.id === view.me.id);
   const waitingForMe = view.payments.filter((p: any) => p.status === "waiting" && (p.toId === view.me.id || view.me.isAdmin));
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
@@ -1688,7 +1688,6 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
           </div>
         ))}
       </div>
-      <button className="btn" onClick={() => go("add")}><Icon name="plus" size={19} />{t("Add what you bought")}</button>
     </>
   );
 }
