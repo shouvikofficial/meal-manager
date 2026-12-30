@@ -582,6 +582,21 @@ export const BN: Record<string, string> = {
   "Current password": "বর্তমান পাসওয়ার্ড",
   "Write your current password": "আপনার বর্তমান পাসওয়ার্ড লিখুন",
 
+  // manager mode (managers see the simple member view by default)
+  "Manager mode": "ম্যানেজার মোড",
+  "Off — simple member view":
+    "বন্ধ — সাধারণ সদস্যের মতো",
+  "On — manager options are showing":
+    "চালু — ম্যানেজারের অপশন দেখা যাচ্ছে",
+  "Turn Manager mode on": "ম্যানেজার মোড চালু করুন",
+  "Turn Manager mode off": "ম্যানেজার মোড বন্ধ করুন",
+  "Manager mode is on. Manager options are showing.":
+    "ম্যানেজার মোড চালু হয়েছে। ম্যানেজারের অপশন দেখা যাচ্ছে।",
+  "Manager mode is off. Simple member view.":
+    "ম্যানেজার মোড বন্ধ হয়েছে। সাধারণ সদস্যের মতো দেখা যাচ্ছে।",
+  "Manager mode is off. Turn it on in More to manage flatmates.":
+    "ম্যানেজার মোড বন্ধ আছে। ফ্ল্যাটমেট পরিচালনা করতে আরও থেকে চালু করুন।",
+
   // notifications (manual due reminder only)
   "Notifications": "নোটিফিকেশন",
   "On — flatmates can remind you about due money":
@@ -744,6 +759,8 @@ const SERVER_EXACT: Record<string, string> = {
     "নোটিফিকেশন এখনো তৈরি নয়। পরে আবার চেষ্টা করুন।",
   "Reminder could not be sent. Please try again.":
     "মনে করানো পাঠানো যায়নি। আবার চেষ্টা করুন।",
+  "Manager mode is off. Turn on Manager mode in More first.":
+    "ম্যানেজার মোড বন্ধ আছে। প্রথমে আরও থেকে ম্যানেজার মোড চালু করুন।",
   "You can remind only a flatmate who has due money to you.":
     "শুধু যার কাছে আপনার বাকি টাকা আছে, তাকেই মনে করাতে পারবেন।",
 };

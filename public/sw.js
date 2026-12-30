@@ -8,7 +8,7 @@
    Push: only the manual due reminder — a flatmate who is owed money
    taps Remind and this device shows one notification. Tapping it
    opens the Due page. Nothing is ever pushed automatically. */
-const VERSION = "flat-manager-v9-2026-12-30";
+const VERSION = "flat-manager-v11-2026-12-30";
 const SHELL_CACHE = VERSION + "-shell";
 const STATE_CACHE = VERSION + "-state";
 const SHELL = ["/", "/manifest.webmanifest", "/logo.svg"];
@@ -35,12 +35,22 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { /* keep defaults */ }
-  const title = data.title || "Flat Manager";
+  const title = data.title || "বাকি টাকা · Flat Manager";
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || "",
-    icon: "/logo.svg",
-    badge: "/logo.svg",
+    // PNG icons render reliably in Android's notification bar
+    // (SVG often shows as a blank/generic icon there).
+    icon: "/api/icon/192",
+    badge: "/api/icon/192",
     tag: data.tag || "due-reminder",
+    // A fresh reminder for the same pair alerts again instead of
+    // silently replacing the old one.
+    renotify: true,
+    vibrate: [80, 40, 80],
+    timestamp: Date.now(),
+    // Safe where unsupported (ignored): one clear action, same as
+    // tapping the notification — open the Due page.
+    actions: [{ action: "open-due", title: "বাকি দেখুন" }],
     data: { url: data.url || "/?section=due" },
   }));
 });

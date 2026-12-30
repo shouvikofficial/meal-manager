@@ -2370,3 +2370,181 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 .everyone-card .member-row-id{flex-direction:column;align-items:flex-start;gap:2px}
 .everyone-card .member-row-name{max-width:100%}
 @media(max-width:767px){.everyone-card .member-row{min-height:58px}}
+
+/* ---------- More page: clean grouped redesign ----------
+   Four calm blocks only: profile hero, one sections card, one
+   flats card, one account card. No duplicated role/email, no
+   boxes inside boxes. */
+.more2-profile{display:flex;align-items:center;gap:13px;padding:15px 16px;
+  border-radius:20px;color:#fff;box-shadow:var(--shadow);
+  background:linear-gradient(135deg,var(--brand-deep),var(--brand-dark) 55%,var(--brand))}
+.more2-profile .avatar{width:50px;height:50px;font-size:20px;flex:none;
+  box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+.more2-profile-text{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.more2-profile-text b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more2-profile-text span{font-size:13px;color:rgba(255,255,255,.82);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more2-profile-email{font-size:12px;color:rgba(255,255,255,.62)}
+.more2-card{background:var(--card);border:1px solid var(--line);border-radius:20px;
+  box-shadow:var(--shadow-s);margin-top:12px;padding:14px 16px}
+.more2-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  min-height:28px}
+.more2-card-head>b{font-size:15px;font-weight:800;letter-spacing:-.01em}
+.more2-edit-btn{display:inline-flex;align-items:center;gap:5px;border:0;flex:none;
+  background:var(--brand-soft);color:var(--brand-dark);font-size:12.5px;font-weight:750;
+  padding:6px 11px;border-radius:999px}
+.more2-edit-btn:hover{background:var(--brand-soft-2)}
+.more2-edit-btn:disabled{opacity:.5;cursor:default}
+/* Sections: one card, three calm columns with hairline dividers */
+.more2-sections{display:grid;grid-template-columns:repeat(3,1fr);padding:6px}
+.more2-section{display:flex;flex-direction:column;align-items:center;gap:7px;
+  padding:12px 4px 10px;border:0;background:transparent;border-radius:15px;font-size:13.5px}
+.more2-section+.more2-section{border-left:1px solid var(--line);border-radius:0}
+.more2-section:hover{background:var(--brand-soft)}
+.more2-section .more-tile-ico{width:42px;height:42px;border-radius:13px}
+/* Flats: rows + join/create inside the same card */
+.more2-flats{padding-bottom:8px}
+.more2-flat-list{max-height:168px;overflow-y:auto;overscroll-behavior:contain;margin-top:4px}
+.more2-flat-row{display:flex;align-items:center;gap:11px;width:100%;text-align:left;
+  padding:8px 6px;border:0;background:transparent;border-radius:14px}
+.more2-flat-row:hover{background:var(--brand-soft)}
+.more2-flat-row.on{background:var(--brand-soft)}
+.more2-flat-row .more-row-ico{width:38px;height:38px;border-radius:12px}
+.more2-flat-actions{display:grid;grid-template-columns:1fr 1fr;margin-top:6px;
+  border-top:1px solid var(--line)}
+.more2-flat-actions button{display:flex;align-items:center;justify-content:center;gap:7px;
+  border:0;background:transparent;padding:12px 6px;font-size:13.5px;font-weight:750;
+  color:var(--brand-dark);border-radius:0 0 14px 14px;line-height:1.3}
+.more2-flat-actions button+button{border-left:1px solid var(--line)}
+.more2-flat-actions button:hover{background:var(--brand-soft)}
+.more2-flat-actions button:disabled{opacity:.5;cursor:default}
+/* Account: plain number rows, then uniform menu rows */
+.more2-numbers{margin-top:6px}
+.more2-number-row{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 2px;border-bottom:1px solid var(--line)}
+.more2-number-label{display:inline-flex;align-items:center;gap:9px;font-size:14px;
+  font-weight:650;color:var(--ink-2)}
+.more2-dot{width:9px;height:9px;border-radius:50%;flex:none}
+.more2-dot.bkash{background:#e2136e}
+.more2-dot.nagad{background:#f6921e}
+.more2-number-row b{font-size:15.5px;letter-spacing:.03em;font-variant-numeric:tabular-nums}
+.more2-number-row em{font-size:13px;font-style:normal;font-weight:650;color:var(--faint)}
+.more2-privacy{font-size:11.5px;color:var(--faint);line-height:1.4;padding:8px 2px 0}
+.more2-card .more-account-menu{margin-top:10px}
+.more2-card .more-account-row{padding:10px 2px}
+@media(max-width:767px){
+  .more2-profile{padding:12px 14px;border-radius:18px}
+  .more2-profile .avatar{width:44px;height:44px;font-size:18px}
+  .more2-profile-text b{font-size:16px}
+  .more2-card{margin-top:10px;padding:11px 14px;border-radius:18px}
+  .more2-sections{padding:4px}
+  .more2-section{padding:9px 2px 8px;gap:5px;font-size:13px}
+  .more2-section .more-tile-ico{width:38px;height:38px;border-radius:12px}
+  .more2-flats{padding-bottom:6px}
+  .more2-flat-list{max-height:118px}
+  .more2-flat-row{padding:6px 4px}
+  .more2-flat-row .more-row-ico{width:34px;height:34px}
+  .more2-flat-actions button{padding:10px 4px;font-size:12.5px}
+  .more2-number-row{padding:7px 2px}
+  .more2-number-row b{font-size:15px}
+  .more2-privacy{padding-top:6px}
+  .more2-card .more-account-menu{margin-top:8px}
+  .more2-card .more-account-row{padding:8px 2px}
+}
+@media(max-width:380px){
+  .more2-flat-actions button{font-size:11.5px;gap:5px}
+  .more2-section{font-size:12px}
+  .more2-number-label{font-size:13px}
+}
+.more2-flat-actions button{border-radius:0}
+@media(max-width:767px){
+  .more2-profile{padding:10px 14px}
+  .more2-section{padding:7px 2px 6px}
+  .more2-flat-actions button{padding:8px 4px}
+  .more2-card .more-account-row{padding:7px 2px}
+  .more2-number-row{padding:6px 2px}
+}
+
+/* ---------- Purchases edit form: compact inset panel ----------
+   Item+price in one row, date row reuses the Add page grid (label |
+   Today/Yesterday | date field, all shrinkable inside the card),
+   payer + split as compact rows, clear Cancel/Save at the bottom. */
+.purchase-edit{grid-column:1/-1;margin:4px 0 10px;padding:12px 13px 13px;
+  background:#f7faf8;border:1px solid var(--line);border-radius:16px}
+.edit-grid{display:grid;grid-template-columns:minmax(0,1fr) 118px;gap:10px}
+.edit-field{min-width:0}
+.edit-field label{margin:0 0 5px;font-size:12.5px;font-weight:750;color:var(--muted)}
+.edit-field input{min-height:44px;padding:9px 12px;font-size:15px;background:#fff}
+.edit-price input{font-weight:750;font-variant-numeric:tabular-nums}
+.purchase-edit .add-row,.purchase-edit .split-compact-row{padding:10px 0 0;margin-top:10px}
+.purchase-edit .edit-payer-row select{flex:1;min-width:0;min-height:42px;
+  padding:8px 36px 8px 12px;background-color:#fff}
+.purchase-edit .people-chips{margin-top:10px}
+.purchase-edit .split-hint{margin-top:8px;font-size:12.5px}
+.edit-split-preview{margin-top:10px;padding:8px 12px;font-size:13.5px}
+.edit-split-preview .split-preview-ico{width:28px;height:28px}
+.edit-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:9px;margin-top:12px}
+.edit-actions .btn{min-height:46px;font-size:14.5px}
+@media(max-width:767px){
+  .purchase-edit{padding:11px 12px 12px}
+  .edit-grid{grid-template-columns:minmax(0,1fr) 108px;gap:9px}
+  .edit-field input{min-height:42px}
+  .purchase-edit .add-row,.purchase-edit .split-compact-row{padding-top:9px;margin-top:9px}
+}
+@media(max-width:380px){
+  .edit-grid{grid-template-columns:minmax(0,1fr) 98px}
+}
+.purchase-edit .add-row>label,.purchase-edit .split-compact-row>label{
+  width:92px;font-size:13px;line-height:1.3}
+.purchase-edit .people-chips{gap:7px}
+.purchase-edit .person-chip{min-height:40px;padding:5px 12px 5px 6px;font-size:13.5px}
+@media(max-width:767px){
+  .purchase-edit .add-date-row{grid-template-columns:auto minmax(0,1.25fr) 116px;column-gap:7px}
+  .purchase-edit .add-date-row>label{width:auto}
+  .purchase-edit .add-date-row .date-quick.compact button{font-size:12px;padding:8px 1px}
+  .purchase-edit .add-date-row .date-field{font-size:12px;padding:8px 6px}
+  .purchase-edit .add-row>label,.purchase-edit .split-compact-row>label{width:84px}
+}
+@media(max-width:380px){
+  .purchase-edit .add-date-row{grid-template-columns:auto minmax(0,1.25fr) 110px}
+  .purchase-edit .add-row>label,.purchase-edit .split-compact-row>label{width:76px;font-size:12.5px}
+}
+.purchase-edit .add-date-row .date-quick.compact button{min-width:0}
+@media(max-width:767px){
+  .purchase-edit .add-date-row{grid-template-columns:auto minmax(0,1.35fr) 112px}
+  html[lang="en"] .purchase-edit .add-date-row .date-quick.compact button{font-size:11.5px}
+}
+.purchase-edit .add-date-row>label{width:auto}
+
+/* Manager mode row (More → Your account): gold tint when ON so it is
+   clear manager powers are showing; calm when OFF. */
+.manager-mode-row{border-radius:14px}
+.manager-mode-row.on{background:linear-gradient(135deg,#fdf3d7,#fbeec4);
+  box-shadow:inset 0 0 0 1px #ecd28a}
+.manager-mode-row .more-account-row-text span{white-space:normal;line-height:1.35}
+@media(max-width:767px){
+  /* room for the Manager mode row: keep More on one phone screen */
+  .more2-card{margin-top:9px}
+  .more2-profile{padding:9px 14px}
+  .more2-section{padding:6px 2px 5px}
+  .more2-flat-actions button{padding:7px 4px}
+  .more2-card .more-account-row{padding:6px 2px}
+  .more2-number-row{padding:5px 2px}
+  .manager-mode-row{padding:6px 8px}
+}
+
+@media(max-width:767px){
+  .more2-card{padding:9px 14px}
+  .more2-profile .avatar{width:40px;height:40px}
+  .more2-section .more-tile-ico{width:34px;height:34px}
+  .more2-flat-row{padding:5px 4px}
+  .more2-card .more-account-row{padding:5px 2px}
+  .manager-mode-row{padding:5px 8px}
+  .more2-privacy{padding-top:5px}
+  .more2-card .more-account-menu{margin-top:6px}
+}
+@media(max-width:767px){
+  .more2-card{margin-top:8px}
+  .more2-profile{padding:8px 14px}
+}
+@media(max-width:767px){.more2-flat-actions button{padding:6px 4px}}

@@ -15,12 +15,15 @@ export async function GET(req: Request) {
   const token = (await cookies()).get("mm_session")?.value ?? null;
   const state = await loadState();
   const me = memberForToken(state, token);
-  const excel = new URL(req.url).searchParams.get("format") === "excel";
+  const params = new URL(req.url).searchParams;
+  const excel = params.get("format") === "excel";
+  // Manager mode must be on (toggle in More); checked again in core.
+  const managerMode = params.get("managerMode") === "1";
   try {
     const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" })
       .format(new Date());
     if (excel) {
-      return new NextResponse(buildBackupCsv(state, me?.id ?? null), {
+      return new NextResponse(buildBackupCsv(state, me?.id ?? null, { managerMode }), {
         headers: {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="flat-manager-backup-${date}.csv"`,
@@ -28,7 +31,7 @@ export async function GET(req: Request) {
         },
       });
     }
-    return new NextResponse(buildBackupJson(state, me?.id ?? null), {
+    return new NextResponse(buildBackupJson(state, me?.id ?? null, { managerMode }), {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="flat-manager-backup-${date}.json"`,

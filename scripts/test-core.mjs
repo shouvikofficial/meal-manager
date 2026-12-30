@@ -1,8 +1,10 @@
 import assert from "node:assert";
 import {
-  seedState, applyAction, balances, whoWillPayWhom, calendarMonth,
+  seedState, applyAction as applyActionRaw, balances, whoWillPayWhom, calendarMonth,
   pruneHistory, memberForToken, publicView, AppError,
-  applyOneTimeReset, RESET_EPOCH, buildBackupCsv, buildBackupJson, parseBackup,
+  applyOneTimeReset, RESET_EPOCH,
+  buildBackupCsv as buildBackupCsvRaw, buildBackupJson as buildBackupJsonRaw,
+  parseBackup,
   migrateToGroups, GROUPS_EPOCH, migrateAccounts, ACCOUNTS_EPOCH, membershipsOf,
   deliverDueReminder, prepareRemind,
 } from "../lib/core.ts";
@@ -10,6 +12,17 @@ import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
+/* Existing checks run as a manager with Manager mode ON (the app
+   sends managerMode from the More toggle). The Manager mode block
+   below uses the raw functions to prove OFF blocks manager powers
+   while own normal actions still work. */
+const applyAction = (state, actorId, action, args = {}, opts) =>
+  applyActionRaw(state, actorId, action,
+    { managerMode: true, ...args }, opts);
+const buildBackupCsv = (state, actorId, opts = { managerMode: true }) =>
+  buildBackupCsvRaw(state, actorId, opts);
+const buildBackupJson = (state, actorId, opts = { managerMode: true }) =>
+  buildBackupJsonRaw(state, actorId, opts);
 let passed = 0;
 const ok = (name) => { passed++; console.log("✓", name); };
 const throws = (fn, part) => {
@@ -1301,9 +1314,11 @@ ok("history older than 2 months removed; money data stays");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].subs.length, 1);
   assert.equal(sent[0].subs[0].endpoint, sub("shihan-phone").endpoint);
-  assert.equal(sent[0].payload.title, "Flat Manager");
+  assert.equal(sent[0].payload.title, "বাকি টাকা · Flat Manager");
   assert(sent[0].payload.body.includes("Shouvik তোমার কাছে ৳১০০ পাবে"),
     `Bangla body with due: ${sent[0].payload.body}`);
+  assert(sent[0].payload.body.includes("ট্যাপ করে বাকি পেজে দেখো"),
+    "body says tap to open Due");
   assert(sent[0].payload.body.includes(n.groups[0].name), "flat name in body");
   assert.equal(sent[0].payload.url, "/?section=due");
   // Rate limit: same pair again within the hour is refused...
@@ -1355,6 +1370,68 @@ ok("history older than 2 months removed; money data stays");
     "Please wait. You reminded Shihan a short time ago. You can remind again in 30 minutes.", "bn")
     .includes("৩০ মিনিট"));
   ok("due reminder push: receiver-only, real due, 1/hour per pair, own-account subscriptions, dead-device pruning, Bangla body/toasts");
+}
+
+
+// Manager mode: OFF = simple member view for managers too. Manager
+// powers need managerMode:true in the request; own actions still work.
+{
+  const m = seedState();
+  const flat = m.groups[0];
+  const byName = (n) => flat.members.find((x) => x.name === n);
+  const shouvik = byName("Shouvik"), shihan = byName("Shihan"), siam = byName("Siam");
+  applyAction(m, null, "createAccount",
+    { mainManager: true, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  const off = (actor, action, args = {}) =>
+    applyActionRaw(m, actor.id, action, args, SETUP); // no managerMode = OFF
+  const on = (actor, action, args = {}) =>
+    applyActionRaw(m, actor.id, action, { ...args, managerMode: true }, SETUP);
+
+  // Shihan buys; Shouvik (main manager) with mode OFF cannot touch it.
+  const exp = on(shihan, "addExpense",
+    { product: "Rice", price: "300", payerId: shihan.id });
+  const rice = flat.expenses[0];
+  throws(() => off(shouvik, "editExpense",
+    { id: rice.id, product: "Rice", price: "310" }), "Manager mode is off");
+  throws(() => off(shouvik, "deleteExpense", { id: rice.id }),
+    "Manager mode is off");
+  // Payer selector blocked OFF, works ON.
+  throws(() => off(shouvik, "addExpense",
+    { product: "Oil", price: "100", payerId: siam.id }), "Manager mode is off");
+  on(shouvik, "addExpense", { product: "Oil", price: "100", payerId: siam.id });
+  // Own purchase edit/delete still work OFF.
+  on(shouvik, "addExpense", { product: "Egg", price: "60" });
+  const egg = flat.expenses.find((e) => e.product === "Egg");
+  off(shouvik, "editExpense", { id: egg.id, product: "Egg", price: "70" });
+  off(shouvik, "deleteExpense", { id: egg.id });
+  // Member management, invite code, rename, reset code: OFF blocked.
+  throws(() => off(shouvik, "setAdminRole",
+    { id: shihan.id, makeAdmin: true, password: "secret1" }), "Manager mode is off");
+  throws(() => off(shouvik, "removeMember", { id: siam.id }), "Manager mode is off");
+  throws(() => off(shouvik, "newInviteCode"), "Manager mode is off");
+  throws(() => off(shouvik, "renameFlat", { name: "New Flat" }), "Manager mode is off");
+  throws(() => off(shouvik, "resetPassword", { id: shihan.id }), "Manager mode is off");
+  // Backup download/restore check: OFF blocked, ON works.
+  throws(() => buildBackupJsonRaw(m, shouvik.id), "Manager mode is off");
+  throws(() => buildBackupCsvRaw(m, shouvik.id, { managerMode: false }),
+    "Manager mode is off");
+  assert(buildBackupJsonRaw(m, shouvik.id, { managerMode: true })
+    .includes("Flat Manager"));
+  throws(() => off(shouvik, "checkBackup", { backup: "{}" }), "Manager mode is off");
+  // ON: manager powers work.
+  on(shouvik, "renameFlat", { name: "Shouvik's flat" });
+  on(shouvik, "editExpense", { id: rice.id, product: "Rice", price: "300" });
+  on(shouvik, "setAdminRole",
+    { id: shihan.id, makeAdmin: true, password: "secret1" });
+  // A normal manager with mode OFF is also just a member.
+  throws(() => off(shihan, "newInviteCode"), "Manager mode is off");
+  on(shihan, "newInviteCode");
+  // Bangla wording for the toggle + server message.
+  assert.equal(translate("bn", "Manager mode"), "ম্যানেজার মোড");
+  assert(translateServerMessage(
+    "Manager mode is off. Turn on Manager mode in More first.", "bn")
+    .includes("ম্যানেজার মোড বন্ধ"));
+  ok("manager mode: OFF blocks manager powers server-side, own actions work, ON restores powers");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

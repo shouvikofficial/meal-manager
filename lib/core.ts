@@ -516,9 +516,11 @@ export function prepareRemind(
     debtorName: debtor.name, targetAccountId: targetAccount.id, at,
     subscriptions: subscriptions.map((s) => ({ ...s, keys: { ...s.keys } })),
     payload: {
-      title: "Flat Manager",
-      // Bangla by default (the app default), Bangla digits, flat name.
-      body: `${actor.name} তোমার কাছে ${toBanglaDigits(money(line.amountCents))} পাবে। (${state.name})`,
+      // Clear at a glance in the notification bar: what it is in the
+      // title, who + how much + what to do in the body. Bangla by
+      // default (the app default), Bangla digits, flat name.
+      title: "বাকি টাকা · Flat Manager",
+      body: `${actor.name} তোমার কাছে ${toBanglaDigits(money(line.amountCents))} পাবে। ট্যাপ করে বাকি পেজে দেখো। (${state.name})`,
       url: "/?section=due",
       tag: `due-reminder-${state.id}-${actor.id}-${debtor.id}`,
     },
@@ -883,6 +885,19 @@ export function applyAction(
   if (!actorFlat) fail("Please log in first.");
   const state = actorFlat as Flat;
   const actor = requireMember(state, actorId);
+  /* Manager mode: managers normally see the simple member view.
+     Manager powers work only when the request says Manager mode is
+     on (toggle in More, remembered per device/flat). This protects
+     against accidental manager actions; it is not a lock against
+     the manager himself. */
+  const managerMode = args.managerMode === true;
+  const canManage = actor.isAdmin && managerMode;
+  const needManagerMode = (): never =>
+    fail("Manager mode is off. Turn on Manager mode in More first.");
+  const requireManager = (msg: string): void => {
+    if (!actor.isAdmin) fail(msg);
+    if (!managerMode) needManagerMode();
+  };
 
   if (action === "logout") {
     const account = accountOfMember(root, actor);
@@ -1026,7 +1041,7 @@ export function applyAction(
   }
 
   if (action === "resetPassword") {
-    if (!actor.isAdmin) fail("Only a manager can give a password reset code.");
+    requireManager("Only a manager can give a password reset code.");
     const target = state.members.find((m) => m.id === clean(args.id) && m.active);
     if (!target) fail("This flatmate was not found.");
     const t = target as Member;
@@ -1062,7 +1077,7 @@ export function applyAction(
 
 
   if (action === "checkBackup" || action === "restoreBackup") {
-    if (!actor.isAdmin) fail("Only a manager can restore a backup.");
+    requireManager("Only a manager can restore a backup.");
     // Fully checked on the server before anything changes.
     const backup = parseBackup(args.backup);
     if (action === "checkBackup") {
@@ -1076,6 +1091,7 @@ export function applyAction(
 
   if (action === "renameFlat") {
     if (!isMainAdmin(actor)) fail("Only the main manager can change the flat name.");
+    if (!managerMode) needManagerMode();
     const name = clean(args.name, 40);
     if (!name) fail("Please write the flat name.");
     if (name !== state.name) {
@@ -1107,7 +1123,9 @@ export function applyAction(
     const date = /^\d{4}-\d{2}-\d{2}$/.test(clean(args.date)) ? clean(args.date) : nowISO().slice(0, 10);
     if (action === "addExpense") {
       let payerId = actor.id; // normal member: always paid by you
-      if (actor.isAdmin && clean(args.payerId)) {
+      if (actor.isAdmin && !managerMode && clean(args.payerId) &&
+          clean(args.payerId) !== actor.id) needManagerMode();
+      if (canManage && clean(args.payerId)) {
         const p = state.members.find((m) => m.id === clean(args.payerId) && m.active);
         if (!p) fail("Please choose who paid.");
         payerId = (p as Member).id;
@@ -1128,7 +1146,10 @@ export function applyAction(
     const e = state.expenses.find((x) => x.id === clean(args.id));
     if (!e) fail("This purchase was not found.");
     const exp = e as Expense;
-    if (!actor.isAdmin && exp.addedBy !== actor.id) fail("You can change only your own entry.");
+    if (!canManage && exp.addedBy !== actor.id) {
+      if (actor.isAdmin) needManagerMode();
+      fail("You can change only your own entry.");
+    }
     const oldParticipants = exp.participants ?? exp.shares.map((s) => s.memberId);
     const newParticipants = checkedParticipants(args.participantIds);
     const changes: string[] = [];
@@ -1138,7 +1159,9 @@ export function applyAction(
     if (exp.product !== product) changes.push(`Name: ${exp.product} → ${product}`);
     if (exp.priceCents !== priceCents) changes.push(`Price: ${money(exp.priceCents)} → ${money(priceCents)}`);
     if (exp.date !== date) changes.push(`Date: ${exp.date} → ${date}`);
-    if (actor.isAdmin && clean(args.payerId) && clean(args.payerId) !== exp.payerId) {
+    if (actor.isAdmin && !managerMode && clean(args.payerId) &&
+        clean(args.payerId) !== exp.payerId) needManagerMode();
+    if (canManage && clean(args.payerId) && clean(args.payerId) !== exp.payerId) {
       const p = state.members.find((m) => m.id === clean(args.payerId));
       if (!p) fail("Please choose who paid.");
       changes.push(`Paid by: ${memberName(state, exp.payerId)} → ${(p as Member).name}`);
@@ -1156,7 +1179,10 @@ export function applyAction(
     const idx = state.expenses.findIndex((x) => x.id === clean(args.id));
     if (idx < 0) fail("This purchase was not found.");
     const e = state.expenses[idx];
-    if (!actor.isAdmin && e.addedBy !== actor.id) fail("You can delete only your own entry.");
+    if (!canManage && e.addedBy !== actor.id) {
+      if (actor.isAdmin) needManagerMode();
+      fail("You can delete only your own entry.");
+    }
     state.expenses.splice(idx, 1);
     addHistory(state, actor.id, `${actor.name} deleted ${e.product} ${money(e.priceCents)} (paid by ${memberName(state, e.payerId)}).`);
     return { message: "Purchase deleted." };
@@ -1165,7 +1191,9 @@ export function applyAction(
   if (action === "recordPayment") {
     const toId = clean(args.toId);
     let fromId = actor.id; // normal member pays from own account
-    if (actor.isAdmin && clean(args.fromId)) fromId = clean(args.fromId);
+    if (actor.isAdmin && !managerMode && clean(args.fromId) &&
+        clean(args.fromId) !== actor.id) needManagerMode();
+    if (canManage && clean(args.fromId)) fromId = clean(args.fromId);
     if (fromId === toId) fail("You cannot pay yourself.");
     const amountCents = toCents(args.amount);
     const due = whoWillPayWhom(state).find((l) => l.fromId === fromId && l.toId === toId);
@@ -1212,7 +1240,10 @@ export function applyAction(
     const pay = p as Payment;
     if (pay.status !== "waiting") fail("This payment is already finished. It cannot be changed.");
     if (pay.fromId === actor.id) fail("You cannot confirm your own payment.");
-    if (pay.toId !== actor.id && !actor.isAdmin) fail("Only the person who got the money can confirm it.");
+    if (pay.toId !== actor.id && !canManage) {
+      if (actor.isAdmin) needManagerMode();
+      fail("Only the person who got the money can confirm it.");
+    }
     const ok = args.confirm === true;
     pay.status = ok ? "confirmed" : "rejected";
     pay.decidedBy = actor.id; pay.decidedAt = nowISO();
@@ -1226,17 +1257,21 @@ export function applyAction(
     const idx = state.payments.findIndex((x) => x.id === clean(args.id));
     if (idx < 0) fail("This payment was not found.");
     const p = state.payments[idx];
-    if (p.status === "confirmed" && !actor.isAdmin)
+    if (p.status === "confirmed" && !canManage) {
+      if (actor.isAdmin) needManagerMode();
       fail("A finished payment cannot be deleted by flatmates. Only a manager can delete it if needed.");
-    if (p.status !== "confirmed" && !actor.isAdmin && p.addedBy !== actor.id)
+    }
+    if (p.status !== "confirmed" && !canManage && p.addedBy !== actor.id) {
+      if (actor.isAdmin) needManagerMode();
       fail("You can delete only your own entry.");
+    }
     state.payments.splice(idx, 1);
     addHistory(state, actor.id, `${actor.name} deleted a payment: ${memberName(state, p.fromId)} paid ${memberName(state, p.toId)} ${money(p.amountCents)} (${p.status === "confirmed" ? "was finished, so the due came back" : p.status}).`);
     return { message: "Payment deleted." };
   }
 
   if (action === "setAdminRole") {
-    if (!actor.isAdmin) fail("Only a manager can make another flatmate a manager.");
+    requireManager("Only a manager can make another flatmate a manager.");
     const target = state.members.find((m) => m.id === clean(args.id) && m.active);
     if (!target) fail("This flatmate was not found.");
     const t = target as Member;
@@ -1259,7 +1294,7 @@ export function applyAction(
   }
 
   if (action === "removeMember") {
-    if (!actor.isAdmin) fail("Only a manager can remove a flatmate.");
+    requireManager("Only a manager can remove a flatmate.");
     const target = state.members.find((m) => m.id === clean(args.id));
     if (!target) fail("This flatmate was not found.");
     const t = target as Member;
@@ -1318,7 +1353,7 @@ export function applyAction(
   }
 
   if (action === "newInviteCode") {
-    if (!actor.isAdmin) fail("Only a manager can do this.");
+    requireManager("Only a manager can do this.");
     state.inviteCode = freshInviteCode(root);
     addHistory(state, actor.id, `${actor.name} (manager) made a new flat invite code.`);
     return { message: "New invite code made." };
@@ -1405,7 +1440,8 @@ type BackupFile = {
   history: { text: string; actorName: string | null; createdAt: string }[];
 };
 
-function managerFlat(root: State, actorId: string | null): Flat {
+function managerFlat(root: State, actorId: string | null,
+  opts: { managerMode?: boolean } = {}): Flat {
   migrateToGroups(root);
   migrateAccounts(root);
   const flat = flatOfMember(root, actorId);
@@ -1413,13 +1449,16 @@ function managerFlat(root: State, actorId: string | null): Flat {
   const state = flat as Flat;
   const actor = requireMember(state, actorId);
   if (!actor.isAdmin) fail("Only a manager can download the backup.");
+  if (opts.managerMode !== true)
+    fail("Manager mode is off. Turn on Manager mode in More first.");
   pruneHistory(root);
   ensureMainAdmin(state);
   return state;
 }
 
-export function buildBackupJson(root: State, actorId: string | null): string {
-  const state = managerFlat(root, actorId);
+export function buildBackupJson(root: State, actorId: string | null,
+  opts: { managerMode?: boolean } = {}): string {
+  const state = managerFlat(root, actorId, opts);
   const nameOf = (id: string | null) => id ? memberName(state, id) : null;
   const backup: BackupFile & { app: string } = {
     app: "Flat Manager",
@@ -1648,7 +1687,8 @@ function restoreBackupInto(state: Flat, actor: Member, backup: BackupFile): void
  * passwords/hashes, sessions, the invite code or emails. Authorization
  * is enforced here on the server, not just by hiding the button.
  */
-export function buildBackupCsv(root: State, actorId: string | null): string {
+export function buildBackupCsv(root: State, actorId: string | null,
+  opts: { managerMode?: boolean } = {}): string {
   migrateToGroups(root);
   migrateAccounts(root);
   const flat = flatOfMember(root, actorId);
@@ -1656,6 +1696,8 @@ export function buildBackupCsv(root: State, actorId: string | null): string {
   const state = flat as Flat;
   const actor = requireMember(state, actorId);
   if (!actor.isAdmin) fail("Only a manager can download the backup.");
+  if (opts.managerMode !== true)
+    fail("Manager mode is off. Turn on Manager mode in More first.");
   pruneHistory(root);
   ensureMainAdmin(state);
   const bal = balances(state);

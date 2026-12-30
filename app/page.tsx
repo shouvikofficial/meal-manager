@@ -438,6 +438,29 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [offline, setOffline] = useState(false);
+  /* Manager mode: OFF by default = simple member view for managers
+     too, so manager options cannot be tapped by accident. ON shows
+     manager powers. Remembered on this device for each flat. */
+  const [managerMode, setManagerModeState] = useState(false);
+  const managerModeFlat = useRef<string | null>(null);
+  useEffect(() => {
+    const flatId = view?.flatId ?? null;
+    if (!flatId || managerModeFlat.current === flatId) return;
+    managerModeFlat.current = flatId;
+    try {
+      setManagerModeState(
+        localStorage.getItem(`flat-manager-manager-mode-${flatId}`) === "1");
+    } catch { setManagerModeState(false); }
+  }, [view?.flatId]);
+  const setManagerMode = useCallback((v: boolean) => {
+    setManagerModeState(v);
+    const flatId = managerModeFlat.current;
+    if (flatId) {
+      try {
+        localStorage.setItem(`flat-manager-manager-mode-${flatId}`, v ? "1" : "0");
+      } catch { /* private mode */ }
+    }
+  }, []);
   const [payPrefill, setPayPrefill] = useState<any>(null);
   const [splashDone, setSplashDone] = useState(false);
   const [confirmBox, setConfirmBox] = useState<any>(null);
@@ -547,7 +570,7 @@ export default function Page() {
     try {
       const r = await fetch("/api/action", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, args }),
+        body: JSON.stringify({ action, args: { ...args, managerMode } }),
       });
       const data = await r.json();
       if (!data.ok) {
@@ -570,7 +593,7 @@ export default function Page() {
         show(t("No internet. Changes need internet — please try again when internet is back."), true);
       return false;
     } finally { setBusy(false); }
-  }, [offline]);
+  }, [offline, managerMode]);
 
   const confirmLogout = useCallback(async () => {
     if (await askConfirm({
@@ -608,6 +631,21 @@ export default function Page() {
     </>
   );
 
+  /* Effective view: with Manager mode OFF a manager sees exactly the
+     simple member view (no payer selector, no managing others, no
+     invite code / backup). Real role stays for profile labels. */
+  const effView = {
+    ...view,
+    inviteCode: managerMode ? view.inviteCode : null,
+    me: {
+      ...view.me,
+      isAdmin: view.me.isAdmin && managerMode,
+      isMainAdmin: view.me.isMainAdmin && managerMode,
+      realIsAdmin: view.me.isAdmin,
+      realIsMainAdmin: view.me.isMainAdmin,
+      managerMode,
+    },
+  };
   const name = (id: string) => view.members.find((m: any) => m.id === id)?.name ?? "Removed flatmate";
   const goPay = (line: any) => { setPayPrefill(line); setSection("due"); };
   // Nav badges: payments waiting for me to confirm, and my own due.
@@ -713,14 +751,14 @@ export default function Page() {
           </button>
         )}
       <div className="fade-in" key={section}>
-        {section === "home" && <Home view={view} name={name} goPay={goPay} act={act} busy={busy} askConfirm={askConfirm} />}
-        {section === "add" && <AddPurchase view={view} act={act} busy={busy} done={() => setSection("purchases")} />}
-        {section === "purchases" && <Purchases view={view} name={name} act={act} busy={busy} askConfirm={askConfirm} />}
-        {section === "due" && <DueMoney view={view} name={name} act={act} busy={busy} show={show} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
-        {section === "monthly" && <Monthly view={view} name={name} />}
-        {section === "history" && <History view={view} />}
-        {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
-        {section === "more" && <MorePage view={view} act={act} busy={busy} show={show} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />}
+        {section === "home" && <Home view={effView} name={name} goPay={goPay} act={act} busy={busy} askConfirm={askConfirm} />}
+        {section === "add" && <AddPurchase view={effView} act={act} busy={busy} done={() => setSection("purchases")} />}
+        {section === "purchases" && <Purchases view={effView} name={name} act={act} busy={busy} askConfirm={askConfirm} />}
+        {section === "due" && <DueMoney view={effView} name={name} act={act} busy={busy} show={show} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
+        {section === "monthly" && <Monthly view={effView} name={name} />}
+        {section === "history" && <History view={effView} />}
+        {section === "members" && <Members view={effView} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
+        {section === "more" && <MorePage view={effView} act={act} busy={busy} show={show} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} lang={lang} setLang={setLang} managerMode={managerMode} setManagerMode={setManagerMode} />}
       </div></main>
 
       {flatDialog && (
@@ -1388,7 +1426,7 @@ function NotificationsRow({ view, act, busy, show }: any) {
   );
 }
 
-function AccountCard({ view, act, busy, show, confirmLogout }: any) {
+function AccountCard({ view, act, busy, show, confirmLogout, managerMode, setManagerMode }: any) {
   const [showChangePw, setShowChangePw] = useState(false);
   const [bkashInput, setBkashInput] = useState(view.me.bkashNumber ?? "");
   const [nagadInput, setNagadInput] = useState(view.me.nagadNumber ?? "");
@@ -1401,7 +1439,6 @@ function AccountCard({ view, act, busy, show, confirmLogout }: any) {
   const [verifiedPw, setVerifiedPw] = useState("");
   const [curPw, setCurPw] = useState(""); const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
-  const role = view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member";
   const savedBkash = view.me.bkashNumber ?? "";
   const savedNagad = view.me.nagadNumber ?? "";
   const hasNumbers = !!(savedBkash || savedNagad);
@@ -1409,40 +1446,38 @@ function AccountCard({ view, act, busy, show, confirmLogout }: any) {
   const closeNumbersPw = () => { setShowNumbersPw(false); setNumbersPw(""); };
   const cancelEditNumbers = () => { setEditingNumbers(false); setVerifiedPw(""); };
   return (
-    <div className="account-card more-account-card">
-      <div className="more-account-head">
-        <div className="account-eyebrow">{t("Your account")}</div>
-        <span className="pill admin">{t(role)}</span>
+    <div className="account-card more-account-card more2-card">
+      <div className="more2-card-head">
+        <b>{t("Your account")}</b>
+        {!editingNumbers && hasNumbers && (
+          <button type="button" className="more2-edit-btn" disabled={busy} onClick={openNumbersPw}>
+            <Icon name="edit" size={14} />{t("Edit numbers")}
+          </button>
+        )}
       </div>
-      {view.me.email && (
-        <div className="account-email more-account-email">
-          <Icon name="mail" size={15} /><span>{view.me.email}</span>
-        </div>
-      )}
-      <div className={"account-numbers more-account-numbers" + (editingNumbers ? " editing" : "")}>
-        <div className="account-numbers-head">
-          <b>{t("Your bKash / Nagad numbers")}</b>
-          <span>{t("Flatmates see your number when they pay you. Nobody else can see it.")}</span>
-        </div>
+      <div className={"more2-numbers" + (editingNumbers ? " editing" : "")}>
         {!editingNumbers ? (
           <>
-            <div className="more-saved-number">
-              <span>{t("bKash number")}</span>
+            <div className="more2-number-row">
+              <span className="more2-number-label"><span className="more2-dot bkash" />{t("bKash number")}</span>
               {savedBkash
                 ? <b>{num(savedBkash)}</b>
                 : <em>{t("Not saved yet")}</em>}
             </div>
-            <div className="more-saved-number">
-              <span>{t("Nagad number")}</span>
+            <div className="more2-number-row">
+              <span className="more2-number-label"><span className="more2-dot nagad" />{t("Nagad number")}</span>
               {savedNagad
                 ? <b>{num(savedNagad)}</b>
                 : <em>{t("Not saved yet")}</em>}
             </div>
-            <button type="button" disabled={busy} onClick={openNumbersPw}
-              className={"btn more-account-save" + (hasNumbers ? " ghost" : "")}>
-              <Icon name={hasNumbers ? "edit" : "plus"} size={18} />
-              {t(hasNumbers ? "Edit numbers" : "Add bKash / Nagad numbers")}
-            </button>
+            {!hasNumbers && (
+              <button type="button" disabled={busy} onClick={openNumbersPw}
+                className="btn more-account-save">
+                <Icon name="plus" size={18} />
+                {t("Add bKash / Nagad numbers")}
+              </button>
+            )}
+            <p className="more2-privacy">{t("Flatmates see your number when they pay you. Nobody else can see it.")}</p>
           </>
         ) : (
           <>
@@ -1504,6 +1539,28 @@ function AccountCard({ view, act, busy, show, confirmLogout }: any) {
         </div>
       )}
       <div className="more-account-menu">
+        {view.me.realIsAdmin && (
+          <div className={"more-account-row manager-mode-row" + (managerMode ? " on" : "")}>
+            <span className="more-account-row-ico"><Icon name="shield" size={20} /></span>
+            <span className="more-account-row-text">
+              <b>{t("Manager mode")}</b>
+              <span>{t(managerMode
+                ? "On — manager options are showing"
+                : "Off — simple member view")}</span>
+            </span>
+            <button type="button" role="switch" aria-checked={managerMode}
+              aria-label={t(managerMode ? "Turn Manager mode off" : "Turn Manager mode on")}
+              className={"notif-switch" + (managerMode ? " on" : "")}
+              onClick={() => {
+                setManagerMode(!managerMode);
+                show(t(!managerMode
+                  ? "Manager mode is on. Manager options are showing."
+                  : "Manager mode is off. Simple member view."));
+              }}>
+              <span className="notif-switch-knob" />
+            </button>
+          </div>
+        )}
         <NotificationsRow view={view} act={act} busy={busy} show={show} />
         <button type="button" className="more-account-row" disabled={busy}
           onClick={() => setShowChangePw(true)}>
@@ -1553,59 +1610,59 @@ function AccountCard({ view, act, busy, show, confirmLogout }: any) {
   );
 }
 
-function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, lang, setLang }: any) {
-  const role = view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member";
+function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, lang, setLang, managerMode, setManagerMode }: any) {
+  const role = view.me.realIsMainAdmin ? "Main manager" : view.me.realIsAdmin ? "Manager" : "Member";
   return (
     <div className="more-page">
       <div className="more-page-head">
         <h1>{t("More")}</h1>
         <LangToggle lang={lang} setLang={setLang} className="more" />
       </div>
-      <div className="more-profile-card">
+      <div className="more2-profile">
         <Avatar name={view.me.name} />
-        <div className="more-profile-text">
+        <div className="more2-profile-text">
           <b>{view.me.name}</b>
           <span>{view.flatName} · {t(role)}</span>
+          {view.me.email && <span className="more2-profile-email">{view.me.email}</span>}
         </div>
       </div>
 
-      <div className="more-group-label">{t("Sections")}</div>
-      <div className="more-grid">
+      <div className="more2-card more2-sections">
         {MORE_TABS.map((n) => (
-          <button key={n.id} type="button" className="more-tile" onClick={() => go(n.id)}>
+          <button key={n.id} type="button" className="more2-section" onClick={() => go(n.id)}>
             <span className={`more-tile-ico tone-${n.id}`}><Icon name={n.icon} size={21} /></span>
             <b>{t(n.label)}</b>
           </button>
         ))}
       </div>
 
-      <div className="more-group-label">{t("Your flats")}</div>
-      <div className="more-group more-flat-list">
-        {(view.myFlats ?? []).map((f: any) => (
-          <button key={f.id} type="button" disabled={busy}
-            aria-current={f.current ? "true" : undefined}
-            className={"more-row" + (f.current ? " on" : "")}
-            onClick={() => { if (!f.current) act("switchFlat", { flatId: f.id }); }}>
-            <span className="more-row-ico tone-flat"><Icon name="building" size={19} /></span>
-            <span className="more-item-text"><b>{f.name}</b><span>{t(f.role)}</span></span>
-            {f.current
-              ? <span className="more-item-check"><Icon name="check" size={15} /></span>
-              : <span className="more-item-chev"><Icon name="chevR" size={16} /></span>}
+      <div className="more2-card more2-flats">
+        <div className="more2-card-head"><b>{t("Your flats")}</b></div>
+        <div className="more2-flat-list">
+          {(view.myFlats ?? []).map((f: any) => (
+            <button key={f.id} type="button" disabled={busy}
+              aria-current={f.current ? "true" : undefined}
+              className={"more2-flat-row" + (f.current ? " on" : "")}
+              onClick={() => { if (!f.current) act("switchFlat", { flatId: f.id }); }}>
+              <span className="more-row-ico tone-flat"><Icon name="building" size={19} /></span>
+              <span className="more-item-text"><b>{f.name}</b><span>{t(f.role)}</span></span>
+              {f.current
+                ? <span className="more-item-check"><Icon name="check" size={15} /></span>
+                : <span className="more-item-chev"><Icon name="chevR" size={16} /></span>}
+            </button>
+          ))}
+        </div>
+        <div className="more2-flat-actions">
+          <button type="button" disabled={busy} onClick={() => setFlatDialog("join")}>
+            <Icon name="users" size={16} />{t("Join another flat")}
           </button>
-        ))}
-      </div>
-      <div className="more-flat-actions">
-        <button type="button" className="btn ghost more-small-btn" disabled={busy}
-          onClick={() => setFlatDialog("join")}>
-          <Icon name="users" size={17} />{t("Join another flat")}
-        </button>
-        <button type="button" className="btn ghost more-small-btn" disabled={busy}
-          onClick={() => setFlatDialog("create")}>
-          <Icon name="plus" size={17} />{t("Create a new flat")}
-        </button>
+          <button type="button" disabled={busy} onClick={() => setFlatDialog("create")}>
+            <Icon name="plus" size={16} />{t("Create a new flat")}
+          </button>
+        </div>
       </div>
 
-      <AccountCard view={view} act={act} busy={busy} show={show} confirmLogout={confirmLogout} />
+      <AccountCard view={view} act={act} busy={busy} show={show} confirmLogout={confirmLogout} managerMode={managerMode} setManagerMode={setManagerMode} />
     </div>
   );
 }
@@ -1985,6 +2042,13 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
     if (g) { g.items.push(e); g.total += e.priceCents; }
     else groups.push({ date: e.date, items: [e], total: e.priceCents });
   }
+  // Bring the opened edit form into view so Save/Cancel are reachable
+  // without hunting below the bottom bar.
+  useEffect(() => {
+    if (!editId) return;
+    const el = document.querySelector(".purchase-edit");
+    el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [editId]);
   const startEdit = (e: any) => {
     const ids = e.participants ?? e.shares.map((s: any) => s.memberId);
     const activeIds = active.map((m: any) => m.id);
@@ -2072,25 +2136,49 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                       ) : <span className="purchase-actions-spacer" aria-hidden="true" />}
                       {editId === e.id && (
                         <div className="purchase-edit">
-                          <label>{t("What was bought?")}</label>
-                          <input value={form.product} onChange={(ev) => setForm({ ...form, product: ev.target.value })} />
-                          <label>{t("Price (৳)")}</label>
-                          <input type="text" inputMode="decimal" value={num(form.price ?? "")} onChange={(ev) => setForm({ ...form, price: cleanMoneyInput(ev.target.value) })} />
-                          <label>{t("Date")}</label>
-                          <DateField value={form.date} onChange={(v: string) => setForm({ ...form, date: v })} />
-                          {view.me.isAdmin && (<><label>{t("Who paid?")}</label>
-                            <select value={form.payerId} onChange={(ev) => setForm({ ...form, payerId: ev.target.value })}>
-                              {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                            </select></>)}
-                          <SplitChooser members={active}
+                          <div className="edit-grid">
+                            <div className="edit-field">
+                              <label htmlFor={`edit-item-${e.id}`}>{t("What was bought?")}</label>
+                              <input id={`edit-item-${e.id}`} value={form.product}
+                                onChange={(ev) => setForm({ ...form, product: ev.target.value })} />
+                            </div>
+                            <div className="edit-field edit-price">
+                              <label htmlFor={`edit-price-${e.id}`}>{t("Price (৳)")}</label>
+                              <input id={`edit-price-${e.id}`} type="text" inputMode="decimal"
+                                value={num(form.price ?? "")}
+                                onChange={(ev) => setForm({ ...form, price: cleanMoneyInput(ev.target.value) })} />
+                            </div>
+                          </div>
+                          <div className="add-row add-date-row edit-date-row">
+                            <label htmlFor={`edit-date-${e.id}`}>{t("Date")}</label>
+                            <div className="date-quick compact" role="group" aria-label={t("Quick date")}>
+                              <button type="button" className={form.date === todayStr() ? "on" : ""}
+                                onClick={() => setForm({ ...form, date: todayStr() })}>{t("Today")}</button>
+                              <button type="button"
+                                className={form.date === new Date(Date.now() - 24 * 3600 * 1000).toLocaleDateString("en-CA") ? "on" : ""}
+                                onClick={() => setForm({ ...form, date: new Date(Date.now() - 24 * 3600 * 1000).toLocaleDateString("en-CA") })}>{t("Yesterday")}</button>
+                            </div>
+                            <DateField id={`edit-date-${e.id}`} value={form.date}
+                              onChange={(v: string) => setForm({ ...form, date: v })} />
+                          </div>
+                          {view.me.isAdmin && (
+                            <div className="add-row edit-payer-row">
+                              <label htmlFor={`edit-payer-${e.id}`}>{t("Who paid?")}</label>
+                              <select id={`edit-payer-${e.id}`} value={form.payerId}
+                                onChange={(ev) => setForm({ ...form, payerId: ev.target.value })}>
+                                {active.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                              </select>
+                            </div>
+                          )}
+                          <SplitChooser members={active} compact
                             mode={form.splitMode ?? "all"}
                             setMode={(mode: string) => setForm({ ...form, splitMode: mode })}
                             selected={form.selected ?? []}
                             setSelected={(selected: string[]) => setForm({ ...form, selected })}
                             payerId={form.payerId} />
                           {Number(form.price) > 0 && (
-                            <div className="split-preview">
-                              <span className="split-preview-ico"><Icon name="split" size={17} /></span>
+                            <div className="split-preview edit-split-preview">
+                              <span className="split-preview-ico"><Icon name="split" size={16} /></span>
                               <span>{t("Each person pays")} <b>{money(Math.round((Number(form.price) * 100) /
                                 (form.splitMode === "choose" ? Math.max(1, (form.selected ?? []).length)
                                   : active.length)))}</b> {t("· split between {count} people", {
@@ -2098,16 +2186,16 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                                   : active.length })}</span>
                             </div>
                           )}
-                          <div className="row" style={{ marginTop: 16 }}>
-                            <button className="btn small" disabled={busy}
+                          <div className="edit-actions">
+                            <button className="btn ghost" onClick={() => setEditId(null)}>{t("Cancel")}</button>
+                            <button className="btn" disabled={busy}
                               onClick={async () => {
                                 const { splitMode, selected, ...rest } = form;
                                 const args: any = { id: e.id, ...rest };
                                 args.participantIds = splitMode === "choose" ? selected
                                   : active.map((m: any) => m.id);
                                 if (await act("editExpense", args)) setEditId(null);
-                              }}>{t("Save")}</button>
-                            <button className="btn ghost small" onClick={() => setEditId(null)}>{t("Cancel")}</button>
+                              }}><Icon name="check" size={17} />{t("Save")}</button>
                           </div>
                         </div>
                       )}
@@ -2951,7 +3039,9 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
     }
     setDownloading(true);
     try {
-      const r = await fetch(kind === "excel" ? "/api/backup?format=excel" : "/api/backup",
+      const r = await fetch(
+        (kind === "excel" ? "/api/backup?format=excel" : "/api/backup?format=json")
+          + (view.me.managerMode ? "&managerMode=1" : ""),
         { cache: "no-store" });
       if (!r.ok) {
         const data = await r.json().catch(() => null);
@@ -3028,7 +3118,9 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
         <h2>{t("Flatmates")}</h2>
         <p className="sub">{t(view.me.isAdmin
           ? "Tap the dots button to manage a flatmate."
-          : "Normal members manage only their own entries.")}</p>
+          : view.me.realIsAdmin
+            ? "Manager mode is off. Turn it on in More to manage flatmates."
+            : "Normal members manage only their own entries.")}</p>
       </div></div>
       <div className="member-list">
         {view.members.filter((m: any) => m.active).map((m: any) => (
