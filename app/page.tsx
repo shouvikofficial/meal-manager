@@ -2772,7 +2772,7 @@ function loadOcrLib(src: OcrSource): Promise<any> {
       ? resolve((window as any).Tesseract) : reject(new Error("ocr load"));
     s.onerror = () => reject(new Error("ocr load " + src.name));
     document.head.appendChild(s);
-  }), 25000, "download");
+  }), 15000, "download");
 }
 
 /* Create a worker, trying each CDN source until one works.
@@ -2793,7 +2793,7 @@ async function createOcrWorker(
         // used as-is, so fallbacks point at a folder holding both
         // eng.traineddata.gz and ben.traineddata.gz.
         ...(src.lang ? { langPath: src.lang } : {}), cacheMethod: "none", logger,
-      }), 90000, "worker");
+      }), 60000, "worker");
       ocrGoodSource = (ocrGoodSource + i) % OCR_SOURCES.length;
       return worker;
     } catch (e) { lastErr = e; }
@@ -3063,24 +3063,52 @@ function AddPurchase({ view, act, busy, done }: any) {
   const [ocr, setOcr] = useState<"idle" | "reading">("idle");
   const [ocrPct, setOcrPct] = useState(0);
   const [ocrNote, setOcrNote] = useState("");
+  const [ocrNoteKind, setOcrNoteKind] = useState<"ok" | "error">("ok");
+  const [ocrPhoto, setOcrPhoto] = useState("");
+  const ocrNoteRef = useRef<HTMLParagraphElement>(null);
+  const showOcrNote = (text: string, kind: "ok" | "error" = "ok") => {
+    setOcrNoteKind(kind); setOcrNote(text);
+  };
+  /* If the phone killed/reloaded the app while the camera was open,
+     the picked photo never arrives and nothing happens. The pick
+     flag (set before opening the picker, cleared when a photo or a
+     cancel comes back) lets us explain that instead of silence. */
+  useEffect(() => {
+    try {
+      const ts = Number(localStorage.getItem("flat-manager-receipt-picking") || 0);
+      if (ts && Date.now() - ts < 15 * 60 * 1000) {
+        localStorage.removeItem("flat-manager-receipt-picking");
+        showOcrNote(t("The photo did not reach the app. Please choose it from the gallery again."), "error");
+      }
+    } catch { /* private mode */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (ocrNote) ocrNoteRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [ocrNote]);
   const ocrWorkerRef = useRef<any>(null);
   const ocrCancelledRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const cancelOcr = () => {
     ocrCancelledRef.current = true;
     try { ocrWorkerRef.current?.terminate(); } catch { /* noop */ }
-    setOcr("idle"); setOcrNote("");
+    setOcr("idle"); setOcrNote(""); setOcrPhoto("");
   };
   const [ocrStage, setOcrStage] = useState<"download" | "read">("download");
   const readReceipt = async (file: File) => {
-    if (!file.type.startsWith("image/")) {
-      setOcrNote(t("Please choose a photo of the receipt.")); return;
+    const looksImage = file.type.startsWith("image/") || !file.type
+      || /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i.test(file.name || "");
+    if (!looksImage) {
+      setOcr("idle"); setOcrPhoto("");
+      showOcrNote(t("Please choose a photo of the receipt."), "error"); return;
     }
     if (file.size > 15 * 1024 * 1024) {
-      setOcrNote(t("This photo is too big. Please choose a smaller photo.")); return;
+      setOcr("idle"); setOcrPhoto("");
+      showOcrNote(t("This photo is too big. Please choose a smaller photo."), "error"); return;
     }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      setOcrNote(t("No internet. Receipt reading needs internet the first time. Please connect and try again, or write it."));
+      setOcr("idle"); setOcrPhoto("");
+      showOcrNote(t("No internet. Receipt reading needs internet the first time. Please connect and try again, or write it."), "error");
       return;
     }
     ocrCancelledRef.current = false;
@@ -3168,30 +3196,48 @@ function AddPurchase({ view, act, busy, done }: any) {
       if (parsed.items.length >= 2) {
         setVoiceItems(parsed.items); setItemsSource("receipt");
         setReceiptTotal(parsed.total);
-        setOcrNote(t("{count} items from the receipt. Check the list, then tap Add all.",
+        showOcrNote(t("{count} items from the receipt. Check the list, then tap Add all.",
           { count: parsed.items.length }));
       } else if (parsed.items.length === 1) {
         setProduct(parsed.items[0].product);
         setPrice(String(parsed.items[0].price));
         setVoiceItems(null);
-        setOcrNote(t("Filled from the receipt. Please check, then tap Add."));
+        showOcrNote(t("Filled from the receipt. Please check, then tap Add."));
       } else if (parsed.total) {
         setPrice(String(parsed.total)); setVoiceItems(null);
-        setOcrNote(t("Only the total was found. Write the item name, check, then tap Add."));
+        showOcrNote(t("Only the total was found. Write the item name, check, then tap Add."));
       } else {
-        setOcrNote(t("Could not read this photo. Take a clear, straight photo, or write it."));
+        showOcrNote(t("Could not read this photo. Take a clear, straight photo, or write it."), "error");
       }
     } catch (e: any) {
       if (ocrCancelledRef.current) return;
       setOcr("idle");
       const msg = String(e?.message ?? e ?? "");
-      setOcrNote(t(msg.startsWith("timeout")
+      showOcrNote(t(msg.startsWith("timeout")
         ? "Receipt reading took too long. Check your internet and try again, or write it."
-        : "Could not download receipt reading. Check your internet and try again, or write it."));
+        : "Could not download receipt reading. Check your internet and try again, or write it."), "error");
     } finally {
       for (const w of workers) { try { await w.terminate(); } catch { /* noop */ } }
       ocrWorkerRef.current = null;
     }
+  };
+  const pickReceipt = (file: File) => {
+    try { localStorage.removeItem("flat-manager-receipt-picking"); } catch { /* noop */ }
+    ocrCancelledRef.current = false;
+    setOcr("reading"); setOcrStage("download"); setOcrPct(0);
+    setOcrNote(""); setVoiceNote("");
+    try { setOcrPhoto(URL.createObjectURL(file)); } catch { setOcrPhoto(""); }
+    readReceipt(file).catch(() => {
+      if (ocrCancelledRef.current) return;
+      setOcr("idle"); setOcrPhoto("");
+      showOcrNote(t("Something went wrong reading the photo. Please try again, or write it."), "error");
+    });
+  };
+  const openReceiptPicker = () => {
+    try {
+      localStorage.setItem("flat-manager-receipt-picking", String(Date.now()));
+    } catch { /* private mode */ }
+    fileRef.current?.click();
   };
   const save = async () => {
     if (saved) return;
@@ -3261,22 +3307,31 @@ function AddPurchase({ view, act, busy, done }: any) {
                 aria-label={t("Say it to add")}>
                 <Icon name="mic" size={19} /><span>{t("Say it to add")}</span>
               </button>
-              <button type="button" className="receipt-btn" onClick={() => fileRef.current?.click()}
+              <button type="button" className="receipt-btn" onClick={openReceiptPicker}
                 aria-label={t("Add from a receipt photo")}>
                 <Icon name="camera" size={19} /><span>{t("Receipt")}</span>
               </button>
-              <input ref={fileRef} type="file" accept="image/*" hidden
-                aria-label={t("Add from a receipt photo")}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (f) readReceipt(f);
-                }} />
               <span className="voice-text voice-hint">
                 <span>{t("Say it, or photo the receipt")}</span>
               </span>
             </>
           )}
+          <input ref={(el) => {
+              fileRef.current = el;
+              if (el && !(el as any).__cancelWired) {
+                (el as any).__cancelWired = true;
+                el.addEventListener("cancel", () => {
+                  try { localStorage.removeItem("flat-manager-receipt-picking"); } catch { /* noop */ }
+                });
+              }
+            }} type="file" accept="image/*" hidden
+            aria-label={t("Add from a receipt photo")}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) pickReceipt(f);
+            }} />
+          {ocr !== "reading" && (
           <span className="voice-lang" role="group" aria-label={t("Voice language")}>
             {(["bn", "en"] as VoiceLang[]).map((l) => (
               <button type="button" key={l} disabled={voice === "listening"}
@@ -3287,9 +3342,33 @@ function AddPurchase({ view, act, busy, done }: any) {
               </button>
             ))}
           </span>
+          )}
         </div>
-        {(voiceNote || ocrNote) && voice !== "listening" && ocr !== "reading" && (
-          <p className="quick-note" role="status">{num(ocrNote || voiceNote)}</p>
+        {ocr === "reading" && (
+          <div className="ocr-status" role="status" aria-live="polite">
+            {ocrPhoto
+              ? <img className="ocr-thumb" src={ocrPhoto} alt="" />
+              : <span className="ocr-thumb ocr-thumb-empty"><Icon name="camera" size={20} /></span>}
+            <span className="ocr-status-text">
+              <b>{t("Photo received. Reading it now…")}</b>
+              <span>{ocrStage === "download"
+                ? t("Downloading receipt reader…")
+                : `${t("Reading the receipt…")}${ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}`}</span>
+              <span className="ocr-progress" aria-hidden="true">
+                <i style={{ width: `${ocrStage === "read" && ocrPct > 0 ? ocrPct : 12}%` }} />
+              </span>
+            </span>
+          </div>
+        )}
+        {ocrNote && ocr !== "reading" && (
+          <p ref={ocrNoteRef} className={"ocr-note " + ocrNoteKind}
+            role={ocrNoteKind === "error" ? "alert" : "status"}>
+            <Icon name={ocrNoteKind === "error" ? "camera" : "check"} size={16} />
+            <span>{num(ocrNote)}</span>
+          </p>
+        )}
+        {voiceNote && !ocrNote && voice !== "listening" && ocr !== "reading" && (
+          <p className="quick-note" role="status">{num(voiceNote)}</p>
         )}
         {voiceItems && voiceItems.length > 0 && (
           <div className="voice-items" role="status">

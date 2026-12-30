@@ -310,6 +310,11 @@ export const BN: Record<string, string> = {
   "Microphone is blocked. Allow microphone for this site, or write it.":
     "মাইক্রোফোন বন্ধ আছে। এই সাইটের জন্য মাইক্রোফোন Allow করুন, অথবা লিখে দিন।",
   "Receipt": "রসিদ",
+  "Photo received. Reading it now…": "ছবি পেয়েছি। এখন পড়ছি…",
+  "The photo did not reach the app. Please choose it from the gallery again.":
+    "ছবিটি অ্যাপে আসেনি। গ্যালারি থেকে আবার বেছে নিন।",
+  "Something went wrong reading the photo. Please try again, or write it.":
+    "ছবি পড়তে সমস্যা হয়েছে। আবার চেষ্টা করুন, অথবা লিখে দিন।",
   "Say it, or photo the receipt": "বলুন, বা রসিদের ছবি দিন",
   "Reading the receipt…": "রসিদ পড়া হচ্ছে…",
   "Photo stays on your phone. First time takes a little time.":
