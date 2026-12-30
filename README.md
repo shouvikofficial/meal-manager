@@ -20,13 +20,15 @@ Flat Manager is a professional, easy-to-use web app for flatmates. When anyone b
 - **Backup & restore** — a manager can download a restorable backup file (JSON) from Members, or an Excel-openable CSV. Restore (manager password required) replaces purchases/payments/history in that flat; members and accounts stay. In Create account, “Restore from backup” starts a brand-new flat from a backup file, with the creator as main manager. No passwords, emails or codes are inside a backup.
 - **Forgot password** — no email service is configured, so there is no email reset. A flat manager gives a one-time code from Members (works once, 24 hours); the flatmate logs in with email + code and sets a new password. A manager can never reset the main manager — if the main manager forgets and no other manager exists, an email service will be needed later. Logged-in users can also change their password in More → Your account.
 - **Works everywhere** — phone (bottom tabs), tablet (side rail), laptop/PC (sidebar). Fast, solid, simple interface.
+- **Installable app** — opened in Chrome, a card offers **Install app** (real install, big button; **Skip / পরে করব** hides it for about 3 days). On iPhone it shows easy Add to Home Screen steps. Never shown once installed.
+- **Due reminder notification** — the only notification: if a flatmate owes you money, tap **Remind / মনে করান** on that due line and their phone gets one push ("Shouvik তোমার কাছে ৳১০০ পাবে"). Nothing is ever sent automatically. Each person turns notifications on in More → Your account; the same pair can be reminded at most once an hour. Needs the `VAPID_*` environment variables (see below); without them the feature is hidden.
 
 ## Tech stack
 
 - **Next.js (App Router) + TypeScript + React**
 - **PostgreSQL** via `DATABASE_URL` (Neon, Supabase, or Vercel Postgres) — tables are created automatically on first run
 - Passwords hashed with scrypt; secure httpOnly session cookies
-- No heavy dependencies: `next`, `react`, `pg`
+- No heavy dependencies: `next`, `react`, `pg`, and server-only `web-push` (never shipped to the browser)
 
 ## Run on your computer
 
@@ -42,6 +44,7 @@ Environment variables (see `.env.example`):
 |---|---|
 | `DATABASE_URL` | Postgres connection string. Leave empty only for local testing — then data is kept in `data/local-db.json` on your computer. **Never leave it empty on Vercel.** |
 | `ADMIN_EMAIL` | The main manager email (original flat only; new flats' creators are their own main managers). The main manager creates his account and logs in with this exact email — no admin code needed. Nobody else can claim the main manager account. Member names are never shown to logged-out visitors; names appear only after a correct flat invite code. |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Web Push keys for the manual due-reminder notification. Generate once with `npx web-push generate-vapid-keys`; subject is a `mailto:` address. The private key is a server secret — never commit it. Without all three, notifications are unavailable and Remind buttons are hidden. |
 
 ### First-time setup
 

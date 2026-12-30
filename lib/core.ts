@@ -41,6 +41,14 @@ export type Session = {
    *  session is looking at now (memberId = membership in that flat). */
   accountId?: string; activeFlatId?: string;
 };
+/** One device's Web Push subscription (browser endpoint + keys).
+ *  Stored per account, never sent to any client. */
+export type PushSubscriptionRecord = {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  createdAt: string;
+};
+
 /** One login identity. The same email + password works in every flat
  *  the person belongs to; each flat keeps its own member record/role. */
 export type Account = {
@@ -53,6 +61,16 @@ export type Account = {
   bkashNumber?: string | null; nagadNumber?: string | null;
   /** Flat to open first at login: the last flat this account used. */
   lastFlatId?: string | null;
+  /** Devices that turned notifications on for this account. Only
+   *  used for the manual due reminder — nothing is sent automatically. */
+  pushSubscriptions?: PushSubscriptionRecord[];
+};
+
+/** Last manual due reminder for one receiver→debtor pair in one flat,
+ *  so the same pair can be reminded at most once an hour. */
+export type RemindRecord = {
+  flatId: string; receiverMemberId: string; debtorMemberId: string;
+  at: string;
 };
 
 /** One separate flat group. Its members/records never mix with another flat. */
@@ -65,6 +83,8 @@ export type Flat = {
 };
 export type State = {
   groups: Flat[]; sessions: Session[]; accounts?: Account[];
+  /** Manual due-reminder rate limit (see RemindRecord). */
+  remindLog?: RemindRecord[];
   /** Marker for the one-time fresh-start reset. Absent in older data. */
   resetEpoch?: string;
   /** Marker for the one-time move into separate flat groups. */
@@ -87,6 +107,8 @@ const BAD_CODE = "This code is not working. Ask manager for the new flat invite 
 const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
 const toEnglishDigits = (v: string): string =>
   v.replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+const toBanglaDigits = (v: string): string =>
+  v.replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]);
 
 /**
  * One-time migration into separate flat groups (2026-12-30): old saved
@@ -388,6 +410,159 @@ export function whoWillPayWhom(state: Flat): DueLine[] {
     if (creditors[j].amt === 0) j++;
   }
   return lines;
+}
+
+/* ---------- Manual due-reminder push notifications ----------
+   The ONLY notification in the app: a flatmate who is owed money taps
+   Remind on that due line, and the debtor's phone gets one push.
+   Nothing is ever sent automatically (no purchase/payment pushes).
+   Sending itself lives in lib/push.ts (web-push, server only); here
+   is the pure logic so tests can inject a mock sender. */
+
+export const REMIND_COOLDOWN_MS = 60 * 60 * 1000; // same pair: 1 per hour
+const MAX_PUSH_SUBSCRIPTIONS = 10; // devices per account, oldest dropped
+
+export type PushPayload = { title: string; body: string; url: string; tag: string };
+export type PushSendResult = { sent: number; goneEndpoints: string[] };
+export type PushSender = (
+  subscriptions: PushSubscriptionRecord[], payload: PushPayload,
+) => Promise<PushSendResult>;
+
+/** A checked, ready-to-send reminder (rate limit already recorded). */
+export type RemindJob = {
+  flatId: string; receiverMemberId: string; debtorMemberId: string;
+  debtorName: string; targetAccountId: string; at: string;
+  subscriptions: PushSubscriptionRecord[]; payload: PushPayload;
+};
+
+const BASE64URL = /^[A-Za-z0-9_-]+={0,2}$/;
+/** Validate a browser PushSubscription JSON. Throws easy words. */
+export function cleanPushSubscription(raw: unknown): PushSubscriptionRecord {
+  const bad = () => fail("Notifications could not be turned on. Please try again.");
+  const sub = (raw ?? {}) as Record<string, unknown>;
+  const endpoint = clean(sub.endpoint, 2000);
+  const keys = (sub.keys ?? {}) as Record<string, unknown>;
+  const p256dh = clean(keys.p256dh, 200);
+  const auth = clean(keys.auth, 100);
+  let url: URL;
+  try { url = new URL(endpoint); } catch { return bad(); }
+  if (url.protocol !== "https:" || !p256dh || !auth ||
+      !BASE64URL.test(p256dh) || !BASE64URL.test(auth)) return bad();
+  // Real browser keys: p256dh is a 65-byte EC point, auth is 16 bytes.
+  // Anything else can never receive a push, so refuse it at save time.
+  try {
+    if (Buffer.from(p256dh, "base64url").length !== 65 ||
+        Buffer.from(auth, "base64url").length !== 16) return bad();
+  } catch { return bad(); }
+  return { endpoint, keys: { p256dh, auth }, createdAt: nowISO() };
+}
+
+/**
+ * Check a Remind tap and record the rate limit. The actor must really
+ * be the receiver of a current due from the target in the actor's
+ * active flat — the amount always comes from the server's own due
+ * calculation, never from the browser. Throws easy words when the
+ * reminder cannot be sent (no due, too soon, debtor has no device
+ * with notifications on, push not configured). On success the caller
+ * sends job.subscriptions job.payload, then calls finishRemind.
+ */
+export function prepareRemind(
+  root: State, actorId: string | null, targetMemberId: string,
+  opts: { pushAvailable: boolean; now?: Date },
+): RemindJob {
+  migrateToGroups(root);
+  migrateAccounts(root);
+  const flat = flatOfMember(root, actorId);
+  if (!flat) fail("Please log in first.");
+  const state = flat as Flat;
+  const actor = requireMember(state, actorId);
+  if (actor.mustChangePassword) fail("Please set a new password first.");
+  if (!opts.pushAvailable)
+    fail("Notifications are not ready yet. Please try again later.");
+  const target = state.members.find(
+    (m) => m.id === clean(targetMemberId) && m.active);
+  if (!target || target.id === actor.id)
+    fail("You can remind only a flatmate who has due money to you.");
+  const debtor = target as Member;
+  const line = whoWillPayWhom(state).find(
+    (d) => d.fromId === debtor.id && d.toId === actor.id);
+  if (!line || line.amountCents <= 0)
+    fail(`${debtor.name} has no due to you.`);
+  const now = opts.now ?? new Date();
+  // Keep the log small: yesterday's reminders no longer matter.
+  root.remindLog = (root.remindLog ?? []).filter(
+    (r) => now.getTime() - new Date(r.at).getTime() < 24 * 3600 * 1000);
+  const last = root.remindLog.find((r) =>
+    r.flatId === state.id && r.receiverMemberId === actor.id &&
+    r.debtorMemberId === debtor.id);
+  if (last) {
+    const waitMs = REMIND_COOLDOWN_MS - (now.getTime() - new Date(last.at).getTime());
+    if (waitMs > 0) {
+      const mins = Math.max(1, Math.ceil(waitMs / 60000));
+      fail(`Please wait. You reminded ${debtor.name} a short time ago. You can remind again in ${mins} minutes.`);
+    }
+  }
+  const targetAccount = accountOfMember(root, debtor);
+  const subscriptions = targetAccount?.pushSubscriptions ?? [];
+  if (!targetAccount || subscriptions.length === 0)
+    fail(`${debtor.name} has not turned on notifications yet. Ask ${debtor.name} to turn it on in More → Your account.`);
+  const at = now.toISOString();
+  root.remindLog = [
+    ...root.remindLog.filter((r) => r !== last),
+    { flatId: state.id, receiverMemberId: actor.id, debtorMemberId: debtor.id, at },
+  ];
+  return {
+    flatId: state.id, receiverMemberId: actor.id, debtorMemberId: debtor.id,
+    debtorName: debtor.name, targetAccountId: targetAccount.id, at,
+    subscriptions: subscriptions.map((s) => ({ ...s, keys: { ...s.keys } })),
+    payload: {
+      title: "Flat Manager",
+      // Bangla by default (the app default), Bangla digits, flat name.
+      body: `${actor.name} তোমার কাছে ${toBanglaDigits(money(line.amountCents))} পাবে। (${state.name})`,
+      url: "/?section=due",
+      tag: `due-reminder-${state.id}-${actor.id}-${debtor.id}`,
+    },
+  };
+}
+
+/**
+ * After sending: drop dead subscriptions (push service said 404/410)
+ * from the debtor's account. If nothing was delivered at all, also
+ * undo the rate-limit record so the receiver can try again.
+ */
+export function finishRemind(root: State, job: RemindJob, result: PushSendResult): void {
+  if (result.goneEndpoints.length) {
+    const account = (root.accounts ?? []).find((a) => a.id === job.targetAccountId);
+    if (account?.pushSubscriptions)
+      account.pushSubscriptions = account.pushSubscriptions.filter(
+        (s) => !result.goneEndpoints.includes(s.endpoint));
+  }
+  if (result.sent === 0)
+    root.remindLog = (root.remindLog ?? []).filter((r) =>
+      !(r.flatId === job.flatId && r.receiverMemberId === job.receiverMemberId &&
+        r.debtorMemberId === job.debtorMemberId && r.at === job.at));
+}
+
+/**
+ * Whole reminder in one call, with the sender injected (tests pass a
+ * mock; the API route splits prepare/send/finish across its locked
+ * transactions so the database lock is never held while sending).
+ */
+export async function deliverDueReminder(
+  root: State, actorId: string | null, targetMemberId: string,
+  sender: PushSender, opts: { pushAvailable: boolean; now?: Date },
+): Promise<{ message: string; sent: number }> {
+  const job = prepareRemind(root, actorId, targetMemberId, opts);
+  let result: PushSendResult;
+  try {
+    result = await sender(job.subscriptions, job.payload);
+  } catch {
+    result = { sent: 0, goneEndpoints: [] };
+  }
+  finishRemind(root, job, result);
+  if (result.sent === 0)
+    fail("Reminder could not be sent. Please try again.");
+  return { message: `Reminder sent to ${job.debtorName}.`, sent: result.sent };
 }
 
 export function calendarMonth(state: Flat, year: number, month: number) {
@@ -816,6 +991,38 @@ export function applyAction(
     }
     addHistory(state, actor.id, `${actor.name} saved his bKash / Nagad numbers.`);
     return { message: "bKash / Nagad numbers saved." };
+  }
+
+  if (action === "savePushSubscription") {
+    // Own account only: this device will get due reminders for the
+    // logged-in account. The same device endpoint is removed from
+    // any other account first, so a shared phone never receives the
+    // previous person's reminders.
+    const account = accountOfMember(root, actor);
+    if (!account) fail("Please log in first.");
+    const sub = cleanPushSubscription(args.subscription);
+    for (const a of root.accounts ?? [])
+      if (a.id !== (account as Account).id && a.pushSubscriptions)
+        a.pushSubscriptions = a.pushSubscriptions.filter(
+          (s) => s.endpoint !== sub.endpoint);
+    const mine = ((account as Account).pushSubscriptions ?? [])
+      .filter((s) => s.endpoint !== sub.endpoint);
+    (account as Account).pushSubscriptions =
+      [...mine, sub].slice(-MAX_PUSH_SUBSCRIPTIONS);
+    return { message: "Notifications are on. Flatmates can remind you about due money." };
+  }
+
+  if (action === "removePushSubscription") {
+    // Own account only: naming someone else's endpoint removes
+    // nothing from their account.
+    const account = accountOfMember(root, actor);
+    if (!account) fail("Please log in first.");
+    const endpoint = clean(args.endpoint, 2000);
+    if ((account as Account).pushSubscriptions)
+      (account as Account).pushSubscriptions =
+        (account as Account).pushSubscriptions!.filter(
+          (s) => s.endpoint !== endpoint);
+    return { message: "Notifications are off on this device." };
   }
 
   if (action === "resetPassword") {
@@ -1520,7 +1727,10 @@ export function buildBackupCsv(root: State, actorId: string | null): string {
 
 /** Safe view for the browser: only the member's own flat, never password
  *  hashes or other people's emails. Logged out: no flat data at all. */
-export function publicView(root: State, me: Member | null) {
+export function publicView(
+  root: State, me: Member | null,
+  opts: { vapidPublicKey?: string | null } = {},
+) {
   migrateToGroups(root);
   migrateAccounts(root);
   pruneHistory(root);
@@ -1549,6 +1759,11 @@ export function publicView(root: State, me: Member | null) {
       ...numbersOf(m),
     })),
     adminNeedsSetup,
+    // Web Push public key (public by design; the private key never
+    // leaves the server). Null when push is not configured, so the
+    // app hides the Remind buttons and shows notifications as
+    // not ready instead of breaking.
+    pushPublicKey: opts.vapidPublicKey ?? null,
     flatName: flat.name,
     flatId: flat.id,
     // Flats this one account belongs to, for the Switch flat menu.

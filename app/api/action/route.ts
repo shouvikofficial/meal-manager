@@ -1,14 +1,51 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { mutate } from "@/lib/store";
-import { applyAction, memberForToken, publicView, AppError } from "@/lib/core";
+import {
+  applyAction, memberForToken, publicView, AppError,
+  prepareRemind, finishRemind,
+} from "@/lib/core";
+import { pushConfigured, sendPushNotifications, vapidPublicKey } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const token = (await cookies()).get("mm_session")?.value ?? null;
+  const viewOf = (state: Parameters<typeof publicView>[0], me: Parameters<typeof publicView>[1]) =>
+    publicView(state, me, { vapidPublicKey: vapidPublicKey() });
   try {
+    // Manual due reminder: check + record the rate limit inside the
+    // locked transaction, send the push OUTSIDE it (never hold the
+    // database lock while talking to push services), then prune
+    // dead subscriptions / undo the rate limit if nothing delivered.
+    if (body.action === "remindDue") {
+      const job = await mutate((state) => {
+        const me = memberForToken(state, token);
+        return prepareRemind(state, me?.id ?? null, String(body.args?.targetId ?? ""), {
+          pushAvailable: pushConfigured(),
+        });
+      });
+      let result = { sent: 0, goneEndpoints: [] as string[] };
+      try {
+        result = await sendPushNotifications(job.subscriptions, job.payload);
+      } catch (e) {
+        console.error(e);
+      }
+      const view = await mutate((state) => {
+        finishRemind(state, job, result);
+        return viewOf(state, memberForToken(state, token));
+      });
+      if (result.sent === 0)
+        return NextResponse.json(
+          { ok: false, message: "Reminder could not be sent. Please try again.", view },
+          { status: 400 },
+        );
+      return NextResponse.json({
+        ok: true, message: `Reminder sent to ${job.debtorName}.`, view,
+      });
+    }
+
     const result = await mutate((state) => {
       const me = memberForToken(state, token);
       const out = applyAction(state, me?.id ?? null, String(body.action ?? ""), body.args ?? {}, {
@@ -18,7 +55,7 @@ export async function POST(req: Request) {
         sessionToken: token,
       });
       const meAfter = out.sessionToken ? memberForToken(state, out.sessionToken) : me;
-      return { ...out, view: publicView(state, body.action === "logout" ? null : meAfter) };
+      return { ...out, view: viewOf(state, body.action === "logout" ? null : meAfter) };
     });
     const res = NextResponse.json({
       ok: true, message: result.message, view: result.view,

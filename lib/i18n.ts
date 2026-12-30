@@ -581,6 +581,41 @@ export const BN: Record<string, string> = {
   "Change password": "পাসওয়ার্ড বদলান",
   "Current password": "বর্তমান পাসওয়ার্ড",
   "Write your current password": "আপনার বর্তমান পাসওয়ার্ড লিখুন",
+
+  // notifications (manual due reminder only)
+  "Notifications": "নোটিফিকেশন",
+  "On — flatmates can remind you about due money":
+    "চালু — বাকির মনে করানো পাবেন",
+  "Off — turn on to get due reminders":
+    "বন্ধ — বাকির মনে করানো পেতে চালু করুন",
+  "Checking…": "দেখা হচ্ছে…",
+  "Blocked — allow notifications for this app in your browser settings":
+    "বন্ধ করা আছে — ব্রাউজারের সেটিংস থেকে এই অ্যাপের নোটিফিকেশন অনুমতি দিন",
+  "Not ready yet. Please try again later.":
+    "এখনো তৈরি নয়। পরে আবার চেষ্টা করুন।",
+  "This browser cannot show notifications. Try Chrome.":
+    "এই ব্রাউজারে নোটিফিকেশন দেখা যাবে না। Chrome ব্যবহার করুন।",
+  "On iPhone, first add Flat Manager to your Home Screen, then turn this on.":
+    "iPhone-এ প্রথমে Flat Manager হোম স্ক্রিনে যোগ করুন, তারপর এটি চালু করুন।",
+  "Turn notifications on": "নোটিফিকেশন চালু করুন",
+  "Turn notifications off": "নোটিফিকেশন বন্ধ করুন",
+  "Notifications could not be turned on. Please try again.":
+    "নোটিফিকেশন চালু করা যায়নি। আবার চেষ্টা করুন।",
+  "Remind": "মনে করান",
+  "Remind {name} about the due money":
+    "{name}-কে বাকি টাকার কথা মনে করিয়ে দিন",
+
+  // install prompt (PWA)
+  "Install the Flat Manager app": "Flat Manager অ্যাপটি ইনস্টল করুন",
+  "One tap from your Home Screen. Fast, and works without internet too.":
+    "হোম স্ক্রিন থেকে এক ট্যাপেই খুলবে। দ্রুত, ইন্টারনেট ছাড়াও চলবে।",
+  "Install app": "অ্যাপ ইনস্টল করুন",
+  "Skip": "পরে করব",
+  "Close install message": "ইনস্টলের বার্তা বন্ধ করুন",
+  "Tap the Share button below": "নিচের Share বাটনে ট্যাপ করুন",
+  "Tap “Add to Home Screen”": "“Add to Home Screen”-এ ট্যাপ করুন",
+  "Tap “Add” — done!": "“Add”-এ ট্যাপ করুন — হয়ে গেল!",
+  "Okay": "ঠিক আছে",
 };
 
 /* Server messages (easy English from lib/core.ts) shown as toasts.
@@ -689,6 +724,18 @@ const SERVER_EXACT: Record<string, string> = {
     "আপনি নিজের ম্যানেজার ভূমিকা সরাতে পারবেন না। অন্য ম্যানেজারকে জিজ্ঞেস করুন।",
   "You cannot remove yourself.": "আপনি নিজেকে সরাতে পারবেন না।",
   "Your current password is not correct.": "আপনার বর্তমান পাসওয়ার্ড সঠিক নয়।",
+  "Notifications are on. Flatmates can remind you about due money.":
+    "নোটিফিকেশন চালু হয়েছে। ফ্ল্যাটমেটরা বাকি টাকার কথা মনে করিয়ে দিতে পারবে।",
+  "Notifications are off on this device.":
+    "এই ডিভাইসে নোটিফিকেশন বন্ধ হয়েছে।",
+  "Notifications could not be turned on. Please try again.":
+    "নোটিফিকেশন চালু করা যায়নি। আবার চেষ্টা করুন।",
+  "Notifications are not ready yet. Please try again later.":
+    "নোটিফিকেশন এখনো তৈরি নয়। পরে আবার চেষ্টা করুন।",
+  "Reminder could not be sent. Please try again.":
+    "মনে করানো পাঠানো যায়নি। আবার চেষ্টা করুন।",
+  "You can remind only a flatmate who has due money to you.":
+    "শুধু যার কাছে আপনার বাকি টাকা আছে, তাকেই মনে করাতে পারবেন।",
 };
 
 const SERVER_PATTERNS: [RegExp, string][] = [
@@ -722,6 +769,12 @@ const SERVER_PATTERNS: [RegExp, string][] = [
     "সঠিক $1 নম্বর লিখুন, যেমন 01712345678। অথবা খালি রাখুন।"],
   [/^This backup file is not correct\..*$/,
     "এই ব্যাকআপ ফাইল সঠিক নয়। সঠিক Flat Manager ব্যাকআপ ফাইল বেছে নিন।"],
+  [/^Reminder sent to (.+)\.$/, "$1-কে মনে করিয়ে দেওয়া হয়েছে।"],
+  [/^(.+) has no due to you\.$/, "আপনার কাছে $1-এর বাকি নেই।"],
+  [/^(.+) has not turned on notifications yet\. Ask .+ to turn it on in More → Your account\.$/,
+    "$1 এখনো নোটিফিকেশন চালু করেনি। তাকে আরও → আপনার অ্যাকাউন্ট থেকে চালু করতে বলুন।"],
+  [/^Please wait\. You reminded (.+) a short time ago\. You can remind again in (\d+) minutes\.$/,
+    "একটু অপেক্ষা করুন। আপনি কিছুক্ষণ আগে $1-কে মনে করিয়েছেন। $2 মিনিট পর আবার মনে করাতে পারবেন।"],
 ];
 
 export function translateServerMessage(message: string, lang: Lang): string {

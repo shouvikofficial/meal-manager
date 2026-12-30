@@ -4,8 +4,11 @@
    network-first, so the app can never stay stale forever.
    Offline: the shell and static assets come from cache, and the last
    successful /api/state answer (this device only) is shown read-only
-   with an offline banner. Writes are never cached or queued. */
-const VERSION = "flat-manager-v2-2026-12-30";
+   with an offline banner. Writes are never cached or queued.
+   Push: only the manual due reminder — a flatmate who is owed money
+   taps Remind and this device shows one notification. Tapping it
+   opens the Due page. Nothing is ever pushed automatically. */
+const VERSION = "flat-manager-v3-2026-12-30";
 const SHELL_CACHE = VERSION + "-shell";
 const STATE_CACHE = VERSION + "-state";
 const SHELL = ["/", "/manifest.webmanifest", "/logo.svg"];
@@ -26,6 +29,37 @@ self.addEventListener("activate", (event) => {
         .map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+/* Manual due reminder push (the only push this app sends). */
+self.addEventListener("push", (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { /* keep defaults */ }
+  const title = data.title || "Flat Manager";
+  event.waitUntil(self.registration.showNotification(title, {
+    body: data.body || "",
+    icon: "/logo.svg",
+    badge: "/logo.svg",
+    tag: data.tag || "due-reminder",
+    data: { url: data.url || "/?section=due" },
+  }));
+});
+
+/* Tap on the reminder: open the app on the Due page. */
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/?section=due";
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin === self.location.origin) {
+        await client.focus();
+        client.postMessage({ type: "open-section", section: "due" });
+        return;
+      }
+    }
+    await self.clients.openWindow(url);
+  })());
 });
 
 /* Logout: forget the saved flat information on this device. */

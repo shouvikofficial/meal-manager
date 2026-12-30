@@ -4,6 +4,7 @@ import {
   pruneHistory, memberForToken, publicView, AppError,
   applyOneTimeReset, RESET_EPOCH, buildBackupCsv, buildBackupJson, parseBackup,
   migrateToGroups, GROUPS_EPOCH, migrateAccounts, ACCOUNTS_EPOCH, membershipsOf,
+  deliverDueReminder, prepareRemind,
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
@@ -1203,6 +1204,157 @@ ok("history older than 2 months removed; money data stays");
     { email: "bn@example.com", password: toBanglaDigits(madeBn.resetCode) }, SETUP);
   assert(loginBn.sessionToken, "reset code with Bangla digits works");
   ok("Bangla digits: amounts/counts/server messages in bn, en unchanged; price, payment, phone, invite and reset codes accept Bangla digits and store English digits");
+}
+
+// Manual due-reminder push: only the receiver can remind, only about a
+// real current due, at most once an hour per pair. Sender is a mock.
+{
+  const n = seedState();
+  const [nShouvik, nShihan, nSiam] = n.groups[0].members;
+  applyAction(n, null, "createAccount",
+    { memberId: nShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(n, null, "createAccount",
+    { memberId: nShihan.id, email: "shihan@example.com", password: "secret1", code: n.groups[0].inviteCode }, SETUP);
+  applyAction(n, null, "createAccount",
+    { memberId: nSiam.id, email: "siam@example.com", password: "secret1", code: n.groups[0].inviteCode }, SETUP);
+  const sub = (id) => ({
+    endpoint: `https://push.example.com/${id}`,
+    keys: {
+      p256dh: Buffer.alloc(65, 7).toString("base64url"),
+      auth: Buffer.alloc(16, 3).toString("base64url"),
+    },
+  });
+  const sent = [];
+  const mockSender = async (subs, payload) => {
+    sent.push({ subs, payload });
+    return { sent: subs.length, goneEndpoints: [] };
+  };
+  const throwsAsync = async (fn, part) => {
+    try { await fn(); } catch (e) {
+      assert(e instanceof AppError && e.message.includes(part),
+        `expected "${part}", got "${e.message}"`);
+      return;
+    }
+    assert.fail(`expected error containing "${part}"`);
+  };
+
+  // No due yet: even the future receiver cannot remind.
+  await throwsAsync(
+    () => deliverDueReminder(n, nShouvik.id, nShihan.id, mockSender, { pushAvailable: true }),
+    "has no due to you");
+  // Shouvik buys ৳400 split by 4: Shihan/Siam/Kamal each owe him ৳100.
+  applyAction(n, nShouvik.id, "addExpense",
+    { product: "Rice", price: 400, date: "2026-12-30" }, SETUP);
+  // Non-receiver cannot remind (Siam is owed nothing by Shihan).
+  await throwsAsync(
+    () => deliverDueReminder(n, nSiam.id, nShihan.id, mockSender, { pushAvailable: true }),
+    "has no due to you");
+  // Debtor cannot remind the receiver back; nobody reminds himself.
+  await throwsAsync(
+    () => deliverDueReminder(n, nShihan.id, nShouvik.id, mockSender, { pushAvailable: true }),
+    "has no due to you");
+  await throwsAsync(
+    () => deliverDueReminder(n, nShouvik.id, nShouvik.id, mockSender, { pushAvailable: true }),
+    "only a flatmate who has due money to you");
+  // Logged out cannot remind; push not configured is graceful.
+  await throwsAsync(
+    () => deliverDueReminder(n, null, nShihan.id, mockSender, { pushAvailable: true }),
+    "Please log in first");
+  await throwsAsync(
+    () => deliverDueReminder(n, nShouvik.id, nShihan.id, mockSender, { pushAvailable: false }),
+    "not ready yet");
+  // Debtor has no device with notifications on: clear message, and
+  // the failed try must NOT start the one-hour wait.
+  await throwsAsync(
+    () => deliverDueReminder(n, nShouvik.id, nShihan.id, mockSender, { pushAvailable: true }),
+    "has not turned on notifications yet");
+  assert.equal(sent.length, 0, "nothing sent without a subscription");
+
+  // Subscription save: own account only, deduped, validated.
+  throws(() => applyAction(n, null, "savePushSubscription", { subscription: sub("x") }, SETUP),
+    "Please log in first");
+  throws(() => applyAction(n, nShihan.id, "savePushSubscription",
+    { subscription: { endpoint: "http://insecure.example.com/x", keys: sub("x").keys } }, SETUP),
+    "could not be turned on");
+  applyAction(n, nShihan.id, "savePushSubscription", { subscription: sub("shihan-phone") }, SETUP);
+  applyAction(n, nShihan.id, "savePushSubscription", { subscription: sub("shihan-phone") }, SETUP);
+  const shihanAccount = n.accounts.find((a) => a.email === "shihan@example.com");
+  assert.equal(shihanAccount.pushSubscriptions.length, 1, "same device deduped");
+  // Another account cannot remove Shihan's subscription.
+  applyAction(n, nSiam.id, "removePushSubscription",
+    { endpoint: sub("shihan-phone").endpoint }, SETUP);
+  assert.equal(shihanAccount.pushSubscriptions.length, 1,
+    "remove by another account removes nothing");
+  // Subscriptions never leak into the public view or a backup.
+  assert(!JSON.stringify(publicView(n, nShouvik)).includes("push.example.com"));
+  assert(!buildBackupJson(n, nShouvik.id).includes("push.example.com"));
+  assert.equal(publicView(n, nShouvik, { vapidPublicKey: "PUBKEY" }).pushPublicKey, "PUBKEY");
+  assert.equal(publicView(n, nShouvik).pushPublicKey, null);
+  assert(!("pushPublicKey" in publicView(n, null)), "logged-out view stays minimal");
+
+  // Happy path: receiver reminds, mock sender gets debtor's device
+  // and an easy Bangla body with the current due + flat name.
+  const t0 = new Date("2026-12-30T10:00:00Z");
+  const res = await deliverDueReminder(n, nShouvik.id, nShihan.id, mockSender,
+    { pushAvailable: true, now: t0 });
+  assert.equal(res.message, "Reminder sent to Shihan.");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].subs.length, 1);
+  assert.equal(sent[0].subs[0].endpoint, sub("shihan-phone").endpoint);
+  assert.equal(sent[0].payload.title, "Flat Manager");
+  assert(sent[0].payload.body.includes("Shouvik তোমার কাছে ৳১০০ পাবে"),
+    `Bangla body with due: ${sent[0].payload.body}`);
+  assert(sent[0].payload.body.includes(n.groups[0].name), "flat name in body");
+  assert.equal(sent[0].payload.url, "/?section=due");
+  // Rate limit: same pair again within the hour is refused...
+  await throwsAsync(
+    () => deliverDueReminder(n, nShouvik.id, nShihan.id, mockSender,
+      { pushAvailable: true, now: new Date(t0.getTime() + 30 * 60000) }),
+    "Please wait");
+  assert.equal(sent.length, 1, "rate-limited remind sends nothing");
+  // ...but a different debtor pair is fine, and after an hour so is this pair.
+  applyAction(n, nSiam.id, "savePushSubscription", { subscription: sub("siam-phone") }, SETUP);
+  await deliverDueReminder(n, nShouvik.id, nSiam.id, mockSender,
+    { pushAvailable: true, now: new Date(t0.getTime() + 30 * 60000) });
+  await deliverDueReminder(n, nShouvik.id, nShihan.id, mockSender,
+    { pushAvailable: true, now: new Date(t0.getTime() + 61 * 60000) });
+  assert.equal(sent.length, 3);
+
+  // Dead device (404/410): subscription pruned, wait undone.
+  const goneSender = async (subs) => ({ sent: 0, goneEndpoints: subs.map((s) => s.endpoint) });
+  await throwsAsync(
+    () => deliverDueReminder(n, nShouvik.id, nShihan.id, goneSender,
+      { pushAvailable: true, now: new Date(t0.getTime() + 122 * 60000) }),
+    "could not be sent");
+  assert.equal(shihanAccount.pushSubscriptions.length, 0, "dead subscription pruned");
+  await throwsAsync(
+    () => deliverDueReminder(n, nShouvik.id, nShihan.id, mockSender,
+      { pushAvailable: true, now: new Date(t0.getTime() + 123 * 60000) }),
+    "has not turned on notifications yet");
+
+  // Own remove works; same endpoint saved by another account moves.
+  applyAction(n, nShihan.id, "savePushSubscription", { subscription: sub("shared") }, SETUP);
+  applyAction(n, nSiam.id, "savePushSubscription", { subscription: sub("shared") }, SETUP);
+  assert(!shihanAccount.pushSubscriptions.some((s) => s.endpoint === sub("shared").endpoint),
+    "shared device endpoint moves to the new account");
+  const siamAccount = n.accounts.find((a) => a.email === "siam@example.com");
+  applyAction(n, nSiam.id, "removePushSubscription",
+    { endpoint: sub("shared").endpoint }, SETUP);
+  assert(!siamAccount.pushSubscriptions.some((s) => s.endpoint === sub("shared").endpoint),
+    "own remove works");
+  // prepareRemind alone also enforces everything (route path).
+  throws(() => prepareRemind(n, nSiam.id, nShihan.id, { pushAvailable: true }),
+    "has no due to you");
+  // Server messages translate to Bangla.
+  assert.equal(translateServerMessage("Reminder sent to Shihan.", "bn"),
+    "Shihan-কে মনে করিয়ে দেওয়া হয়েছে।");
+  assert(translateServerMessage(
+    "Shihan has not turned on notifications yet. Ask Shihan to turn it on in More → Your account.", "bn")
+    .includes("নোটিফিকেশন চালু করেনি"));
+  assert(translateServerMessage(
+    "Please wait. You reminded Shihan a short time ago. You can remind again in 30 minutes.", "bn")
+    .includes("৩০ মিনিট"));
+  ok("due reminder push: receiver-only, real due, 1/hour per pair, own-account subscriptions, dead-device pruning, Bangla body/toasts");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

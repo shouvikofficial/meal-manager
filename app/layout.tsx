@@ -6,9 +6,14 @@ export const metadata: Metadata = {
   description: "Flat money manager for flatmates. Add what you bought, split equally, see who will pay whom.",
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: [{ url: "/logo.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/logo.svg", type: "image/svg+xml" }],
+    icon: [
+      { url: "/api/icon/192", type: "image/png", sizes: "192x192" },
+      { url: "/logo.svg", type: "image/svg+xml" },
+    ],
+    // iPhone Home Screen icon must be PNG.
+    apple: [{ url: "/api/icon/180", type: "image/png", sizes: "180x180" }],
   },
+  appleWebApp: { capable: true, title: "Flat Manager", statusBarStyle: "default" },
 };
 
 export const viewport = {

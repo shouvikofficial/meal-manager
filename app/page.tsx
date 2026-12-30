@@ -96,6 +96,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   copy: <><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5" /></>,
   more: <><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></>,
   wifiOff: <><path d="m3 3 18 18" /><path d="M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 3.2-2.2M12 20h.01M19 13a10 10 0 0 0-8.5-3.4" /></>,
+  share: <><path d="M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5" /><path d="M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
@@ -177,6 +178,112 @@ function LangToggle({ lang, setLang, className }: any) {
   );
 }
 
+/* Install prompt: in a browser (not installed) invite the user to
+   install the real app. Chrome/Android/desktop: the deferred
+   beforeinstallprompt does a real install. iPhone: easy Add to
+   Home Screen steps (no install API there). Big Install button,
+   small Skip; Skip/X hides it for ~3 days, then it may show again.
+   Never shown when already installed / running standalone. */
+const INSTALL_DISMISSED_KEY = "flat-manager-install-dismissed-at";
+const INSTALL_DONE_KEY = "flat-manager-installed";
+const INSTALL_RESHOW_MS = 3 * 24 * 3600 * 1000;
+function InstallPrompt() {
+  const [deferred, setDeferred] = useState<any>(null);
+  const [ios, setIos] = useState(false);
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    const standalone = window.matchMedia("(display-mode: standalone)").matches ||
+      (navigator as any).standalone === true;
+    try {
+      if (standalone) { localStorage.setItem(INSTALL_DONE_KEY, "1"); return; }
+      if (localStorage.getItem(INSTALL_DONE_KEY)) return;
+      const dismissedAt = Number(localStorage.getItem(INSTALL_DISMISSED_KEY) ?? 0);
+      if (dismissedAt && Date.now() - dismissedAt < INSTALL_RESHOW_MS) return;
+    } catch { /* private mode: still offer install */ }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const reveal = () => {
+      if (!timer) timer = setTimeout(() => setShow(true), 900);
+    };
+    const ua = navigator.userAgent;
+    const isIos = /iphone|ipad|ipod/i.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (isIos) { setIos(true); reveal(); }
+    const onBeforeInstall = (e: any) => {
+      e.preventDefault(); // we show our own card instead
+      setDeferred(e);
+      reveal();
+    };
+    const onInstalled = () => {
+      try { localStorage.setItem(INSTALL_DONE_KEY, "1"); } catch { /* ignore */ }
+      setDeferred(null);
+      setShow(false);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  const dismiss = useCallback(() => {
+    try { localStorage.setItem(INSTALL_DISMISSED_KEY, String(Date.now())); }
+    catch { /* ignore */ }
+    setShow(false);
+  }, []);
+  const install = async () => {
+    if (!deferred) return;
+    const promptEvent = deferred;
+    setDeferred(null);
+    setShow(false);
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice?.outcome === "accepted") {
+        try { localStorage.setItem(INSTALL_DONE_KEY, "1"); } catch { /* ignore */ }
+      } else dismiss(); // cancelled the native box: ask again in ~3 days
+    } catch { dismiss(); }
+  };
+
+  if (!show || (!ios && !deferred)) return null;
+  return (
+    <div className="install-card" role="dialog" aria-label={t("Install the Flat Manager app")}>
+      <button type="button" className="install-close" onClick={dismiss}
+        aria-label={t("Close install message")} title={t("Close install message")}>
+        <Icon name="x" size={17} />
+      </button>
+      <div className="install-main">
+        <BrandMark size={54} />
+        <div className="install-text">
+          <b>{t("Install the Flat Manager app")}</b>
+          <span>{t("One tap from your Home Screen. Fast, and works without internet too.")}</span>
+        </div>
+      </div>
+      {ios && (
+        <ol className="install-steps">
+          <li><span className="install-step-ico"><Icon name="share" size={16} /></span>{t("Tap the Share button below")}</li>
+          <li><span className="install-step-num">{num(2)}</span>{t("Tap “Add to Home Screen”")}</li>
+          <li><span className="install-step-num">{num(3)}</span>{t("Tap “Add” — done!")}</li>
+        </ol>
+      )}
+      <div className="install-actions">
+        {ios
+          ? <button type="button" className="btn install-btn" onClick={dismiss}>
+              <Icon name="check" size={19} />{t("Okay")}
+            </button>
+          : <button type="button" className="btn install-btn" onClick={install}>
+              <Icon name="download" size={19} />{t("Install app")}
+            </button>}
+        <button type="button" className="install-skip" onClick={dismiss}>
+          {t("Skip")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function Page() {
   const [view, setView] = useState<View>(null);
   const [section, setSection] = useState("home");
@@ -245,6 +352,25 @@ export default function Page() {
     if (document.readyState === "complete") register();
     else window.addEventListener("load", register, { once: true });
   }, []);
+  /* Due-reminder notification tap opens /?section=due. Also handle
+     the service worker asking the already-open app to show Due. */
+  useEffect(() => {
+    try {
+      const wanted = new URLSearchParams(window.location.search).get("section");
+      if (wanted && NAV.some((n) => n.id === wanted)) {
+        setSection(wanted);
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    } catch { /* ignore */ }
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === "open-section" &&
+          NAV.some((n) => n.id === e.data.section))
+        setSection(e.data.section);
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
   useEffect(() => {
     const goOffline = () => setOffline(true);
     const goOnline = async () => {
@@ -266,10 +392,11 @@ export default function Page() {
     return () => clearTimeout(t);
   }, []);
 
-  const act = useCallback(async (action: string, args: any = {}): Promise<any> => {
+  const act = useCallback(async (action: string, args: any = {}, opts: any = {}): Promise<any> => {
     if (offline || !navigator.onLine) {
       setOffline(true);
-      show(t("No internet. Changes need internet — please try again when internet is back."), true);
+      if (!opts.silent)
+        show(t("No internet. Changes need internet — please try again when internet is back."), true);
       return false;
     }
     setBusy(true);
@@ -279,7 +406,10 @@ export default function Page() {
         body: JSON.stringify({ action, args }),
       });
       const data = await r.json();
-      if (!data.ok) { show(translateServerMessage(data.message, LANG), true); return false; }
+      if (!data.ok) {
+        if (!opts.silent) show(translateServerMessage(data.message, LANG), true);
+        return false;
+      }
       // After login / account creation always land on Home, whatever
       // section was open before logout.
       if (["login", "createAccount", "createFlat", "restoreAsNewFlat", "logout", "switchFlat", "joinAnotherFlat"].includes(action)) setSection("home");
@@ -287,12 +417,13 @@ export default function Page() {
         // Forget the saved flat information on this device.
         navigator.serviceWorker?.controller?.postMessage({ type: "clear-state" });
       }
-      setView(data.view);
-      show(translateServerMessage(data.message, LANG));
+      if (data.view) setView(data.view);
+      if (!opts.silent) show(translateServerMessage(data.message, LANG));
       return data;
     } catch {
       setOffline(true);
-      show(t("No internet. Changes need internet — please try again when internet is back."), true);
+      if (!opts.silent)
+        show(t("No internet. Changes need internet — please try again when internet is back."), true);
       return false;
     } finally { setBusy(false); }
   }, [offline]);
@@ -319,6 +450,7 @@ export default function Page() {
     <>
       {offline && <OfflineBanner />}
       <Auth view={view} act={act} busy={busy} lang={lang} setLang={setLang} />
+      <InstallPrompt />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
     </>
   );
@@ -326,6 +458,7 @@ export default function Page() {
     <>
       {offline && <OfflineBanner />}
       <SetNewPassword view={view} act={act} busy={busy} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />
+      <InstallPrompt />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
     </>
@@ -443,13 +576,14 @@ export default function Page() {
         {section === "monthly" && <Monthly view={view} name={name} />}
         {section === "history" && <History view={view} />}
         {section === "members" && <Members view={view} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
-        {section === "more" && <MorePage view={view} act={act} busy={busy} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />}
+        {section === "more" && <MorePage view={view} act={act} busy={busy} show={show} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />}
       </div></main>
 
       {flatDialog && (
         <FlatDialog key={flatDialog} view={view} act={act} busy={busy}
           mode={flatDialog} setMode={setFlatDialog} close={() => setFlatDialog(null)} />
       )}
+      <InstallPrompt />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
       {resetCodeFor && (
@@ -1003,7 +1137,112 @@ const payableOf = (view: any, line: any): number =>
 /* Your account lives on the More page: email + role, bKash/Nagad
    numbers, change password (dialog, so More stays one screen) and
    the red Log out with its confirmation. */
-function AccountCard({ view, act, busy, confirmLogout }: any) {
+/* Notifications toggle (More → Your account). The only notification
+   is the manual due reminder: a flatmate who is owed money taps
+   Remind and this device gets one push. Nothing automatic. */
+function urlBase64ToUint8Array(base64: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+function NotificationsRow({ view, act, busy, show }: any) {
+  // checking | on | off | blocked | unsupported | ios | unavailable
+  const [status, setStatus] = useState("checking");
+  const [working, setWorking] = useState(false);
+  const synced = useRef(false);
+  const publicKey: string | null = view.pushPublicKey ?? null;
+
+  const detect = useCallback(async () => {
+    if (!publicKey) { setStatus("unavailable"); return; }
+    const ua = navigator.userAgent;
+    const isIos = /iphone|ipad|ipod/i.test(ua) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const standalone = window.matchMedia("(display-mode: standalone)").matches ||
+      (navigator as any).standalone === true;
+    if (isIos && !standalone) { setStatus("ios"); return; }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) ||
+        !("Notification" in window)) { setStatus("unsupported"); return; }
+    if (Notification.permission === "denied") { setStatus("blocked"); return; }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub && Notification.permission === "granted") {
+        setStatus("on");
+        // Keep the server copy fresh (e.g. after logging in on this
+        // device as a different account) — silently, once.
+        if (!synced.current) {
+          synced.current = true;
+          act("savePushSubscription", { subscription: sub.toJSON() }, { silent: true });
+        }
+      } else setStatus("off");
+    } catch { setStatus("unsupported"); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publicKey]);
+  useEffect(() => { detect(); }, [detect]);
+
+  const turnOn = async () => {
+    setWorking(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setStatus(permission === "denied" ? "blocked" : "off");
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey as string) as BufferSource,
+      });
+      if (await act("savePushSubscription", { subscription: sub.toJSON() }))
+        setStatus("on");
+      else setStatus("off");
+    } catch {
+      show(t("Notifications could not be turned on. Please try again."), true);
+      setStatus("off");
+    } finally { setWorking(false); }
+  };
+  const turnOff = async () => {
+    setWorking(true);
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await act("removePushSubscription", { endpoint: sub.endpoint });
+        await sub.unsubscribe().catch(() => false);
+      }
+      setStatus("off");
+    } catch {
+      show(t("Notifications could not be turned on. Please try again."), true);
+    } finally { setWorking(false); }
+  };
+
+  const subText = status === "on" ? t("On — flatmates can remind you about due money")
+    : status === "off" ? t("Off — turn on to get due reminders")
+    : status === "blocked" ? t("Blocked — allow notifications for this app in your browser settings")
+    : status === "ios" ? t("On iPhone, first add Flat Manager to your Home Screen, then turn this on.")
+    : status === "unsupported" ? t("This browser cannot show notifications. Try Chrome.")
+    : status === "unavailable" ? t("Not ready yet. Please try again later.")
+    : t("Checking…");
+  const canToggle = status === "on" || status === "off";
+  return (
+    <div className="more-account-row notif-row">
+      <span className="more-account-row-ico"><Icon name="bell" size={20} /></span>
+      <span className="more-account-row-text">
+        <b>{t("Notifications")}</b>
+        <span>{subText}</span>
+      </span>
+      <button type="button" role="switch" aria-checked={status === "on"}
+        aria-label={t(status === "on" ? "Turn notifications off" : "Turn notifications on")}
+        className={"notif-switch" + (status === "on" ? " on" : "")}
+        disabled={!canToggle || working || busy}
+        onClick={status === "on" ? turnOff : turnOn}>
+        <span className="notif-switch-knob" />
+      </button>
+    </div>
+  );
+}
+
+function AccountCard({ view, act, busy, show, confirmLogout }: any) {
   const [showChangePw, setShowChangePw] = useState(false);
   const [bkashInput, setBkashInput] = useState(view.me.bkashNumber ?? "");
   const [nagadInput, setNagadInput] = useState(view.me.nagadNumber ?? "");
@@ -1119,6 +1358,7 @@ function AccountCard({ view, act, busy, confirmLogout }: any) {
         </div>
       )}
       <div className="more-account-menu">
+        <NotificationsRow view={view} act={act} busy={busy} show={show} />
         <button type="button" className="more-account-row" disabled={busy}
           onClick={() => setShowChangePw(true)}>
           <span className="more-account-row-ico"><Icon name="shield" size={20} /></span>
@@ -1167,7 +1407,7 @@ function AccountCard({ view, act, busy, confirmLogout }: any) {
   );
 }
 
-function MorePage({ view, act, busy, go, setFlatDialog, confirmLogout, lang, setLang }: any) {
+function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, lang, setLang }: any) {
   const role = view.me.isMainAdmin ? "Main manager" : view.me.isAdmin ? "Manager" : "Member";
   return (
     <div className="more-page">
@@ -1219,7 +1459,7 @@ function MorePage({ view, act, busy, go, setFlatDialog, confirmLogout, lang, set
         </button>
       </div>
 
-      <AccountCard view={view} act={act} busy={busy} confirmLogout={confirmLogout} />
+      <AccountCard view={view} act={act} busy={busy} show={show} confirmLogout={confirmLogout} />
     </div>
   );
 }
@@ -1282,7 +1522,7 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
         </div>
         {view.dues.length === 0 && <Empty icon="check" title={t("All settled")} text={t("Nobody has any due. Great — the flat money is fully clear.")} />}
         {[...myDues, ...view.dues.filter((d: any) => d.fromId !== view.me.id)].map((d: any, i: number) => (
-          <DueRow key={i} view={view} name={name} line={d} goPay={goPay} />
+          <DueRow key={i} view={view} name={name} line={d} goPay={goPay} act={act} busy={busy} />
         ))}
       </div>
       <div className="card">
@@ -1304,12 +1544,19 @@ function Home({ view, name, go, goPay, act, busy, askConfirm }: any) {
   );
 }
 
-function DueRow({ view, name, line, goPay }: any) {
+function DueRow({ view, name, line, goPay, act, busy }: any) {
   const waitingList = view.payments.filter((p: any) => p.status === "waiting" && p.fromId === line.fromId && p.toId === line.toId);
   const waiting = waitingOf(view, line);
   const payable = payableOf(view, line);
-  const canPay = line.fromId === view.me.id || view.me.isAdmin;
   const mine = line.fromId === view.me.id;
+  // I am owed this money: I can send one manual reminder push to the
+  // debtor (the only notification in the app). Hidden until push is
+  // configured on the server (pushPublicKey present).
+  const canRemind = line.toId === view.me.id && !mine && !!view.pushPublicKey && !!act;
+  // A manager who is also the receiver gets Remind, not Pay: paying
+  // yourself on the debtor's behalf is the rare case (still possible
+  // from Record a payment below).
+  const canPay = mine || (view.me.isAdmin && !canRemind);
   const from = name(line.fromId); const to = name(line.toId);
   const waitingFull = waiting > 0
     ? t("Waiting for {name} to confirm {amount}", { name: to, amount: money(waiting) })
@@ -1343,7 +1590,14 @@ function DueRow({ view, name, line, goPay }: any) {
         )
         : <span className="due-kind">{t(mine ? "Your due" : line.toId === view.me.id ? "You get this" : "Flat due")}</span>}
       <div className="due-amount">{money(line.amountCents)}</div>
-      {canPay
+      {canRemind
+        ? <button type="button" className="btn small due-pay due-remind" disabled={busy}
+            aria-label={t("Remind {name} about the due money", { name: from })}
+            title={t("Remind {name} about the due money", { name: from })}
+            onClick={() => act("remindDue", { targetId: line.fromId })}>
+            <Icon name="bell" size={15} /><span>{t("Remind")}</span>
+          </button>
+        : canPay
         ? (payable > 0
           ? <button className="btn small due-pay" onClick={() => goPay(line)}>{t("Pay")}</button>
           : <button className="btn small due-pay" disabled title={waitingFull} aria-label={waitingFull}>{t("Waiting")}</button>)
@@ -1886,7 +2140,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
         </div>
         {view.dues.length === 0 && <Empty icon="check" title={t("All settled")} text={t("Nobody has any due. Great — the flat money is fully clear.")} />}
         {view.dues.map((d: any, i: number) => (
-          <DueRow key={i} view={view} name={name} line={d}
+          <DueRow key={i} view={view} name={name} line={d} act={act} busy={busy}
             goPay={(l: any) => { setFromId(l.fromId); setToId(l.toId); setAmount(String(payableOf(view, l) / 100));
               requestAnimationFrame(() => document.getElementById("record-payment")
                 ?.scrollIntoView({ behavior: "smooth", block: "start" })); }} />

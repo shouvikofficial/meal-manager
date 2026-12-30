@@ -2,16 +2,16 @@
   "name": "Flat Manager",
   "short_name": "Flat Manager",
   "description": "Flat money manager for flatmates. Add what you bought, split equally, see who will pay whom.",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#E9B13D",
   "theme_color": "#0a2e23",
   "icons": [
-    {
-      "src": "/logo.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "/api/icon/192", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/api/icon/512", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/api/icon/512", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }
