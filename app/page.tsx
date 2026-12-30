@@ -345,7 +345,7 @@ function InstallPrompt({ onResolved, onShowChange }: {
   const install = () => {
     if (deferred) { firePrompt(deferred); return; }
     if (waiting) return;
-    /* No prompt event yet: wait up to ~8s for Chrome to send it
+    /* No prompt event yet: wait up to ~3s for Chrome to send it
        (common right after uninstall/refresh) and auto-fire then.
        Only after that, show the Chrome-menu steps. */
     setShowSteps(false);
@@ -356,7 +356,7 @@ function InstallPrompt({ onResolved, onShowChange }: {
       waitingRef.current = false;
       setWaiting(false);
       setShowSteps(true);
-    }, 8000);
+    }, 3000);
   };
 
   if (!show) return null;
@@ -389,15 +389,22 @@ function InstallPrompt({ onResolved, onShowChange }: {
           </ol>
         )}
         {waiting && !ios && (
-          <p className="install-waiting" role="status">{t("Chrome is getting the install ready…")}</p>
+          <div className="install-waiting" role="status" aria-live="polite">
+            <span className="install-spinner" aria-hidden="true" />
+            <span className="install-waiting-text">
+              <b>{t("Please wait…")}</b>
+              <small>{t("Chrome is getting the install ready…")}</small>
+            </span>
+            <span className="install-progress" aria-hidden="true"><i /></span>
+          </div>
         )}
         <div className="install-actions">
           {ios
             ? <button type="button" className="btn install-btn" onClick={dismiss} autoFocus>
                 <Icon name="check" size={19} />{t("Okay")}
               </button>
-            : <button type="button" className="btn install-btn" onClick={install}
-                disabled={waiting} autoFocus>
+            : <button type="button" className={`btn install-btn${waiting ? " is-waiting" : ""}`}
+                onClick={install} disabled={waiting} aria-busy={waiting} autoFocus>
                 {waiting
                   ? <><span className="btn-spinner" aria-hidden="true" />{t("Please wait…")}</>
                   : <><Icon name="download" size={19} />{t("Install app")}</>}
