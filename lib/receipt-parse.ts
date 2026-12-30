@@ -30,8 +30,12 @@ const HEADER_RE = /(receipt|invoice|bill|shop|store|super|market|address|phone|m
    handwritten: = ১০০#, - ৫০#, ১০০/- (the # /- is "taka" in notes),
    = 50tk / 50t / 50F / 50† (handwritten "tk" reads as t, F or †).
    A misread handwritten ৫ before zeros (ত০ / ড০) also counts. */
-const AMOUNT_RE = /(?:৳|tk\.?|bdt)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?:৳|taka|tk\.?|bdt|#|\/-|\/|†|t|k|f)?\s*$/i;
-const MISREAD_FIVE_RE = /(?:^|[\s=\-:])\s*([তড](?:0+|1))\s*(?:#|\/-|\/\$|\/|\$)?[\s.।]*$/;
+/* Trailing symbol junk after the price is common when "#" is
+   misread: "১০০/%", "১০০/", "১০০]" (user's note, 2026-12-31). */
+const AMOUNT_RE = /(?:৳|tk\.?|bdt)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?:৳|taka|tk\.?|bdt|#|\/-|\/|†|t|k|f)?[\s%\])}.,।|\\$/#-]*$/i;
+/* Misread ৫০: ত০ / ড০ / ও০ (৫ read as ত/ড/ও), ত% (৫০ read as
+   ত%), with the same trailing junk: "ভিম - ও০/", "ডিম - ত০)/ .." */
+const MISREAD_FIVE_RE = /(?:^|[\s=\-:])\s*([তডও](?:0+|1|%))\s*(?:#|\/-|\/\$|\/|\$)?[\s%\])}.,।|\\$/#-]*$/;
 /* Handwritten English price after = / - where digits read as
    letters (user's scanned note "Peyaj = 50tk / Alu = 20tk",
    2026-12-31): "sok" (5->s, 0->o, tk->k), "Sof", "2oF", "2ot",
@@ -79,6 +83,11 @@ const MISREAD_WORDS: Record<string, string> = {
   "আনু": "আলু", "আবু": "আলু", "আলূ": "আলু",
   "পেয়াঙ্": "পেঁয়াজ", "পেয়াজ": "পেঁয়াজ", "পেয়াঙ": "পেঁয়াজ",
   "প্যয়োড্‌": "পেঁয়াজ", "পয়াঙ": "পেঁয়াজ", "পেয়োঙ্‌": "পেঁয়াজ",
+  // User's second handwritten photo (2026-12-31): পেঁয়াজ read
+  // as প্য়োও / প্য়ো / প্য়োজ / সপ্য়োঙ্, ডিম as ভতিম / তভিম.
+  "প্য়োও": "পেঁয়াজ", "প্য়ো": "পেঁয়াজ", "প্য়োজ": "পেঁয়াজ",
+  "সপ্য়োঙ্": "পেঁয়াজ", "সেয়াঙ্": "পেঁয়াজ", "প্য়াঙ্": "পেঁয়াজ",
+  "তভিম": "ডিম", "ডেম": "ডিম",
 };
 /* Roman-Bangla / English grocery names, canonical spelling kept
    as the user writes it ("Peyaj", "Alu"). Aliases cover common
@@ -229,7 +238,9 @@ function cleanProduct(raw: string): string {
     .replace(/\s+/g, " ")
     .trim()
     // handwritten separators before the price: "আলু =", "ডিম -", "ডিম :"
+    // ("=" also reads as a stray "5" / "5." / "52.": "আবু 5. ১০০")
     .replace(/\s*[=\-:：]\s*$/, "")
+    .replace(/\s+5[2.]?\.?\s*$/, "")
     // trailing qty / unit-price leftovers: "Chicken 1kg x 320",
     // "Egg 12 pcs @ 12.5", "Rice 5 kg", "Oil 2 x"
     .replace(/\s*\d+(?:\.\d+)?\s*(kg|gm|g|litre|liter|l|ml|pcs|pc|piece|dozen|কেজি|গ্রাম|লিটার|পিস|ডজন)\s*(x|@|×)?\s*\d*(?:\.\d+)?\s*$/i, "")

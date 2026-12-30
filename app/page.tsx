@@ -2379,7 +2379,7 @@ const HELP_ITEMS = [
   { icon: "mic", title: "Add by voice",
     text: "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add. On iPhone, tap the same button and speak: it records for a few seconds and writes it down for you." },
   { icon: "camera", title: "Add from a receipt photo",
-    text: "On the Add page, tap “Receipt” and take a photo of the shop receipt, or choose one from your gallery. The app reads the items and prices on your phone — the photo is not uploaded or saved anywhere. A list appears: fix or remove any wrong item, then tap Add all. First time needs internet and takes a little time. A clear, straight photo of a printed receipt works best." },
+    text: "On the Add page, tap “Receipt” and take a photo of the shop receipt or your handwritten list, or choose one from your gallery. Bangla and English both work. With internet, the photo is sent to an AI service that reads the items and prices; without internet, the app reads it on your phone. The photo is not saved. A list appears: fix or remove any wrong item, then tap Add all." },
   { icon: "download", title: "Monthly PDF report",
     text: "Open Monthly, choose the month, and tap “Download PDF report”. Then choose “Save as PDF”. The report has the month total, each person's paid, share and balance, who will pay whom, and the full purchase list." },
   { icon: "swap", title: "Pay due money and confirm",
@@ -2406,6 +2406,8 @@ const PRIVACY_ITEMS = [
     text: "There are two notifications, both manual only: the due-money reminder, and the payment-confirmation reminder when a payer taps Remind on a waiting payment. Nothing is sent automatically for purchases or payments. You can turn notifications off any time in More → Your account." },
   { icon: "history", title: "History is kept for 2 months",
     text: "History shows who did what in the last 2 months. Older history is removed automatically, a little at a time. Your purchases, payments and balances are not removed by this." },
+  { icon: "camera", title: "Receipt photos",
+    text: "When you add from a receipt photo and you have internet, the small photo is sent to an AI service to read the items and prices, then only the list comes back. The app does not save the photo. Without internet, the photo is read on your phone only." },
   { icon: "mic", title: "Voice recordings",
     text: "On Android, voice is heard by your browser. On iPhone, the app records a few seconds and sends only that short recording to a voice service to write it down. The app does not save the recording." },
   { icon: "download", title: "Backup files",
@@ -2746,7 +2748,9 @@ function SplitChooser({ members, mode, setMode, selected, setSelected, payerId, 
   );
 }
 
-/* Receipt / handwritten-note OCR (tesseract.js, loaded only when
+/* Receipt / handwritten-note reading: Groq Vision AI first when
+   online (server route /api/receipt-vision, photo never stored),
+   on-device OCR as fallback. OCR (tesseract.js, loaded only when
    first used — library + worker + core + eng/ben data are several
    MB; the service worker caches them after the first time).
    Self-hosted from our own origin (/ocr/, copied from node_modules
@@ -3315,9 +3319,9 @@ function AddPurchase({ view, act, busy, done }: any) {
     setRetrying(false); setTranscript(""); setVoiceNote("");
     listen(voiceLang, 0, null);
   };
-  /* Receipt photo: OCR runs in the browser (tesseract.js from our
-     own /ocr/, loaded only when first used — never in the bundle).
-     The photo stays on this device: it is not uploaded or stored.
+  /* Receipt photo: vision AI first when online (shrunk photo to
+     /api/receipt-vision, never stored), on-device OCR fallback
+     (tesseract.js from our own /ocr/, loaded only when first used).
      Fill/preview only — never submits. */
   const [ocr, setOcr] = useState<"idle" | "reading">("idle");
   const [ocrPct, setOcrPct] = useState(0);
@@ -3346,10 +3350,12 @@ function AddPurchase({ view, act, busy, done }: any) {
     if (ocrNote) ocrNoteRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [ocrNote]);
   const ocrWorkerRef = useRef<any>(null);
+  const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrCancelledRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const cancelOcr = () => {
     ocrCancelledRef.current = true;
+    try { ocrAbortRef.current?.abort(); } catch { /* noop */ }
     try { ocrWorkerRef.current?.terminate(); } catch { /* noop */ }
     setOcr("idle"); setOcrNote(""); setOcrPhoto("");
   };
@@ -3391,6 +3397,64 @@ function AddPurchase({ view, act, busy, done }: any) {
       if (ocrCancelledRef.current) return;
       setPhotoThumb(image);
       setOcrPct(6);
+      /* Same editable preview for both readers. Never submits. */
+      const showReceiptResult = (parsed: {
+        items: { product: string; price: number }[]; total: number | null;
+      }) => {
+        setOcrPct(100); setOcr("idle");
+        if (parsed.items.length >= 2) {
+          setVoiceItems(parsed.items); setItemsSource("receipt");
+          setReceiptTotal(parsed.total);
+          showOcrNote(t("{count} items from the receipt. Check the list, then tap Add all.",
+            { count: parsed.items.length }));
+        } else if (parsed.items.length === 1) {
+          setProduct(parsed.items[0].product);
+          setPrice(String(parsed.items[0].price));
+          setVoiceItems(null);
+          showOcrNote(t("Filled from the receipt. Please check, then tap Add."));
+        } else if (parsed.total) {
+          setPrice(String(parsed.total)); setVoiceItems(null);
+          showOcrNote(t("Only the total was found. Write the item name, check, then tap Add."));
+        } else {
+          showOcrNote(t("This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."), "error");
+        }
+      };
+      /* 2) Vision AI first when online: handwritten Bangla/English
+         reads far better than on-device OCR. A clear "not a list"
+         answer is final (no OCR fallback, so a certificate can
+         never become items). Any failure — no key, limit, network
+         — falls through to the on-device OCR passes below. */
+      if (typeof navigator === "undefined" || navigator.onLine !== false) {
+        try {
+          setOcrStage("read"); setOcrPct(20);
+          const form = new FormData();
+          const ext = image.type === "image/png" ? "png"
+            : image.type === "image/webp" ? "webp" : "jpg";
+          form.append("image", image, `receipt.${ext}`);
+          const ctrl = new AbortController();
+          ocrAbortRef.current = ctrl;
+          const timer = setTimeout(() => ctrl.abort(), 45000);
+          let data: any = null;
+          try {
+            const res = await fetch("/api/receipt-vision",
+              { method: "POST", body: form, signal: ctrl.signal });
+            data = await res.json().catch(() => null);
+            if (!res.ok) data = null;
+          } finally { clearTimeout(timer); ocrAbortRef.current = null; }
+          if (ocrCancelledRef.current) return;
+          if (data?.ok && data.isList === false) {
+            showReceiptResult({ items: [], total: null });
+            return;
+          }
+          if (data?.ok && Array.isArray(data.items) && data.items.length) {
+            showReceiptResult({ items: data.items, total: null });
+            return;
+          }
+        } catch {
+          if (ocrCancelledRef.current) return;
+          /* fall through to on-device OCR */
+        }
+      }
       /* Overall progress across up to 6 passes: each pass owns a
          slice, the worker logger fills inside its slice. */
       const MAX_PASSES = 6;
@@ -3500,24 +3564,7 @@ function AddPurchase({ view, act, busy, done }: any) {
         if (merged.size > best.items.length)
           best = { ...best, items: [...merged.values()] };
       }
-      const parsed = best;
-      setOcr("idle");
-      if (parsed.items.length >= 2) {
-        setVoiceItems(parsed.items); setItemsSource("receipt");
-        setReceiptTotal(parsed.total);
-        showOcrNote(t("{count} items from the receipt. Check the list, then tap Add all.",
-          { count: parsed.items.length }));
-      } else if (parsed.items.length === 1) {
-        setProduct(parsed.items[0].product);
-        setPrice(String(parsed.items[0].price));
-        setVoiceItems(null);
-        showOcrNote(t("Filled from the receipt. Please check, then tap Add."));
-      } else if (parsed.total) {
-        setPrice(String(parsed.total)); setVoiceItems(null);
-        showOcrNote(t("Only the total was found. Write the item name, check, then tap Add."));
-      } else {
-        showOcrNote(t("This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."), "error");
-      }
+      showReceiptResult(best);
     } catch (e: any) {
       if (ocrCancelledRef.current) return;
       setOcr("idle");

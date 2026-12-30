@@ -22,6 +22,10 @@ import {
   transcribeWithGroq, TranscribeRateLimiter, GROQ_WHISPER_MODEL,
   MAX_AUDIO_BYTES,
 } from "../lib/transcribe-server.ts";
+import {
+  imageFileProblem, imageMime, buildGroqVisionBody, parseVisionContent,
+  readReceiptWithGroq, GROQ_VISION_MODEL, MAX_IMAGE_BYTES,
+} from "../lib/receipt-vision-server.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
 /* Existing checks run as a manager with Manager mode ON (the app
@@ -2142,6 +2146,122 @@ ok("receipt gate: certificate/sentence/year rejected, real items pass");
     ["Rice", "Chicken", "Egg"], "printed English names kept");
 }
 ok("receipt parse: handwritten English Peyaj/Alu, tk misreads, fuzzy Roman names");
+
+// Receipt vision (Groq) primary reader + OCR fallback strings.
+// No network: fetch is faked. The user's exact notes must come
+// back as both items; a certificate must come back empty.
+{
+  // Fallback OCR raw strings from his Bangla photo (2026-12-31):
+  // "#" misread as / or %, "=" as "5.", ৫ as ও/ত.
+  for (const raw of [
+    "প্য়োও আবু 5 ১০০/\nভিম - ও০/",
+    "সপ্য়োঙ্ আবু 5. ১০০/%\nভতিম - ত০)/ .,",
+  ]) {
+    assert.deepEqual(parseReceiptText(raw).items.map((it) => [it.product, it.price]),
+      [["পেঁয়াজ আলু", 100], ["ডিম", 50]],
+      `fallback OCR recovers both lines: ${JSON.stringify(raw)}`);
+  }
+
+  assert.equal(imageFileProblem(null), "missing");
+  assert.equal(imageFileProblem({ size: 100, type: "image/jpeg", name: "r.jpg" }),
+    "too_small");
+  assert.equal(imageFileProblem(
+    { size: MAX_IMAGE_BYTES + 1, type: "image/jpeg", name: "r.jpg" }), "too_big");
+  assert.equal(imageFileProblem({ size: 50000, type: "application/pdf", name: "r.pdf" }),
+    "bad_type");
+  assert.equal(imageFileProblem({ size: 50000, type: "", name: "r.jpg" }), null,
+    "empty type + jpg name accepted");
+  assert.equal(imageMime("image/png", "r.jpg"), "image/png");
+  assert.equal(imageMime("", "r.png"), "image/png");
+  assert.equal(imageMime("", "r"), "image/jpeg");
+
+  const body = buildGroqVisionBody("data:image/jpeg;base64,AAAA");
+  assert.equal(body.model, GROQ_VISION_MODEL);
+  assert.equal(body.response_format.type, "json_object");
+  assert.equal(body.messages[0].content[1].image_url.url,
+    "data:image/jpeg;base64,AAAA");
+  assert.match(body.messages[0].content[0].text, /isList/);
+  assert.match(body.messages[0].content[0].text, /certificate/);
+
+  // His Bangla note as the model should answer it.
+  assert.deepEqual(parseVisionContent(JSON.stringify({
+    isList: true,
+    items: [{ name: "পেঁয়াজ, আলু", price: 100 }, { name: "ডিম", price: 50 }],
+  })).items.map((it) => [it.product, it.price]),
+    [["পেঁয়াজ, আলু", 100], ["ডিম", 50]], "vision Bangla note both items");
+  // His English note, prices as strings with Bangla digits too.
+  assert.deepEqual(parseVisionContent(
+    '```json\n{"isList":true,"items":[{"name":"Peyaj","price":"50"},'
+    + '{"name":"Alu","price":"২০"}]}\n```')
+    .items.map((it) => [it.product, it.price]),
+    [["Peyaj", 50], ["Alu", 20]], "vision English note, fenced JSON");
+  // Certificate: isList false wins even if items are invented.
+  assert.deepEqual(parseVisionContent(JSON.stringify({
+    isList: false,
+    items: [{ name: "Certificate", price: 2026 }],
+  })), { isList: false, items: [] }, "certificate -> no items");
+  // Gate re-check: certificate wording / sentences / junk prices
+  // cannot slip in even with isList true.
+  assert.deepEqual(parseVisionContent(JSON.stringify({
+    isList: true,
+    items: [
+      { name: "Daffodil International University", price: 2026 },
+      { name: "This is to certify that he completed the course", price: 500 },
+      { name: "ডিম", price: 50 },
+      { name: "চাল", price: 2 },
+      { name: "", price: 100 },
+    ],
+  })).items.map((it) => [it.product, it.price]),
+    [["ডিম", 50]], "vision items re-gated, junk dropped");
+  assert.equal(parseVisionContent("not json"), null);
+  assert.equal(parseVisionContent('{"items":[]}'), null, "isList required");
+  assert.equal(parseVisionContent(""), null);
+
+  const img = new Blob([new Uint8Array(2048)], { type: "image/jpeg" });
+  const noKey = await readReceiptWithGroq({
+    apiKey: "", image: img, mime: "image/jpeg",
+    fetchFn: async () => { throw new Error("must not call"); },
+  });
+  assert.deepEqual(noKey, { ok: false, code: "not_configured" });
+
+  let seen = null;
+  const okRes = await readReceiptWithGroq({
+    apiKey: "test-key", image: img, mime: "image/jpeg",
+    fetchFn: async (url, init) => {
+      seen = { url, init };
+      return new Response(JSON.stringify({ choices: [{ message: {
+        content: JSON.stringify({ isList: true, items: [
+          { name: "পেঁয়াজ, আলু", price: 100 }, { name: "ডিম", price: 50 }] }),
+      } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    },
+  });
+  assert.equal(okRes.ok, true);
+  assert.deepEqual(okRes.items.map((it) => [it.product, it.price]),
+    [["পেঁয়াজ, আলু", 100], ["ডিম", 50]], "mocked Groq vision both items");
+  assert.match(seen.url, /api\.groq\.com/);
+  assert.equal(seen.init.headers.Authorization, "Bearer test-key");
+  const sent = JSON.parse(seen.init.body);
+  assert.equal(sent.model, GROQ_VISION_MODEL);
+  assert.match(sent.messages[0].content[1].image_url.url,
+    /^data:image\/jpeg;base64,/);
+  assert.ok(!seen.init.body.includes("test-key"),
+    "key never in request body");
+
+  const limited = await readReceiptWithGroq({
+    apiKey: "k", image: img, mime: "image/jpeg",
+    fetchFn: async () => new Response("{}", { status: 429 }),
+  });
+  assert.deepEqual(limited, { ok: false, code: "rate_limited" });
+  const badJson = await readReceiptWithGroq({
+    apiKey: "k", image: img, mime: "image/jpeg",
+    fetchFn: async () => new Response(JSON.stringify(
+      { choices: [{ message: { content: "sorry" } }] }), { status: 200 }),
+  });
+  assert.deepEqual(badJson, { ok: false, code: "failed" },
+    "unusable model reply -> failed (client falls back to OCR)");
+}
+ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallback OCR strings");
+
 
 
 // iPhone voice fallback: server transcription helpers (Groq Whisper).
