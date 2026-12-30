@@ -39,7 +39,44 @@ export const VISION_MAX_BYTES = 2.5 * 1024 * 1024;
    enough for the cap with headroom. */
 export const KEEP_ORIGINAL_MAX_BYTES = 2.2 * 1024 * 1024;
 /* Quality ladder toward the ~500 KB target / under the cap. */
-export const VISION_QUALITY_LADDER = [0.85, 0.78, 0.7, 0.62];
+export const VISION_QUALITY_LADDER = [0.9, 0.85, 0.78, 0.7, 0.62];
+/* HEIC -> JPEG conversion quality: full resolution, near-lossless,
+   because the converted photo is shrunk/re-encoded right after —
+   converting at 0.9 then shrinking at 0.85 double-compressed the
+   handwriting (2026-12-31: HEIC camera note read badly while the
+   same note CamScanner-JPG read fine). */
+export const HEIC_CONVERT_QUALITY = 0.95;
+
+/** Orientation tag (1-8) from a TIFF header at offset t; 1 when
+    absent or unparseable. Shared by JPEG APP1 and HEIC Exif. */
+function tiffOrientationAt(buf: Uint8Array, t: number): number {
+  try {
+    const le = buf[t] === 0x49 && buf[t + 1] === 0x49; // "II"
+    const be = buf[t] === 0x4d && buf[t + 1] === 0x4d; // "MM"
+    if (!le && !be) return 1;
+    const u16 = (o: number) => le
+      ? buf[t + o] | (buf[t + o + 1] << 8)
+      : (buf[t + o] << 8) | buf[t + o + 1];
+    const u32 = (o: number) => le
+      ? (buf[t + o] | (buf[t + o + 1] << 8)
+        | (buf[t + o + 2] << 16) | (buf[t + o + 3] << 24)) >>> 0
+      : ((buf[t + o] << 24) | (buf[t + o + 1] << 16)
+        | (buf[t + o + 2] << 8) | buf[t + o + 3]) >>> 0;
+    if (u16(2) !== 42) return 1;
+    const ifd = u32(4);
+    if (t + ifd + 2 > buf.length) return 1;
+    const count = u16(ifd);
+    for (let e = 0; e < count; e++) {
+      const o = ifd + 2 + e * 12;
+      if (t + o + 12 > buf.length) return 1;
+      if (u16(o) === 0x0112) { // Orientation tag, SHORT, count 1
+        const v = u16(o + 8);
+        return v >= 1 && v <= 8 ? v : 1;
+      }
+    }
+  } catch { /* fall through */ }
+  return 1;
+}
 
 /** EXIF orientation (1-8) from JPEG header bytes; 1 when absent
     or unparseable. Only the header is needed, so the client
@@ -55,33 +92,8 @@ export function exifOrientation(buf: Uint8Array): number {
       const len = (buf[i + 2] << 8) | buf[i + 3];
       if (len < 2 || i + 2 + len > buf.length + 2) return 1;
       if (marker === 0xe1 && len >= 8
-          && String.fromCharCode(...buf.slice(i + 4, i + 10)) === "Exif\0\0") {
-        const t = i + 10; // TIFF header start
-        const le = buf[t] === 0x49 && buf[t + 1] === 0x49; // "II"
-        const be = buf[t] === 0x4d && buf[t + 1] === 0x4d; // "MM"
-        if (!le && !be) return 1;
-        const u16 = (o: number) => le
-          ? buf[t + o] | (buf[t + o + 1] << 8)
-          : (buf[t + o] << 8) | buf[t + o + 1];
-        const u32 = (o: number) => le
-          ? (buf[t + o] | (buf[t + o + 1] << 8)
-            | (buf[t + o + 2] << 16) | (buf[t + o + 3] << 24)) >>> 0
-          : ((buf[t + o] << 24) | (buf[t + o + 1] << 16)
-            | (buf[t + o + 2] << 8) | buf[t + o + 3]) >>> 0;
-        if (u16(2) !== 42) return 1;
-        const ifd = u32(4);
-        if (t + ifd + 2 > buf.length) return 1;
-        const count = u16(ifd);
-        for (let e = 0; e < count; e++) {
-          const o = ifd + 2 + e * 12;
-          if (t + o + 12 > buf.length) return 1;
-          if (u16(o) === 0x0112) { // Orientation tag, SHORT, count 1
-            const v = u16(o + 8);
-            return v >= 1 && v <= 8 ? v : 1;
-          }
-        }
-        return 1;
-      }
+          && String.fromCharCode(...buf.slice(i + 4, i + 10)) === "Exif\0\0")
+        return tiffOrientationAt(buf, i + 10);
       i += 2 + len;
     }
   } catch { /* fall through */ }
@@ -120,6 +132,92 @@ export function isHeicPhoto(opts: {
   for (let i = 16; i + 4 <= end; i += 4)
     if (HEIF_BRANDS.has(text(i, 4))) return true;
   return false;
+}
+
+/* HEIC orientation (2026-12-31 audit): heic2any's converted JPEG
+   carries NO EXIF, so if the decoder did not bake the rotation
+   into the pixels, shrinkPhoto saw orientation 1 and sent the
+   writing sideways — scan-band detection and vision both read
+   that badly, while the CamScanner JPG of the same note (already
+   upright) read fine. Android HEIF stores rotation in the EXIF
+   Orientation tag; iPhone HEIC in the irot box. Parse both from
+   the original bytes, then let the aspect guard below decide
+   whether the decoder already applied it. */
+const findBox = (buf: Uint8Array, type: string): number => {
+  const [a, b, c, d] = [...type].map((ch) => ch.charCodeAt(0));
+  for (let i = 4; i + 4 <= buf.length; i++)
+    if (buf[i] === a && buf[i + 1] === b && buf[i + 2] === c
+        && buf[i + 3] === d) return i;
+  return -1;
+};
+
+/** Coded pixel size from the HEIC ispe box (largest one wins —
+    thumbnails have their own small ispe); null when absent. */
+export function heicCodedSize(
+  buf: Uint8Array,
+): { w: number; h: number } | null {
+  let best: { w: number; h: number } | null = null;
+  let from = 0;
+  for (;;) {
+    const at = findBox(buf.subarray(from), "ispe");
+    if (at < 0) break;
+    const i = from + at + 4 + 4; // type + version/flags
+    if (i + 8 <= buf.length) {
+      const u32 = (o: number) => ((buf[o] << 24) | (buf[o + 1] << 16)
+        | (buf[o + 2] << 8) | buf[o + 3]) >>> 0;
+      const w = u32(i), h = u32(i + 4);
+      if (w > 0 && h > 0 && w < 20000 && h < 20000
+          && (!best || w * h > best.w * best.h)) best = { w, h };
+    }
+    from += at + 4;
+  }
+  return best;
+}
+
+/** EXIF orientation from a HEIC file's Exif item ("Exif\0\0" +
+    TIFF, usually in the meta box near the start); 1 when absent. */
+export function heicExifOrientation(buf: Uint8Array): number {
+  for (let i = 0; i + 6 <= buf.length; i++) {
+    if (buf[i] === 0x45 && buf[i + 1] === 0x78 && buf[i + 2] === 0x69
+        && buf[i + 3] === 0x66 && buf[i + 4] === 0 && buf[i + 5] === 0) {
+      const v = tiffOrientationAt(buf, i + 6);
+      if (v !== 1) return v;
+    }
+  }
+  return 1;
+}
+
+/** irot rotation as an EXIF-style orientation: the box angle is
+    anti-clockwise quarter-turns to apply to the coded image, so
+    1 = turn 90° CCW (= EXIF 8), 3 = 90° CW (= EXIF 6). The 180°
+    case is skipped (aspect cannot verify it, see below). */
+export function heicIrotOrientation(buf: Uint8Array): number {
+  const at = findBox(buf, "irot");
+  if (at < 0 || at + 5 > buf.length) return 1;
+  const angle = buf[at + 4] & 0x03;
+  return angle === 1 ? 8 : angle === 3 ? 6 : 1;
+}
+
+/** Orientation still to bake into a HEIC-converted JPEG. Only
+    sideways (5-8) is applied, and only when the converted aspect
+    still matches the coded aspect — if the decoder already
+    rotated, the aspect is swapped and rotating again would put
+    the writing sideways the other way. Unknown sizes: trust the
+    EXIF/irot value (Android decoder does not apply EXIF). */
+export function heicEffectiveOrientation(opts: {
+  exif: number; irot: number;
+  coded: { w: number; h: number } | null;
+  converted: { w: number; h: number } | null;
+}): number {
+  const want = opts.exif >= 5 && opts.exif <= 8 ? opts.exif
+    : opts.irot >= 5 && opts.irot <= 8 ? opts.irot : 1;
+  if (want === 1) return 1;
+  const { coded, converted } = opts;
+  if (coded && converted && coded.w !== coded.h
+      && converted.w !== converted.h
+      && (converted.w > converted.h) !== (coded.w > coded.h))
+    return 1; // decoder already rotated it upright
+  return want;
 }
 
 /** Display size after EXIF orientation: 5-8 swap width/height. */

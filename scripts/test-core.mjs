@@ -29,8 +29,11 @@ import {
 } from "../lib/receipt-vision-server.ts";
 import {
   VISION_MAX_PX, VISION_MAX_BYTES, VISION_TARGET_BYTES,
-  VISION_QUALITY_LADDER, exifOrientation, orientedSize,
+  VISION_QUALITY_LADDER, HEIC_CONVERT_QUALITY,
+  exifOrientation, orientedSize,
   fitSize, keepOriginalPhoto, isHeicPhoto, visionOutcome, mergeVerifiedPrices,
+  heicCodedSize, heicExifOrientation, heicIrotOrientation,
+  heicEffectiveOrientation,
   mergeOcrPrices, ocrPriceCheck, priceCropBox,
   inkThreshold, scanCropBox, scanLevelsLut,
   unsharpGray, mergeVisionItems, combineVisionData,
@@ -2366,7 +2369,9 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.deepEqual(orientedSize(4000, 3000, 3), { w: 4000, h: 3000 });
   assert.equal(VISION_MAX_PX, 1600);
   assert.ok(VISION_TARGET_BYTES <= 600 * 1024, "CamScanner-sized target");
-  assert.equal(VISION_QUALITY_LADDER[0], 0.85);
+  assert.equal(VISION_QUALITY_LADDER[0], 0.9);
+  assert.equal(HEIC_CONVERT_QUALITY, 0.95,
+    "HEIC converts near-lossless before the shrink re-encode");
   assert.equal(MAX_IMAGE_BYTES, VISION_MAX_BYTES, "client/server cap agree");
   assert.deepEqual(fitSize(3000, 4000, VISION_MAX_PX), { w: 1200, h: 1600 });
   assert.deepEqual(fitSize(1200, 900, VISION_MAX_PX), { w: 1200, h: 900 },
@@ -2388,6 +2393,56 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
     type: "image/jpeg", orientation: 1 }), false, "over cap re-encoded");
   assert.equal(keepOriginalPhoto({ w: 1600, h: 1200, size: 900000,
     type: "image/heic", orientation: 1 }), false, "HEIC re-encoded to JPEG");
+
+  // HEIC orientation recovery: converted JPEG has no EXIF, so the
+  // rotation must come from the original HEIC bytes.
+  const heicBytes = ({ orientation = 6, irot = null,
+    coded = [4000, 3000], thumb = [320, 240] } = {}) => {
+    const u32be = (v) => [v >> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255]
+      .map((x) => x & 255);
+    const box = (type, payload) => [...u32be(payload.length + 8),
+      ...[...type].map((c) => c.charCodeAt(0)), ...payload];
+    const ispe = (w, h) => box("ispe", [0, 0, 0, 0, ...u32be(w), ...u32be(h)]);
+    // Exif item: 4-byte offset, "Exif\0\0", little-endian TIFF.
+    const tiff = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0,
+      0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0];
+    const exif = box("infe", [0, 0, 0, 0, ...u32be(0),
+      0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff]);
+    return new Uint8Array([
+      ...box("ftyp", [..."heic"].map((c) => c.charCodeAt(0))),
+      ...ispe(...thumb), ...ispe(...coded),
+      ...(irot == null ? [] : box("irot", [irot])),
+      ...exif,
+    ]);
+  };
+  assert.deepEqual(heicCodedSize(heicBytes()), { w: 4000, h: 3000 },
+    "largest ispe wins over thumbnail");
+  assert.equal(heicCodedSize(new Uint8Array([1, 2, 3])), null);
+  assert.equal(heicExifOrientation(heicBytes({ orientation: 6 })), 6,
+    "Android HEIF EXIF orientation recovered");
+  assert.equal(heicExifOrientation(heicBytes({ orientation: 1 })), 1);
+  assert.equal(heicIrotOrientation(heicBytes({ irot: 1 })), 8,
+    "irot 1 = turn 90 CCW = EXIF 8");
+  assert.equal(heicIrotOrientation(heicBytes({ irot: 3 })), 6,
+    "irot 3 = turn 90 CW = EXIF 6");
+  assert.equal(heicIrotOrientation(heicBytes()), 1, "no irot -> 1");
+  // Decoder did not rotate: converted aspect = coded aspect.
+  assert.equal(heicEffectiveOrientation({ exif: 6, irot: 8,
+    coded: { w: 4000, h: 3000 }, converted: { w: 4000, h: 3000 } }), 6,
+    "sideways HEIC still needs rotation baked in");
+  // Decoder already rotated: aspect swapped, do not rotate again.
+  assert.equal(heicEffectiveOrientation({ exif: 6, irot: 8,
+    coded: { w: 4000, h: 3000 }, converted: { w: 3000, h: 4000 } }), 1,
+    "already-upright conversion is not double-rotated");
+  assert.equal(heicEffectiveOrientation({ exif: 1, irot: 6,
+    coded: { w: 4000, h: 3000 }, converted: { w: 4000, h: 3000 } }), 6,
+    "irot used when EXIF says upright (iPhone style)");
+  assert.equal(heicEffectiveOrientation({ exif: 3, irot: 1,
+    coded: null, converted: null }), 1,
+    "180-degree case skipped, aspect cannot verify it");
+  assert.equal(heicEffectiveOrientation({ exif: 8, irot: 8,
+    coded: null, converted: null }), 8,
+    "unknown sizes trust the EXIF value");
 
   // Retry decision: enhanced retry only when it can help.
   assert.equal(visionOutcome({ ok: true, isList: true,

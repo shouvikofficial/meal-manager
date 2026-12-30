@@ -9,8 +9,10 @@ import {
 import { parseReceiptText, receiptAttemptScore, receiptItemKnown, cleanOcrRescue } from "../lib/receipt-parse";
 import {
   VISION_MAX_PX, VISION_MAX_BYTES, VISION_TARGET_BYTES,
-  VISION_QUALITY_LADDER,
+  VISION_QUALITY_LADDER, HEIC_CONVERT_QUALITY,
   exifOrientation, orientedSize, fitSize, keepOriginalPhoto, isHeicPhoto,
+  heicCodedSize, heicExifOrientation, heicIrotOrientation,
+  heicEffectiveOrientation,
   visionOutcome,
   mergeOcrPrices, ocrPriceCheck, mergeVerifiedPrices, priceCropBox,
   dedupeGarbledDuplicates, assessPhotoQuality,
@@ -2849,15 +2851,21 @@ function sniffImageSize(buf: Uint8Array): { w: number; h: number } | null {
   return null;
 }
 
-async function shrinkPhoto(file: File): Promise<Blob> {
+async function shrinkPhoto(file: File, opts?: {
+  /* HEIC-converted JPEGs carry no EXIF: the caller passes the
+     rotation parsed from the original HEIC so it gets baked in
+     here, and forces re-encode so a small converted photo can
+     never bypass rotation via keepOriginalPhoto. */
+  orientationOverride?: number; forceReencode?: boolean;
+}): Promise<Blob> {
   // One header read serves both dimension sniffing and EXIF.
   const head = new Uint8Array(
     await file.slice(0, 262144).arrayBuffer().catch(() => new ArrayBuffer(0)));
   const size = sniffImageSize(head);
-  const orientation = exifOrientation(head);
+  const orientation = opts?.orientationOverride ?? exifOrientation(head);
   // Already upright and small (CamScanner, PNG note): keep the
   // original bytes — re-encoding only loses quality.
-  if (size && keepOriginalPhoto({
+  if (!opts?.forceReencode && size && keepOriginalPhoto({
     w: size.w, h: size.h, size: file.size,
     type: file.type, orientation,
   })) return file;
@@ -2953,8 +2961,14 @@ async function shrinkPhoto(file: File): Promise<Blob> {
 async function convertHeicToJpeg(file: File): Promise<File> {
   const mod: any = await withTimeout(import("heic2any"), 60000, "heic-load");
   const heic2any = mod?.default ?? mod;
+  /* Full resolution (heic2any never downscales) at q0.95: this
+     JPEG is shrunk/re-encoded immediately after, and converting
+     at 0.9 first double-compressed the handwriting. Rotation is
+     NOT in the output EXIF — the caller bakes it in shrinkPhoto
+     from the original HEIC's EXIF/irot. */
   const out = await withTimeout(
-    heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 }),
+    heic2any({ blob: file, toType: "image/jpeg",
+      quality: HEIC_CONVERT_QUALITY }),
     120000, "heic-convert");
   const blob = Array.isArray(out) ? out[0] : out;
   if (!blob || !blob.size) throw new Error("heic convert empty");
@@ -3697,7 +3711,7 @@ function AddPurchase({ view, act, busy, done }: any) {
          normal. Type/name can be empty from a phone picker,
          so the file header brand is checked too. Only a
          failed conversion keeps the clear HEIC message. */
-      const head = new Uint8Array(await file.slice(0, 64)
+      const head = new Uint8Array(await file.slice(0, 524288)
         .arrayBuffer().catch(() => new ArrayBuffer(0)));
       if (isHeicPhoto({ type: image.type, name: (image as File).name })
           || (image === file && isHeicPhoto({ head }))) {
@@ -3705,7 +3719,22 @@ function AddPurchase({ view, act, busy, done }: any) {
           setOcrStage("convert"); setOcrPct(4);
           const jpeg = await convertHeicToJpeg(file);
           if (ocrCancelledRef.current) return;
-          image = await shrinkPhoto(jpeg);
+          /* The converted JPEG has no EXIF: recover the rotation
+             from the original HEIC (EXIF tag / irot box) and bake
+             it in during shrink, exactly like a sideways JPG
+             camera photo. Aspect guard stops double-rotation if
+             the decoder already applied it. */
+          const jpegHead = new Uint8Array(await jpeg.slice(0, 262144)
+            .arrayBuffer().catch(() => new ArrayBuffer(0)));
+          const orientation = heicEffectiveOrientation({
+            exif: heicExifOrientation(head),
+            irot: heicIrotOrientation(head),
+            coded: heicCodedSize(head),
+            converted: sniffImageSize(jpegHead),
+          });
+          image = await shrinkPhoto(jpeg, {
+            orientationOverride: orientation, forceReencode: true,
+          });
           if (isHeicPhoto({ type: image.type, name: (image as File).name }))
             throw new Error("heic convert still heic");
         } catch {
