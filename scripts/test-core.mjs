@@ -183,7 +183,8 @@ throws(() => applyAction(s, shihan.id, "removeMember", { id: kamal.id }, SETUP),
 applyAction(s, null, "createAccount", { memberId: kamal.id, email: "k@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
 applyAction(s, shouvik.id, "removeMember", { id: kamal.id }, SETUP);
 assert(!s.groups[0].members.some((m) => m.id === kamal.id), "member record deleted");
-assert(!JSON.stringify(s).includes("Kamal"), "name absent from state/history");
+assert(!JSON.stringify(s.groups[0]).includes("Kamal"), "name absent from this flat/history");
+assert(s.accounts.some((a) => a.email === "k@example.com"), "his account is NOT deleted");
 assert(!s.groups[0].payments.some((p) => p.fromId === kamal.id || p.toId === kamal.id), "payments involving him deleted");
 assert(!s.groups[0].expenses.some((e) => e.payerId === kamal.id || e.shares.some((x) => x.memberId === kamal.id)), "purchases/shares deleted");
 const riceAfter = s.groups[0].expenses.find((e) => e.product === "Rice");
@@ -195,7 +196,9 @@ assert.equal(bal.get(shouvik.id), -48900);
 assert.equal(bal.get(shihan.id), 30200);
 assert.equal(bal.get(siam.id), -18800);
 assert.equal(bal.get(rahim.id), 37500);
-throws(() => applyAction(s, null, "login", { email: "k@example.com", password: "secret1" }, SETUP), "not correct");
+const kamalLogin = applyAction(s, null, "login", { email: "k@example.com", password: "secret1" }, SETUP);
+assert.equal(accountForToken(s, kamalLogin.sessionToken)?.email, "k@example.com",
+  "removed flatmate login still works, lands on create/join");
 // Rejoining starts fresh as a new flatmate
 applyAction(s, null, "createAccount", { name: "Kamal", email: "k@example.com", password: "secret1", code: s.groups[0].inviteCode }, SETUP);
 const kamalNew = s.groups[0].members.find((m) => m.name === "Kamal");
@@ -1927,5 +1930,53 @@ ok("voice parse: Bangla/English/mixed item+price, number words, fill-only");
     { product: "Rice", price: 500 });
 }
 ok("voice language: BN/EN retry once, merge best parse, no retry on stop/blocked");
+
+
+// Regression: manager removal never deletes the account
+{
+  const s = seedState();
+  const mm = applyAction(s, null, "createAccount",
+    { mainManager: true, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  const boss = memberForToken(s, mm.sessionToken);
+  // New user joins by invite link (code + own name), only flat he is in
+  const joined = applyAction(s, null, "createAccount",
+    { name: "Nabil", email: "nabil@example.com", password: "secret1",
+      code: s.groups[0].inviteCode, viaLink: true }, SETUP);
+  const nabil = memberForToken(s, joined.sessionToken);
+  assert(nabil && nabil.name === "Nabil");
+  applyAction(s, boss.id, "removeMember", { id: nabil.id }, SETUP);
+  assert(!s.groups[0].members.some((m) => m.id === nabil.id), "membership gone");
+  assert(s.accounts.some((a) => a.email === "nabil@example.com"),
+    "account preserved after removal from his only flat");
+  // Open session becomes no-flat (create/join screen), not logged out
+  assert.equal(memberForToken(s, joined.sessionToken), null);
+  assert.equal(accountForToken(s, joined.sessionToken)?.email, "nabil@example.com");
+  assert.equal(publicView(s, null,
+    { account: accountForToken(s, joined.sessionToken) }).noFlat, true);
+  // Email + password login still works, lands no-flat, can join again
+  const relogin = applyAction(s, null, "login",
+    { email: "nabil@example.com", password: "secret1" }, SETUP);
+  assert.equal(accountForToken(s, relogin.sessionToken)?.email, "nabil@example.com");
+  const rejoined = applyAction(s, null, "joinAnotherFlat",
+    { code: s.groups[0].inviteCode, email: "nabil@example.com", password: "secret1" },
+    { ...SETUP, sessionToken: relogin.sessionToken });
+  const nabil2 = memberForToken(s, rejoined.sessionToken);
+  assert(nabil2 && nabil2.name === "Nabil", "removed user can join again with same account");
+  // Multi-flat: he creates a second flat, manager removes him from first
+  const second = applyAction(s, nabil2.id, "createFlat",
+    { flatName: "Nabil Flat" }, { ...SETUP, sessionToken: rejoined.sessionToken });
+  const inSecond = memberForToken(s, second.sessionToken);
+  const backFirst = applyAction(s, inSecond.id, "switchFlat",
+    { flatId: s.groups[0].id }, { ...SETUP, sessionToken: second.sessionToken });
+  assert.equal(memberForToken(s, backFirst.sessionToken)?.id, nabil2.id);
+  applyAction(s, boss.id, "removeMember", { id: nabil2.id }, SETUP);
+  assert(s.accounts.some((a) => a.email === "nabil@example.com"), "account still there");
+  const moved = memberForToken(s, backFirst.sessionToken);
+  assert(moved && moved.id === inSecond.id, "session moved to his other flat");
+  const login2 = applyAction(s, null, "login",
+    { email: "nabil@example.com", password: "secret1" }, SETUP);
+  assert.equal(publicView(s, memberForToken(s, login2.sessionToken)).flatName, "Nabil Flat");
+}
+ok("removal keeps account: invite join -> remove -> login works -> no-flat -> rejoin; multi-flat keeps other flat");
 
 console.log(`\nAll ${passed} core checks passed.`);

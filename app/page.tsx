@@ -4245,7 +4245,7 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
                       <button type="button" role="menuitem" className="danger" disabled={busy}
                         onClick={async () => { setOpenMenu(null); if (await askConfirm({
                           title: t("Remove {name}?", { name: m.name }),
-                          message: t("All of {name}'s information and calculations will be deleted. His purchases and payments will be removed and everyone's due will be calculated again. This cannot be undone.", { name: m.name }),
+                          message: t("All of {name}'s information and calculations in this flat will be deleted. His purchases and payments will be removed and everyone's due will be calculated again. His account will stay — he can join another flat. This cannot be undone.", { name: m.name }),
                           actionLabel: t("Remove"), danger: true,
                         })) act("removeMember", { id: m.id }); }}>
                         <Icon name="trash" size={17} />{t("Remove flatmate")}

@@ -826,16 +826,15 @@ export function joinOptions(state: Flat): { id: string; name: string }[] {
  * member leaving by himself): his purchases, payments involving
  * him, his shares (remaining purchases re-split equally among their
  * remaining participants), his history and his member record go.
- * Other flats are untouched. With keepAccount the login account
- * stays even when no flat is left (he lands on create/join);
- * without it (manager removal) an account with no flat left is
- * deleted and logged out, as before. Open sessions move to another
- * of his flats, or become no-flat sessions when keepAccount.
+ * Other flats are untouched. The login account ALWAYS stays —
+ * removal deletes only this flat's membership and data, never the
+ * account. Open sessions move to another of his flats, or become
+ * no-flat sessions (create/join screen) when none is left, and
+ * email + password login keeps working either way.
  * Returns his remaining memberships.
  */
 function removeMemberData(
   root: State, flat: Flat, t: Member, fallbackId: string,
-  keepAccount: boolean,
 ): { flat: Flat; member: Member }[] {
   flat.expenses = flat.expenses
     .filter((e) => e.payerId !== t.id)
@@ -874,9 +873,9 @@ function removeMemberData(
       }
     }
     if (tAccount.lastFlatId === flat.id) tAccount.lastFlatId = next.flat.id;
-  } else if (tAccount && keepAccount) {
-    // No flat left, but the account stays: sessions become no-flat
-    // sessions so he can create or join a flat straight away.
+  } else if (tAccount) {
+    // No flat left, but the account always stays: sessions become
+    // no-flat sessions so he can create or join a flat straight away.
     for (const sess of root.sessions) {
       if (sess.memberId === t.id ||
           (sess.accountId === tAccount.id && sess.activeFlatId === flat.id)) {
@@ -888,10 +887,8 @@ function removeMemberData(
     }
     if (tAccount.lastFlatId === flat.id) tAccount.lastFlatId = null;
   } else {
-    root.sessions = root.sessions.filter(
-      (x) => x.memberId !== t.id && (!tAccount || x.accountId !== tAccount.id));
-    if (tAccount)
-      root.accounts = (root.accounts ?? []).filter((a) => a.id !== tAccount.id);
+    // Member had no login account: only his sessions in this flat go.
+    root.sessions = root.sessions.filter((x) => x.memberId !== t.id);
   }
   return remaining;
 }
@@ -1650,11 +1647,11 @@ export function applyAction(
     const t = target as Member;
     if (isMainAdmin(t)) fail(`${t.name} is the main manager. He cannot be removed.`);
     if (t.id === actor.id) fail("You cannot remove yourself.");
-    // Full delete from this flat only (see removeMemberData). If he
-    // is in other flats, his account and login stay and his open
-    // sessions move there; with no flat left his account is deleted.
-    removeMemberData(root, state, t, actor.id, false);
-    return { message: `${t.name} removed from this flat. All his information in this flat is deleted.` };
+    // Full delete from this flat only (see removeMemberData). His
+    // account and login always stay: open sessions move to another
+    // of his flats, or to the create/join screen if none is left.
+    removeMemberData(root, state, t, actor.id);
+    return { message: `${t.name} removed from this flat. All his information in this flat is deleted. His account stays.` };
   }
 
   if (action === "leaveFlat" || action === "deleteFlat") {
@@ -1684,7 +1681,7 @@ export function applyAction(
       // Same full delete as a manager removal, but his account and
       // other flats always stay. He stays entered in the flat he
       // is in now — only the other flat is removed.
-      removeMemberData(root, flat, me, fallback, true);
+      removeMemberData(root, flat, me, fallback);
       return {
         sessionToken: startSession(root, actor.id, state.id, opts.sessionToken),
         message: `You left ${flatName}. You are now in ${state.name}.`,
