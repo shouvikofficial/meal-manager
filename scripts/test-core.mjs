@@ -1496,11 +1496,11 @@ ok("history older than 2 months removed; money data stays");
   assert.deepEqual(whoWillPayWhom(flat).map((x) => [x.fromId, x.toId, x.amountCents]),
     [[b.id, c.id, 100000]]);
   // Bangla labels for the personal total
-  assert.equal(translate("bn", "Your total spent (all time)"), "আপনার মোট খরচ (সব সময়)");
+  assert.equal(translate("bn", "Flat total spent (all time)"), "ফ্ল্যাটের মোট খরচ (সব সময়)");
   assert.equal(translate("bn", "Your share {amount}", { amount: "৳৫০০" }), "আপনার ভাগ ৳৫০০");
   assert.equal(
-    translate("bn", "Only purchases you are part of. Flat total {amount}.", { amount: "৳১,৯০০" }),
-    "শুধু যেসব কেনাকাটায় আপনি আছেন। ফ্ল্যাটের মোট ৳১,৯০০।");
+    translate("bn", "Your total spent {amount}. Only purchases you are part of.", { amount: "৳৮০০" }),
+    "আপনার মোট খরচ ৳৮০০। শুধু যেসব কেনাকাটায় আপনি আছেন।");
   assert.equal(translate("bn", "Flat total this month"), "এই মাসে ফ্ল্যাটের মোট");
   ok("personal total: 2-of-3 split +500/+500/+0, all-split, payer-not-participant, dues unchanged");
 }

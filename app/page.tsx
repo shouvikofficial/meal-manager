@@ -1688,9 +1688,9 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
       <PageHead title={t("Hello, {name}", { name: view.me.name })} sub={t("Here is your flat money today.")} />
       <div className="grid">
         <div className="card stat hero">
-          <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">{t("Your total spent (all time)")}</span></div>
-          <div className="big">{money(view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id))}</div>
-          <div className="stat-note">{t("Only purchases you are part of. Flat total {amount}.", { amount: money(view.flatTotalSpentCents ?? flatTotalFor(view.expenses, view.me.id)) })}</div>
+          <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">{t("Flat total spent (all time)")}</span></div>
+          <div className="big">{money(view.flatTotalSpentCents ?? flatTotalFor(view.expenses, view.me.id))}</div>
+          <div className="stat-note">{t("Your total spent {amount}. Only purchases you are part of.", { amount: money(view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id)) })}</div>
         </div>
         <div className="card stat">
           <div className="stat-top"><span className="stat-ico"><Icon name="scale" size={19} /></span><span className="muted">{t("Your money")}</span></div>
@@ -1751,10 +1751,11 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
             <Avatar name={m.name} />
             <div className="member-row-id">
               <b className="member-row-name">{m.name}</b>
-              <span className="member-row-sub">
-                {m.isMainAdmin ? <span className="pill admin">{t("Main manager")}</span> : m.isAdmin ? <span className="pill admin">{t("Manager")}</span> : null}
-                <span className="member-row-share">{money(m.totalShareCents ?? shareTotal(view.expenses, m.id))}</span>
-              </span>
+              {(m.isMainAdmin || m.isAdmin) && (
+                <span className="member-row-sub">
+                  <span className="pill admin">{t(m.isMainAdmin ? "Main manager" : "Manager")}</span>
+                </span>
+              )}
             </div>
             <div className="member-row-money"><BalanceText cents={m.balanceCents} /></div>
           </div>
