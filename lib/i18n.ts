@@ -336,6 +336,7 @@ export const BN: Record<string, string> = {
   "Could not read the receipt. First time needs internet. Please try again or write it.":
     "রসিদ পড়া যায়নি। প্রথমবার ইন্টারনেট লাগবে। আবার চেষ্টা করুন অথবা লিখে দিন।",
   "Downloading receipt reader…": "রসিদ পড়ার জিনিস ডাউনলোড হচ্ছে…",
+  "Making the photo smaller…": "ছবিটি ছোট করা হচ্ছে…",
   "No internet. Receipt reading needs internet the first time. Please connect and try again, or write it.":
     "ইন্টারনেট নেই। প্রথমবার রসিদ পড়তে ইন্টারনেট লাগবে। ইন্টারনেট চালু করে আবার চেষ্টা করুন, অথবা লিখে দিন।",
   "Receipt reading took too long. Check your internet and try again, or write it.":
@@ -868,8 +869,8 @@ export const BN: Record<string, string> = {
   "Each invite link and code can be used by one person only. After someone joins, a new code and link are made automatically. Share them only with the flatmate who will join.":
     "প্রতিটি ইনভাইট লিংক ও কোড শুধু একজনই ব্যবহার করতে পারে। কেউ যোগ দেওয়ার পর নিজে থেকে নতুন কোড ও লিংক তৈরি হয়। শুধু যে ফ্ল্যাটমেট যোগ দেবে তাকেই দিন।",
   "bKash / Nagad numbers": "bKash / Nagad নম্বর",
-  "Your number is shown only to your own flatmates when they pay you. Nobody else can see it. Adding or changing it needs your login password, and numbers are never put in a backup file.":
-    "আপনার নম্বর শুধু আপনার নিজের ফ্ল্যাটমেটদের দেখানো হয়, যখন তারা আপনাকে টাকা দেয়। আর কেউ দেখতে পারে না। নম্বর যোগ বা বদলাতে আপনার লগইন পাসওয়ার্ড লাগে, আর নম্বর কখনো ব্যাকআপ ফাইলে রাখা হয় না।",
+  "In More, your saved number is shown hidden (017••••678); the full number appears only after your login password. Your flatmates see the full number only when they pay you. Nobody else can see it, and numbers are never put in a backup file.":
+    "আরও-তে আপনার সংরক্ষিত নম্বর লুকানো দেখায় (০১৭••••৬৭৮); পুরো নম্বর শুধু আপনার লগইন পাসওয়ার্ড দেওয়ার পর দেখা যায়। ফ্ল্যাটমেটরা পুরো নম্বর শুধু তখনই দেখে, যখন তারা আপনাকে টাকা দেয়। আর কেউ দেখতে পারে না, আর নম্বর কখনো ব্যাকআপ ফাইলে রাখা হয় না।",
   "Only manual reminders": "শুধু নিজে পাঠানো মনে করানো",
   "There are two notifications, both manual only: the due-money reminder, and the payment-confirmation reminder when a payer taps Remind on a waiting payment. Nothing is sent automatically for purchases or payments. You can turn notifications off any time in More → Your account.":
     "দুই ধরনের নোটিফিকেশন আছে, দুটোই শুধু নিজে পাঠাতে হয়: বাকি টাকার মনে করানো, আর অপেক্ষমাণ পেমেন্টে টাকা দেওয়া ব্যক্তি মনে করান ট্যাপ করলে পেমেন্ট নিশ্চিত করার মনে করানো। কেনাকাটা বা পেমেন্টের জন্য নিজে থেকে কিছু পাঠানো হয় না। আরও → আপনার অ্যাকাউন্ট থেকে যেকোনো সময় নোটিফিকেশন বন্ধ করতে পারবেন।",

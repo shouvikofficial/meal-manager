@@ -27,10 +27,28 @@ const SKIP_RE = /(sub\s*total|vat|tax|discount|less|cash|change|balance|paid|due
 const HEADER_RE = /(receipt|invoice|bill|shop|store|super|market|address|phone|mobile|tel|date|time|order|table|cashier|thank|welcome|রসিদ|দোকান|ঠিকানা|মোবাইল|তারিখ)/i;
 
 /* Amount at end of line: 550, 550.00, 1,250.50, ৳550, Tk 550,
-   handwritten: = ১০০#, - ৫০#, ১০০/- (the # /- is "taka" in notes).
+   handwritten: = ১০০#, - ৫০#, ১০০/- (the # /- is "taka" in notes),
+   = 50tk / 50t / 50F / 50† (handwritten "tk" reads as t, F or †).
    A misread handwritten ৫ before zeros (ত০ / ড০) also counts. */
-const AMOUNT_RE = /(?:৳|tk\.?|bdt)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?:৳|tk\.?|bdt|#|\/-|\/)?\s*$/i;
-const MISREAD_FIVE_RE = /(?:^|[\s=\-:])\s*([তড]0+)\s*(?:#|\/-|\/)?[\s.।]*$/;
+const AMOUNT_RE = /(?:৳|tk\.?|bdt)?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?:৳|taka|tk\.?|bdt|#|\/-|\/|†|t|k|f)?\s*$/i;
+const MISREAD_FIVE_RE = /(?:^|[\s=\-:])\s*([তড](?:0+|1))\s*(?:#|\/-|\/\$|\/|\$)?[\s.।]*$/;
+/* Handwritten English price after = / - where digits read as
+   letters (user's scanned note "Peyaj = 50tk / Alu = 20tk",
+   2026-12-31): "sok" (5->s, 0->o, tk->k), "Sof", "2oF", "2ot",
+   "Jot" (2->J), "5Otk". Only after a separator, so a normal word
+   at the end of a printed line is never turned into a price. */
+const HAND_PRICE_RE = /[=\-:]\s*([0-9sSoOlIZzJgqB]{2,})(?:taka|tk|t|k|f|#|\/-|†)?\s*$/i;
+const HAND_DIGIT: Record<string, string> = {
+  s: "5", o: "0", l: "1", i: "1", z: "2", j: "2", g: "9", q: "9", b: "8",
+};
+function handPrice(token: string): number | null {
+  if (!/[a-z]/i.test(token)) return null; // plain digits: AMOUNT_RE's job
+  const digits = token.toLowerCase().split("")
+    .map((c) => (/\d/.test(c) ? c : HAND_DIGIT[c] ?? "")).join("");
+  if (digits.length !== token.length) return null;
+  const n = Number(digits);
+  return n >= 5 && n <= 100000 ? n : null;
+}
 
 /* Common flat groceries: fuzzy-correct OCR misreads of handwriting
    (পেয়াঙ্ -> পেঁয়াজ, আনু/আবু -> আলু, ভিম/তিম -> ডিম). Only close
@@ -57,13 +75,92 @@ function editDistance(a: string, b: string): number {
 }
 /* Exact OCR misreads seen on the user's handwritten note. */
 const MISREAD_WORDS: Record<string, string> = {
-  "ভিম": "ডিম", "তিম": "ডিম", "ভ্ম": "ডিম", "ডিম্": "ডিম",
+  "ভিম": "ডিম", "ভতিম": "ডিম", "তিম": "ডিম", "ভ্ম": "ডিম", "ডিম্": "ডিম",
   "আনু": "আলু", "আবু": "আলু", "আলূ": "আলু",
   "পেয়াঙ্": "পেঁয়াজ", "পেয়াজ": "পেঁয়াজ", "পেয়াঙ": "পেঁয়াজ",
   "প্যয়োড্‌": "পেঁয়াজ", "পয়াঙ": "পেঁয়াজ", "পেয়োঙ্‌": "পেঁয়াজ",
 };
+/* Roman-Bangla / English grocery names, canonical spelling kept
+   as the user writes it ("Peyaj", "Alu"). Aliases cover common
+   spellings; fuzzy matching below covers OCR slips (piayaj,
+   a1u). Exact misreads of the user's handwritten English note
+   (2026-12-31: Peyaj read as gay/egy/Regay/Feya, Alu as Au/Aw)
+   are mapped like the Bangla misreads above — the preview list
+   stays editable, so a wrong guess is one tap to fix. */
+const GROCERY_ROMAN: Record<string, string[]> = {
+  Peyaj: ["peyaj", "piayaj", "peyaz", "piyaj", "piaj", "peaj", "onion", "onions"],
+  Alu: ["alu", "aloo", "aalu", "potato", "potatoes"],
+  Dim: ["dim", "deem", "egg", "eggs"],
+  Chal: ["chal", "chaal", "rice"],
+  Dal: ["dal", "daal", "lentil", "lentils"],
+  Tel: ["tel", "oil"],
+  Murgi: ["murgi", "murghi", "chicken"],
+  Mach: ["mach", "maach", "fish"],
+  Mangsho: ["mangsho", "mangso", "meat", "beef", "mutton"],
+  Lobon: ["lobon", "labon", "salt"],
+  Chini: ["chini", "sugar"],
+  Ata: ["ata", "aata", "flour"],
+  Moyda: ["moyda", "maida"],
+  Rosun: ["rosun", "roshun", "garlic"],
+  Ada: ["ada", "aada", "ginger"],
+  Morich: ["morich", "marich", "chili", "chilli"],
+  Dudh: ["dudh", "doodh", "milk"],
+  Sabji: ["sabji", "shobji", "vegetable", "vegetables"],
+  Kola: ["kola", "banana"],
+  Lebu: ["lebu", "lemon"],
+  Pani: ["pani", "water"],
+  Sabun: ["sabun", "soap"],
+  Cha: ["cha", "tea"],
+  Kofi: ["kofi", "coffee"],
+  Ruti: ["ruti", "bread"],
+  Gas: ["gas"],
+  Internet: ["internet"],
+};
+const ROMAN_MISREADS: Record<string, string> = {
+  gay: "Peyaj", egy: "Peyaj", regay: "Peyaj", fegay: "Peyaj",
+  feya: "Peyaj", fey: "Peyaj", pey: "Peyaj", pejay: "Peyaj",
+  peyai: "Peyaj", pejaj: "Peyaj", roya: "Peyaj", regs: "Peyaj",
+  yas: "Peyaj",
+  au: "Alu", aw: "Alu", auw: "Alu",
+};
+/* Proper English words stay English ("Rice" on a printed receipt
+   must not become "Chal"); Roman-Bangla spellings canonicalize. */
+const ENGLISH_KEEP = new Set([
+  "rice", "chicken", "egg", "eggs", "onion", "onions", "potato",
+  "potatoes", "fish", "meat", "beef", "mutton", "salt", "sugar",
+  "flour", "garlic", "ginger", "chili", "chilli", "milk",
+  "vegetable", "vegetables", "banana", "lemon", "water", "soap",
+  "tea", "coffee", "bread", "lentil", "lentils", "oil", "gas",
+  "internet",
+]);
+function fixRomanWord(word: string): string {
+  // Digit/letter confusion inside a name: A1u -> alu, 0il -> oil.
+  const w = word.toLowerCase().replace(/[^a-z0-9]/g, "")
+    .replace(/1/g, "l").replace(/0/g, "o");
+  if (ROMAN_MISREADS[w]) return ROMAN_MISREADS[w];
+  if (ENGLISH_KEEP.has(w)) return w[0].toUpperCase() + w.slice(1);
+  for (const [canon, aliases] of Object.entries(GROCERY_ROMAN))
+    if (aliases.includes(w)) return canon;
+  if (w.length < 3) return word;
+  let best: string | null = null, bestD = 99;
+  for (const [canon, aliases] of Object.entries(GROCERY_ROMAN))
+    for (const a of aliases) {
+      const d = editDistance(w, a);
+      if (d < bestD) { bestD = d; best = canon; }
+    }
+  const limit = w.length <= 4 ? 1 : 2;
+  return best && bestD <= limit ? best : word;
+}
+function isRomanGrocery(word: string): boolean {
+  const w = word.toLowerCase();
+  return Object.keys(GROCERY_ROMAN).some((c) => c.toLowerCase() === w)
+    || Object.values(GROCERY_ROMAN).some((a) => a.includes(w));
+}
+
 function fixGroceryWord(word: string): string {
   if (MISREAD_WORDS[word]) return MISREAD_WORDS[word];
+  if (/^[a-zA-Z0-9).]+$/.test(word) && /[a-zA-Z]/.test(word))
+    return fixRomanWord(word);
   if (!/[\u0980-\u09FF]/.test(word) || word.length < 2) return word;
   if (GROCERY_BN.includes(word)) return word;
   const w = stripMarks(word);
@@ -90,7 +187,8 @@ const GROCERY_EN = /^(rice|chicken|oil|egg|eggs|milk|fish|meat|beef|mutton|onion
 
 function isGroceryLike(product: string): boolean {
   const words = product.split(/[\s,]+/).filter(Boolean);
-  return words.some((w) => GROCERY_BN.includes(w) || GROCERY_EN.test(w));
+  return words.some((w) => GROCERY_BN.includes(w) || GROCERY_EN.test(w)
+    || isRomanGrocery(w));
 }
 
 /* Does this line look like "<short item name> <price>"? */
@@ -109,10 +207,11 @@ function qualifiesAsItem(
   if (amount < 5 || amount > 100000) return false;
   // Clear price pattern: currency mark, decimal, thousand comma,
   // or a handwritten separator (=, -, #, /-) before the amount.
-  const clearPrice = /(৳|tk\.?|bdt|#|\/-)\s*$/i.test(line)
+  const clearPrice = /(৳|taka|tk\.?|bdt|#|\/-|†)\s*$/i.test(line)
     || /\d[.,]\d{2}\s*$/.test(line)
     || /(৳|tk\.?|bdt)\s*[\d,]+/i.test(line)
-    || /[=\-:]\s*[\d,]+\s*(#|\/-)?\s*$/.test(line);
+    || /[=\-:]\s*[\d,]+\s*(taka|tk|t|k|f|#|\/-|†)?\s*$/i.test(line)
+    || HAND_PRICE_RE.test(line);
   // A bare year (1900-2099) is a date, not a price — unless the
   // price pattern is clear or the name is a known grocery.
   if (amount >= 1900 && amount <= 2099 && !clearPrice
@@ -140,8 +239,17 @@ function cleanProduct(raw: string): string {
     .trim();
   // "পেঁয়াজ, আলু" stays one combined item (one price for both);
   // each comma part gets its grocery name fuzzy-corrected.
-  p = p.split(",").map((part) =>
-    part.trim().split(/\s+/).map(fixGroceryWord).join(" ")).join(", ");
+  p = p.split(",").map((part) => {
+    const words = part.trim().split(/\s+/).map(fixGroceryWord);
+    // Leading junk fragment before a known item ("Fe yas" read
+    // for Peyaj): drop a 1-2 letter non-grocery first word.
+    if (words.length > 1 && words[0].length <= 2
+        && !isRomanGrocery(words[0]) && !GROCERY_BN.includes(words[0])
+        && (isRomanGrocery(words[words.length - 1])
+          || GROCERY_BN.includes(words[words.length - 1])))
+      words.shift();
+    return words.join(" ");
+  }).join(", ");
   if (p) p = p[0].toUpperCase() + p.slice(1);
   return p;
 }
@@ -158,9 +266,21 @@ export function parseReceiptText(raw: string): ReceiptParse {
     // Misread-five first: "ডিম - ত0" would otherwise parse amount 0.
     const five = line.match(MISREAD_FIVE_RE);
     const m = five ? null : line.match(AMOUNT_RE);
+    // Handwritten English price with letter-digits: "= sok" (50tk),
+    // "= 2oF" (20tk). "20tk" also reads merged as "= ok" / "= ot".
+    const hand = !five && !m ? line.match(HAND_PRICE_RE) : null;
+    const handAmt = hand ? handPrice(hand[1]) : null;
+    const merged = !five && !m && !handAmt
+      ? line.match(/[=\-:]\s*(ok|ot)\s*$/i) : null;
     if (five) {
-      amount = 5 * 10 ** (five[1].length - 1);
+      amount = /1$/.test(five[1]) ? 50 : 5 * 10 ** (five[1].length - 1);
       before = line.slice(0, five.index).trim();
+    } else if (hand && handAmt) {
+      amount = handAmt;
+      before = line.slice(0, hand.index).trim();
+    } else if (merged) {
+      amount = 20;
+      before = line.slice(0, merged.index).trim();
     } else if (m) {
       amount = Math.round(Number(m[1].replace(/,/g, "")));
       before = line.slice(0, m.index).trim();
@@ -187,6 +307,12 @@ export function parseReceiptText(raw: string): ReceiptParse {
   return { items, total };
 }
 
+/* Known grocery name (Bangla, Roman-Bangla or English)? Used to
+   merge items across OCR passes without letting junk lines in. */
+export function receiptItemKnown(product: string): boolean {
+  return isGroceryLike(product);
+}
+
 /* Score an OCR attempt: known grocery names and confidence count
    most, so a junk-filled pass with more "items" cannot beat a
    clean pass with the real items. */
@@ -195,6 +321,7 @@ export function receiptAttemptScore(items: ReceiptItem[], conf: number): number 
   for (const it of items) {
     const words = it.product.split(/[\s,]+/).filter(Boolean);
     const known = words.length <= 3 && words.some((w) => GROCERY_BN.includes(w) ||
+      isRomanGrocery(w) ||
       /^(rice|chicken|oil|egg|eggs|milk|fish|meat|onion|potato|vegetable|gas|water|internet)$/i.test(w));
     if (it.price < 10) continue; // junk lines end in tiny numbers
     score += known ? 3 : 1;

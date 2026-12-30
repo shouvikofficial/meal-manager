@@ -2111,4 +2111,31 @@ ok("receipt parse: handwritten Bangla note, separators, fuzzy names");
 }
 ok("receipt gate: certificate/sentence/year rejected, real items pass");
 
+// Handwritten English note (user's CamScanner photo, 2026-12-31):
+// "Peyaj = 50tk / Alu = 20tk" plus the real OCR misreads of it
+// (digits read as letters: sok=50tk, 2oF=20tk; names gay/Au).
+{
+  const cases = [
+    "Peyaj = 50tk\nAlu = 20tk",
+    "gay = sok\nAu = 20",
+    "egy = sok\nAw = Jo",
+    "Fe yas = Sof\nAw = Jot",
+    "Regay=sok\nAu=2oF",
+    "Alu = ok\nPeyaj = 50t",
+    "Piayaj = 50F\nA1u = 2Otk",
+  ];
+  for (const c of cases) {
+    const p = parseReceiptText(c);
+    assert.deepEqual(
+      p.items.map((it) => [it.product, it.price]).sort(),
+      [["Alu", 20], ["Peyaj", 50]],
+      `handwritten English recovered: ${JSON.stringify(c)}`);
+  }
+  // Printed English names stay English, not Roman-Bangla.
+  const printed = parseReceiptText("Rice 5kg 550.00\nChicken 320\nEgg 150");
+  assert.deepEqual(printed.items.map((it) => it.product),
+    ["Rice", "Chicken", "Egg"], "printed English names kept");
+}
+ok("receipt parse: handwritten English Peyaj/Alu, tk misreads, fuzzy Roman names");
+
 console.log(`\nAll ${passed} core checks passed.`);
