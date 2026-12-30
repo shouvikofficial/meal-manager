@@ -598,6 +598,13 @@ export const BN: Record<string, string> = {
     "ব্যাকআপ ফিরিয়ে আনতে আপনার পাসওয়ার্ড লিখুন",
   "Your account": "আপনার অ্যাকাউন্ট",
   "Change password": "পাসওয়ার্ড বদলান",
+  "Show password": "পাসওয়ার্ড দেখুন",
+  "Hide password": "পাসওয়ার্ড লুকান",
+  "At least 6 letters or numbers. Only you should know it.":
+    "কমপক্ষে ৬টি অক্ষর বা সংখ্যা। শুধু আপনি জানবেন।",
+  "Password you use to log in": "লগ ইন করার পাসওয়ার্ড",
+  "The two new passwords are not the same. Please write again.":
+    "দুটি নতুন পাসওয়ার্ড এক নয়। আবার লিখুন।",
   "Current password": "বর্তমান পাসওয়ার্ড",
   "Write your current password": "আপনার বর্তমান পাসওয়ার্ড লিখুন",
 

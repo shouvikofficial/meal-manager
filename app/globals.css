@@ -2793,3 +2793,40 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .info-item-text{margin-bottom:10px}
   .info-foot{margin-top:10px}
 }
+
+/* ---------- change / set password ---------- */
+.pw-modal{text-align:left;padding:22px 22px 20px;max-width:400px}
+.pw-modal-head{display:flex;align-items:center;gap:12px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.pw-modal-ico{width:46px;height:46px;flex:none;border-radius:15px;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(150deg,var(--brand-soft),var(--brand-soft-2));color:var(--brand-dark);
+  border:1px solid var(--brand-soft-2)}
+.pw-modal-head-text{flex:1;min-width:0}
+.pw-modal-head-text .modal-title{font-size:19px;text-align:left}
+.pw-modal-head-text p{color:var(--muted);font-size:13px;line-height:1.45;margin-top:2px}
+.pw-modal-close{width:36px;height:36px;flex:none;border:1px solid var(--line);border-radius:12px;background:#fbfcfb;
+  display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.pw-modal-close:hover{color:var(--ink);border-color:var(--line-strong)}
+.pw-form{display:flex;flex-direction:column;gap:13px;margin-top:16px}
+.pw-field{min-width:0}
+.pw-label{margin:0 0 6px;font-size:13px}
+.pw-input{position:relative;display:flex;align-items:center}
+.pw-input-ico{position:absolute;left:13px;display:flex;color:var(--faint);pointer-events:none}
+.pw-input input{min-height:50px;padding:12px 46px 12px 40px;border-radius:14px;background:#fbfcfb}
+.pw-input.has-error input{border-color:#e5a49e;background:#fffafa}
+.pw-input.has-error input:focus{border-color:var(--danger);box-shadow:0 0 0 3px rgba(194,46,36,.14)}
+.pw-eye{position:absolute;right:6px;width:38px;height:38px;border:none;border-radius:11px;background:transparent;
+  display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.pw-eye:hover{background:var(--brand-soft);color:var(--brand-dark)}
+.pw-hint{color:var(--muted);font-size:12.5px;line-height:1.45;margin-top:6px}
+.pw-error{color:var(--danger);font-size:12.5px;font-weight:600;line-height:1.45;margin-top:6px}
+.pw-modal-actions{display:flex;flex-direction:column;gap:8px;margin-top:20px}
+.pw-modal-actions .pw-cancel{min-height:44px;width:100%}
+.pw-save{width:100%;min-height:50px;font-weight:750}
+.auth-panel .pw-form{margin-top:4px}
+.auth-panel .pw-save{margin-top:2px}
+@media(max-width:767px){
+  .pw-modal{padding:20px 18px calc(18px + env(safe-area-inset-bottom))}
+}
+@media(max-width:380px){
+  .pw-modal-head-text .modal-title{font-size:18px}
+}

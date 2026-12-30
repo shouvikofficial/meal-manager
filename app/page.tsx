@@ -126,11 +126,38 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   share: <><path d="M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5" /><path d="M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1" /></>,
   book: <><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z" /><path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H19v3H6.5A1.5 1.5 0 0 1 5 19.5z" /><path d="M9 7.5h6" /></>,
   lock: <><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /><path d="M12 15v2" /></>,
+  eye: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>,
+  eyeOff: <><path d="m4 4 16 16" /><path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3.2 3.7M6.1 8A16.9 16.9 0 0 0 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.7" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICON_PATHS[name]}</svg>
+  );
+}
+/* Password input with a show / hide eye. Used by Change password and
+   Set a new password so both look and behave the same. */
+function PasswordField({ label, value, onChange, placeholder, autoComplete, autoFocus, hint, error }: any) {
+  const [showPw, setShowPw] = useState(false);
+  return (
+    <div className="pw-field">
+      <label className="pw-label">{label}</label>
+      <div className={"pw-input" + (error ? " has-error" : "")}>
+        <span className="pw-input-ico" aria-hidden="true"><Icon name="lock" size={17} /></span>
+        <input type={showPw ? "text" : "password"} value={value} placeholder={placeholder}
+          autoComplete={autoComplete} autoFocus={autoFocus}
+          aria-invalid={error ? "true" : undefined}
+          onChange={(e) => onChange(e.target.value)} />
+        <button type="button" className="pw-eye" tabIndex={-1}
+          aria-label={t(showPw ? "Hide password" : "Show password")}
+          onClick={() => setShowPw(!showPw)}>
+          <Icon name={showPw ? "eyeOff" : "eye"} size={19} />
+        </button>
+      </div>
+      {error
+        ? <p className="pw-error" role="alert">{error}</p>
+        : hint ? <p className="pw-hint">{hint}</p> : null}
+    </div>
   );
 }
 function BrandMark({ size = 48 }: { size?: number }) {
@@ -845,15 +872,14 @@ function SetNewPassword({ view, act, busy, confirmLogout, lang, setLang }: any) 
         <LangToggle lang={lang} setLang={setLang} className="auth" />
         <h2>{t("Set a new password")}</h2>
         <p className="sub">{t("Hello, {name}. Your one-time code worked. Now make a new password only you know.", { name: view.me.name })}</p>
-        <div>
-          <label>{t("New password")}</label>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-            placeholder={t("Make a password only you know")} autoComplete="new-password" />
-          <label>{t("Write the new password again")}</label>
-          <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)}
-            placeholder={t("Same password again")} autoComplete="new-password" />
-          <div style={{ height: 8 }} />
-          <button className="btn" style={{ width: "100%" }} disabled={busy}
+        <div className="pw-form">
+          <PasswordField label={t("New password")} value={password} onChange={setPassword}
+            placeholder={t("Make a password only you know")} autoComplete="new-password" autoFocus
+            hint={t("At least 6 letters or numbers. Only you should know it.")} />
+          <PasswordField label={t("Write the new password again")} value={confirm} onChange={setConfirm}
+            placeholder={t("Same password again")} autoComplete="new-password"
+            error={confirm && confirm !== password ? t("The two new passwords are not the same. Please write again.") : ""} />
+          <button className="btn pw-save" disabled={busy || password.length < 6 || confirm !== password}
             onClick={() => act("setNewPassword", { password, confirm })}>{t("Save new password")}</button>
           <button className="btn logout-btn" style={{ width: "100%", marginTop: 10 }} disabled={busy}
             onClick={confirmLogout}><Icon name="logout" size={17} />{t("Log out")}</button>
@@ -1611,29 +1637,39 @@ function AccountCard({ view, act, busy, show, confirmLogout, managerMode, setMan
       </div>
       {showChangePw && (
         <div className="modal-backdrop" onClick={() => setShowChangePw(false)}>
-          <div className="modal-card change-pw-modal" role="dialog" aria-modal="true"
+          <div className="modal-card pw-modal" role="dialog" aria-modal="true"
             aria-label={t("Change password")} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-ico"><Icon name="shield" size={26} /></div>
-            <h2 className="modal-title">{t("Change password")}</h2>
-            <label className="modal-label">{t("Current password")}</label>
-            <input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)}
-              placeholder={t("Write your current password")} autoComplete="current-password" />
-            <label className="modal-label">{t("New password")}</label>
-            <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)}
-              placeholder={t("Make a password only you know")} autoComplete="new-password" />
-            <label className="modal-label">{t("Write the new password again")}</label>
-            <input type="password" value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)}
-              placeholder={t("Same password again")} autoComplete="new-password" />
-            <div className="modal-actions">
-              <button className="btn ghost" disabled={busy}
-                onClick={() => setShowChangePw(false)}>{t("Cancel")}</button>
-              <button className="btn" disabled={busy}
+            <div className="pw-modal-head">
+              <span className="pw-modal-ico" aria-hidden="true"><Icon name="shield" size={23} /></span>
+              <div className="pw-modal-head-text">
+                <h2 className="modal-title">{t("Change password")}</h2>
+                <p>{t("Password you use to log in")}</p>
+              </div>
+              <button type="button" className="pw-modal-close" disabled={busy}
+                aria-label={t("Cancel")} onClick={() => setShowChangePw(false)}>
+                <Icon name="x" size={18} />
+              </button>
+            </div>
+            <div className="pw-form">
+              <PasswordField label={t("Current password")} value={curPw} onChange={setCurPw}
+                placeholder={t("Write your current password")} autoComplete="current-password" autoFocus />
+              <PasswordField label={t("New password")} value={newPw} onChange={setNewPw}
+                placeholder={t("Make a password only you know")} autoComplete="new-password"
+                hint={t("At least 6 letters or numbers. Only you should know it.")} />
+              <PasswordField label={t("Write the new password again")} value={confirmPw} onChange={setConfirmPw}
+                placeholder={t("Same password again")} autoComplete="new-password"
+                error={confirmPw && confirmPw !== newPw ? t("The two new passwords are not the same. Please write again.") : ""} />
+            </div>
+            <div className="pw-modal-actions">
+              <button className="btn pw-save" disabled={busy || !curPw || newPw.length < 6 || confirmPw !== newPw}
                 onClick={async () => {
                   if (await act("changePassword",
                     { currentPassword: curPw, newPassword: newPw, confirm: confirmPw })) {
                     setShowChangePw(false); setCurPw(""); setNewPw(""); setConfirmPw("");
                   }
                 }}>{t("Save new password")}</button>
+              <button className="btn ghost pw-cancel" disabled={busy}
+                onClick={() => setShowChangePw(false)}>{t("Cancel")}</button>
             </div>
           </div>
         </div>
