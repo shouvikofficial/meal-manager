@@ -153,23 +153,48 @@ export function keepOriginalPhoto(opts: {
     && ["image/jpeg", "image/png", "image/webp"].includes(type);
 }
 
-/** Merge a price-verification pass (enhanced crop) into the
-    first reading: same item (name match ignoring spaces and
-    punctuation) takes the verification price, everything else
-    keeps the first reading. Used only when the first answer's
-    digits could not be cross-checked from priceText, so the
-    extra call is rare — a same-image re-ask at temperature 0
-    would just repeat a ১০০→200 misread, the cropped enhanced
-    image is a genuinely different look at the digits. */
+const nameTokens = (s: string) => new Set(
+  s.toLowerCase().replace(/[\u0981\u0982\u0983\u09bc]/g, "")
+    .split(/[^\p{L}\p{M}]+/u).filter(Boolean));
+const sameItemName = (a: string, b: string) => {
+  const ta = [...nameTokens(a)], tb = [...nameTokens(b)];
+  if (!ta.length || !tb.length) return false;
+  const inter = ta.filter((t) => tb.includes(t)).length;
+  return inter === Math.min(ta.length, tb.length)
+    || inter / (ta.length + tb.length - inter) >= 0.5;
+};
+
+/** Merge a price-verification pass (price-region crop) into
+    the first reading: a matching item takes the verification
+    price, everything else keeps the first reading, and a
+    verification-only item is NEVER added (the crop cuts names
+    off, so a partial name must not become a duplicate row).
+    Name matching is token-subset, so the crop reading
+    "আলু = ১০০" still fixes "পেঁয়াজ, আলু". A same-image
+    re-ask at temperature 0 would just repeat a ১০০→200
+    misread; the zoomed price crop is a genuinely different,
+    bigger look at the digits. */
 export function mergeVerifiedPrices<T extends { product: string; price: number }>(
   items: T[], verified: { product: string; price: number }[],
 ): T[] {
-  const key = (s: string) => s.replace(/[\s,.।-]+/g, "").toLowerCase();
-  const byName = new Map(verified.map((v) => [key(v.product), v.price]));
   return items.map((it) => {
-    const p = byName.get(key(it.product));
-    return p != null && p !== it.price ? { ...it, price: p } : it;
+    const hit = verified.find((v) => sameItemName(it.product, v.product));
+    return hit && hit.price !== it.price ? { ...it, price: hit.price } : it;
   });
+}
+
+/** Price-region crop box inside the scan/writing box: the
+    right ~68% of the writing band, where prices sit on both
+    handwritten notes and printed receipts, keeping enough of
+    each name to match the line. Sent to vision enlarged when
+    OCR disagrees with the first reading or found nothing to
+    cross-check — the digits fill the frame instead of being
+    a small patch the model guesses at (১০০ read as ২০০). */
+export function priceCropBox(
+  box: { x: number; y: number; w: number; h: number },
+): { x: number; y: number; w: number; h: number } {
+  const cut = Math.round(box.w * 0.32);
+  return { x: box.x + cut, y: box.y, w: box.w - cut, h: box.h };
 }
 
 export type VisionOutcome = "items" | "not-list" | "retry" | "fallback";
@@ -211,13 +236,30 @@ export function visionOutcome(data: {
       vision items and agrees with vision on another item's
       price — that pass is plainly reading the same list, so
       its differing price (১০০, with ডিম ৫০ agreeing) is
-      trusted even at handwriting confidence ~35.
+      trusted even at handwriting confidence ~35, or
+    - a "clean" pass at conf >= 40 whose every item matches a
+      vision item (no junk lines): the raw-camera JPG case —
+      OCR on the full photo read only "পেঁয়াজ আলু ১০০"
+      (conf 46, ডিম line garbled away), so it was neither
+      list-consistent nor confident enough and vision's ২০০
+      stood unless a later pass happened to repeat ১০০
+      before the wait timed out. A gated, name-matched,
+      junk-free reading at conf 40+ is plainly the same list.
     Name matching ignores Bangla diacritic spelling variants
-    (পেঁয়াজ / পেয়াজ) and small OCR letter errors. */
-export function mergeOcrPrices<T extends { product: string; price: number }>(
+    (পেঁয়াজ / পেয়াজ) and small OCR letter errors.
+    ocrPriceCheck also reports disagreements the evidence was
+    too weak to settle, and whether OCR matched anything at
+    all, so the caller can ask vision again on a zoomed
+    price-region crop instead of silently keeping ২০০. */
+export type OcrPriceCheck<T> = {
+  items: T[];
+  disagreements: { product: string; visionPrice: number; ocrPrice: number }[];
+  hasEvidence: boolean;
+};
+export function ocrPriceCheck<T extends { product: string; price: number }>(
   items: T[],
   attempts: { items: { product: string; price: number }[]; conf: number }[],
-): T[] {
+): OcrPriceCheck<T> {
   const norm = (s: string) => s.toLowerCase()
     .replace(/[\u0981\u0982\u0983\u09bc]/g, "");
   const tokens = (s: string) => new Set(
@@ -246,8 +288,9 @@ export function mergeOcrPrices<T extends { product: string; price: number }>(
     return inter === Math.min(ta.length, tb.length)
       || inter / (ta.length + tb.length - inter) >= 0.5;
   };
-  /* Per attempt: which vision items it matched, and whether it
-     agrees with vision on at least one of them. */
+  /* Per attempt: which vision items it matched, whether it
+     agrees with vision on at least one of them, and whether
+     it is "clean" (every item it found is a vision item). */
   const attemptInfo = attempts.map((a) => {
     const matched = new Set<number>();
     let agrees = false;
@@ -256,18 +299,23 @@ export function mergeOcrPrices<T extends { product: string; price: number }>(
       matched.add(i);
       if (o.price === it.price) agrees = true;
     }));
-    return { matched, listConsistent: matched.size >= 2 && agrees };
+    const clean = a.items.length > 0 && a.items.every((o) =>
+      items.some((it) => matches(it.product, o.product)));
+    return { matched, clean, listConsistent: matched.size >= 2 && agrees };
   });
-  return items.map((it, i) => {
+  const hasEvidence = attemptInfo.some((a) => a.matched.size > 0);
+  const disagreements: OcrPriceCheck<T>["disagreements"] = [];
+  const merged = items.map((it) => {
     const votes = new Map<number,
-      { n: number; conf: number; consistent: boolean }>();
+      { n: number; conf: number; consistent: boolean; clean: boolean }>();
     attempts.forEach((a, ai) => {
       for (const o of a.items) {
         if (!matches(it.product, o.product)) continue;
         const v = votes.get(o.price)
-          ?? { n: 0, conf: 0, consistent: false };
+          ?? { n: 0, conf: 0, consistent: false, clean: false };
         v.n++; v.conf = Math.max(v.conf, a.conf ?? 0);
         if (attemptInfo[ai].listConsistent) v.consistent = true;
+        if (attemptInfo[ai].clean && (a.conf ?? 0) >= 40) v.clean = true;
         votes.set(o.price, v);
       }
     });
@@ -276,9 +324,24 @@ export function mergeOcrPrices<T extends { product: string; price: number }>(
     const [price, v] = ranked[0] ?? [];
     if (price == null || price === it.price) return it;
     const visionVotes = votes.get(it.price)?.n ?? 0;
-    const clear = v.n >= 2 || v.conf >= 55 || v.consistent;
-    return clear && v.n > visionVotes ? { ...it, price } : it;
+    const clear = v.n >= 2 || v.conf >= 55 || v.consistent || v.clean;
+    if (clear && v.n > visionVotes) return { ...it, price };
+    /* Real but unsettled disagreement: let a zoomed
+       price-crop vision pass arbitrate (conf floor keeps
+       pure-noise attempts from costing a call). */
+    if (v.conf >= 30)
+      disagreements.push({ product: it.product,
+        visionPrice: it.price, ocrPrice: price });
+    return it;
   });
+  return { items: merged, disagreements, hasEvidence };
+}
+
+export function mergeOcrPrices<T extends { product: string; price: number }>(
+  items: T[],
+  attempts: { items: { product: string; price: number }[]; conf: number }[],
+): T[] {
+  return ocrPriceCheck(items, attempts).items;
 }
 
 /** Ink threshold from a grayscale histogram (Otsu), clamped so
@@ -359,16 +422,6 @@ export function unsharpGray(
 }
 
 type VisionItem = { product: string; price: number };
-const nameTokens = (s: string) => new Set(
-  s.toLowerCase().replace(/[\u0981\u0982\u0983\u09bc]/g, "")
-    .split(/[^\p{L}\p{M}]+/u).filter(Boolean));
-const sameItemName = (a: string, b: string) => {
-  const ta = [...nameTokens(a)], tb = [...nameTokens(b)];
-  if (!ta.length || !tb.length) return false;
-  const inter = ta.filter((t) => tb.includes(t)).length;
-  return inter === Math.min(ta.length, tb.length)
-    || inter / (ta.length + tb.length - inter) >= 0.5;
-};
 
 /** Merge the two parallel vision readings (original photo +
     CamScanner-like scan crop). The scan crop is the clearer

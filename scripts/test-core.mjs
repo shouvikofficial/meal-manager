@@ -30,7 +30,8 @@ import {
   VISION_MAX_PX, VISION_MAX_BYTES, VISION_TARGET_BYTES,
   VISION_QUALITY_LADDER, exifOrientation, orientedSize,
   fitSize, keepOriginalPhoto, isHeicPhoto, visionOutcome, mergeVerifiedPrices,
-  mergeOcrPrices, inkThreshold, scanCropBox, scanLevelsLut,
+  mergeOcrPrices, ocrPriceCheck, priceCropBox,
+  inkThreshold, scanCropBox, scanLevelsLut,
   unsharpGray, mergeVisionItems, combineVisionData,
 } from "../lib/receipt-photo.ts";
 
@@ -2388,6 +2389,42 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
       { product: "ডিম", price: 50 }] },
     { conf: 90, items: [{ product: "পেঁয়াজ, আলু", price: 200 }] },
   ])[0].price, 200, "OCR tie with vision support keeps vision price");
+  // The exact raw-camera JPG data (9e photo, OCR run locally
+  // 2026-12-31): eng+ben garbled the name, ben read ONLY
+  // পেঁয়াজ আলু ১০০ at conf 46 — clean single-item pass wins.
+  assert.deepEqual(mergeOcrPrices(visionItems, [
+    { conf: 48, items: [{ product: "TI SU", price: 100 }] },
+    { conf: 46, items: [{ product: "পেঁয়াজ আলু", price: 100 }] },
+  ]), [{ product: "পেঁয়াজ, আলু", price: 100 },
+    { product: "ডিম", price: 50 }],
+    "clean raw-camera OCR pass fixes 200 -> 100");
+  // Same pass with a junk line beside it is not clean: no win,
+  // but it is reported as a disagreement for the price-crop
+  // vision verify instead of silently keeping 200.
+  const unsettled = ocrPriceCheck(visionItems, [
+    { conf: 46, items: [{ product: "পেঁয়াজ আলু", price: 100 },
+      { product: "সের", price: 111 }] },
+  ]);
+  assert.equal(unsettled.items[0].price, 200,
+    "junk-line OCR pass does not override vision");
+  assert.deepEqual(unsettled.disagreements,
+    [{ product: "পেঁয়াজ, আলু", visionPrice: 200, ocrPrice: 100 }],
+    "unsettled OCR disagreement reported for verify crop");
+  assert.equal(unsettled.hasEvidence, true);
+  // OCR agreeing / OCR finding nothing matched.
+  const agreed = ocrPriceCheck(visionItems, [
+    { conf: 60, items: [{ product: "পেঁয়াজ আলু", price: 200 },
+      { product: "ডিম", price: 50 }] },
+  ]);
+  assert.deepEqual(agreed.disagreements, [], "agreeing OCR: no verify");
+  assert.equal(agreed.hasEvidence, true);
+  const noEvidence = ocrPriceCheck(visionItems, [
+    { conf: 49, items: [] },
+    { conf: 23, items: [{ product: "সের", price: 111 }] },
+  ]);
+  assert.equal(noEvidence.hasEvidence, false,
+    "no matched OCR line -> verify crop runs");
+  assert.deepEqual(noEvidence.disagreements, []);
 
   const body2 = buildGroqVisionBody("data:image/jpeg;base64,AAAA");
   assert.equal(body2.reasoning_effort, "medium",
@@ -2444,6 +2481,16 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.deepEqual(mergeVerifiedPrices(
     [{ product: "ডিম", price: 50 }], [{ product: "চাল", price: 500 }]),
     [{ product: "ডিম", price: 50 }], "unmatched verification changes nothing");
+  // Price-region crop cuts names: partial name still fixes the
+  // price, and a crop-only item is never added as a duplicate.
+  assert.deepEqual(mergeVerifiedPrices(
+    [{ product: "পেঁয়াজ, আলু", price: 200 }, { product: "ডিম", price: 50 }],
+    [{ product: "আলু", price: 100 }, { product: "মোট", price: 150 }]),
+    [{ product: "পেঁয়াজ, আলু", price: 100 }, { product: "ডিম", price: 50 }],
+    "price-crop partial name fixes price, adds nothing");
+  assert.deepEqual(priceCropBox({ x: 100, y: 500, w: 800, h: 400 }),
+    { x: 356, y: 500, w: 544, h: 400 },
+    "price crop keeps right 68% of the writing band");
 
   // CamScanner-like scan preprocessing (raw camera photo fix).
   const greyHist = new Array(256).fill(0);

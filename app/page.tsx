@@ -12,7 +12,8 @@ import {
   VISION_QUALITY_LADDER,
   exifOrientation, orientedSize, fitSize, keepOriginalPhoto, isHeicPhoto,
   visionOutcome,
-  mergeOcrPrices, inkThreshold, scanCropBox, scanLevelsLut, unsharpGray,
+  mergeOcrPrices, ocrPriceCheck, mergeVerifiedPrices, priceCropBox,
+  inkThreshold, scanCropBox, scanLevelsLut, unsharpGray,
   combineVisionData,
 } from "../lib/receipt-photo";
 import {
@@ -2975,6 +2976,11 @@ type Preprocessed = {
      photos are shadowed/low-contrast with the writing small
      in a big page, where a scan is clean black on white. */
   makeScan: () => Promise<Blob>;
+  /* Zoomed price-region crop (right part of the writing
+     band, same scan treatment): a second vision look at
+     just the digits when OCR disagrees with the first
+     reading or found nothing to cross-check. */
+  makePriceCrop: () => Promise<Blob>;
   dispose: () => void;
 };
 async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
@@ -3114,15 +3120,17 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
        white pad, JPEG q0.85 toward ~500 KB. Works on the
        grayscale canvas above, so colour cast / white balance
        is gone by construction. */
-    const makeScan = async (): Promise<Blob> => {
-      const up = Math.min(2.5, 1600 / Math.max(scanBox.w, scanBox.h));
-      const cw = Math.round(scanBox.w * up), ch = Math.round(scanBox.h * up);
+    const makeScanRegion = async (
+      box: { x: number; y: number; w: number; h: number },
+    ): Promise<Blob> => {
+      const up = Math.min(3.5, 1600 / Math.max(box.w, box.h));
+      const cw = Math.round(box.w * up), ch = Math.round(box.h * up);
       const out = document.createElement("canvas");
       out.width = cw + pad * 2; out.height = ch + pad * 2;
       const ox = out.getContext("2d", { willReadFrequently: true })!;
       ox.fillStyle = "#fff"; ox.fillRect(0, 0, out.width, out.height);
       ox.imageSmoothingEnabled = true;
-      ox.drawImage(canvas, scanBox.x, scanBox.y, scanBox.w, scanBox.h,
+      ox.drawImage(canvas, box.x, box.y, box.w, box.h,
         pad, pad, cw, ch);
       const im = ox.getImageData(0, 0, out.width, out.height);
       const dd = im.data;
@@ -3157,7 +3165,8 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
       makeGray: () => make(false, 1800),
       makeThresh: () => make(true, 1800),
       makeBig: () => make(false, 3600),
-      makeScan,
+      makeScan: () => makeScanRegion(scanBox),
+      makePriceCrop: () => makeScanRegion(priceCropBox(scanBox)),
       dispose: () => { canvas.width = 0; canvas.height = 0; },
     };
   } catch { return null; }
@@ -3865,8 +3874,37 @@ function AddPurchase({ view, act, busy, done }: any) {
             const ocrDone = await withTimeout(ocrPromise, 45000, "ocr")
               .catch(() => null);
             if (ocrCancelledRef.current) return;
-            if (ocrDone && "r" in ocrDone && ocrDone.r)
-              items = mergeOcrPrices(items, ocrDone.r.attempts);
+            const attempts = ocrDone && "r" in ocrDone && ocrDone.r
+              ? ocrDone.r.attempts : null;
+            const check = attempts
+              ? ocrPriceCheck(items, attempts)
+              : { items, disagreements: [], hasEvidence: false };
+            items = check.items;
+            /* OCR disagreed but could not settle it, or OCR
+               found nothing to cross-check (timed out / no
+               matched line — the raw-camera JPG that kept
+               showing পেঁয়াজ আলু ২০০ for ১০০): ask vision
+               once more on a zoomed price-region crop, where
+               the digits fill the frame. Its price wins a
+               match; clear OCR evidence is re-applied on top,
+               so a settled OCR correction still stands. When
+               OCR agrees with vision, no extra call is made. */
+            if (check.disagreements.length > 0 || !check.hasEvidence) {
+              setOcrPct(85);
+              const crop = pre
+                ? await (pre as Preprocessed).makePriceCrop()
+                  .catch(() => null)
+                : null;
+              if (ocrCancelledRef.current) return;
+              if (crop && crop.size <= VISION_MAX_BYTES) {
+                const verify = await tryVision(crop);
+                if (ocrCancelledRef.current) return;
+                if (visionOutcome(verify) === "items" && verify?.items) {
+                  items = mergeVerifiedPrices(items, verify.items);
+                  if (attempts) items = mergeOcrPrices(items, attempts);
+                }
+              }
+            }
             showReceiptResult({ items, total: null });
             return;
           }
@@ -3983,10 +4021,12 @@ function AddPurchase({ view, act, busy, done }: any) {
               <span className="voice-mic ocr-spin" aria-hidden="true"><Icon name="camera" size={19} /></span>
               <span className="voice-text">
                 <b>{ocrStage === "shrink" ? t("Making the photo smaller…")
-                  : ocrStage === "convert" ? t("Opening the photo…")
+                  : ocrStage === "convert" ? t("Converting the photo to JPG…")
                   : ocrStage === "download" ? t("Downloading receipt reader…")
-                  : t("Reading the receipt…")}{ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}</b>
-                <span>{t("Photo stays on your phone. First time takes a little time.")}</span>
+                  : t("Reading the receipt…")}{ocrStage !== "convert" && ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}</b>
+                <span>{ocrStage === "convert"
+                  ? "HEIC → JPG"
+                  : t("Photo stays on your phone. First time takes a little time.")}</span>
               </span>
               <button type="button" className="voice-stop" onClick={cancelOcr}>{t("Stop")}</button>
             </>
@@ -4059,17 +4099,28 @@ function AddPurchase({ view, act, busy, done }: any) {
               ? <img className="ocr-thumb" src={ocrPhoto} alt="" />
               : <span className="ocr-thumb ocr-thumb-empty"><Icon name="camera" size={20} /></span>}
             <span className="ocr-status-text">
-              <b>{t("Photo received. Reading it now…")}</b>
-              <span>{ocrStage === "shrink"
-                ? t("Making the photo smaller…")
-                : ocrStage === "convert"
-                ? t("Opening the photo…")
-                : ocrStage === "download"
-                ? t("Downloading receipt reader…")
-                : `${t("Reading the receipt…")}${ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}`}</span>
-              <span className="ocr-progress" aria-hidden="true">
-                <i style={{ width: `${Math.max(4, ocrPct)}%` }} />
-              </span>
+              {ocrStage === "convert" ? (<>
+                <b>{t("Converting the photo to JPG…")}</b>
+                <span className="heic-convert" aria-hidden="true">
+                  <span className="heic-chip from">HEIC</span>
+                  <span className="heic-arrow"><Icon name="arrow" size={16} /></span>
+                  <span className="heic-chip to">JPG</span>
+                </span>
+                <span>{t("HEIC photo. One moment — reading starts right after.")}</span>
+                <span className="ocr-progress indeterminate" aria-hidden="true">
+                  <i />
+                </span>
+              </>) : (<>
+                <b>{t("Photo received. Reading it now…")}</b>
+                <span>{ocrStage === "shrink"
+                  ? t("Making the photo smaller…")
+                  : ocrStage === "download"
+                  ? t("Downloading receipt reader…")
+                  : `${t("Reading the receipt…")}${ocrPct > 0 ? ` ${num(ocrPct)}%` : ""}`}</span>
+                <span className="ocr-progress" aria-hidden="true">
+                  <i style={{ width: `${Math.max(4, ocrPct)}%` }} />
+                </span>
+              </>)}
             </span>
           </div>
         )}

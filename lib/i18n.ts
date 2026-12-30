@@ -350,6 +350,9 @@ export const BN: Record<string, string> = {
   "Downloading receipt reader…": "রসিদ পড়ার জিনিস ডাউনলোড হচ্ছে…",
   "Making the photo smaller…": "ছবিটি ছোট করা হচ্ছে…",
   "Opening the photo…": "ছবিটি খোলা হচ্ছে…",
+  "Converting the photo to JPG…": "ছবিটি JPG-তে বদলানো হচ্ছে…",
+  "HEIC photo. One moment — reading starts right after.":
+    "HEIC ছবি। একটু অপেক্ষা করুন — তারপরই পড়া শুরু হবে।",
   "No internet. Receipt reading needs internet the first time. Please connect and try again, or write it.":
     "ইন্টারনেট নেই। প্রথমবার রসিদ পড়তে ইন্টারনেট লাগবে। ইন্টারনেট চালু করে আবার চেষ্টা করুন, অথবা লিখে দিন।",
   "Receipt reading took too long. Check your internet and try again, or write it.":

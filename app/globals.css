@@ -1850,6 +1850,24 @@ html[lang="bn"] .payment-group-head h3,html[lang="bn"] .more-group-label{
   background:rgba(154,116,31,.18);overflow:hidden}
 .ocr-progress i{display:block;height:100%;border-radius:999px;
   background:linear-gradient(90deg,var(--brand),#c99a3c);transition:width .35s ease}
+/* HEIC -> JPG converting card: format chips + animated arrow +
+   indeterminate bar, so the wait reads as intentional work */
+.heic-convert{display:inline-flex;align-items:center;gap:7px;margin:3px 0 1px}
+.heic-chip{padding:2.5px 9px;border-radius:999px;font-size:11.5px;
+  font-weight:850;letter-spacing:.06em;line-height:1.35}
+.heic-chip.from{background:rgba(154,116,31,.14);color:#8a6100;
+  border:1px solid rgba(201,154,60,.65)}
+.heic-chip.to{color:#fff;border:1px solid transparent;
+  background:linear-gradient(135deg,var(--brand-dark),#9a741f);
+  box-shadow:0 4px 10px -5px rgba(7,92,69,.8)}
+.heic-arrow{display:inline-flex;color:#9a741f;
+  animation:heicArrow 1s ease-in-out infinite}
+@keyframes heicArrow{0%,100%{transform:translateX(0);opacity:.55}
+  50%{transform:translateX(4px);opacity:1}}
+.ocr-progress.indeterminate i{width:38%;
+  animation:heicBar 1.15s ease-in-out infinite}
+@keyframes heicBar{0%{transform:translateX(-110%)}
+  100%{transform:translateX(280%)}}
 .ocr-note{display:flex;align-items:flex-start;gap:8px;margin:-2px 0 10px;
   padding:11px 13px;border-radius:14px;font-size:13.5px;font-weight:700;
   line-height:1.4;color:var(--ink)}
@@ -1870,7 +1888,9 @@ html[lang="bn"] .payment-group-head h3,html[lang="bn"] .more-group-label{
 .voice-item-price-input:focus{border-bottom:1.5px solid var(--gold)}
 .voice-items-warn{margin:2px 0 0;font-size:12.5px;font-weight:700;color:#9a5b00}
 @media(prefers-reduced-motion:reduce){
-  .voice-mic.pulse,.voice-bars i{animation:none}}
+  .voice-mic.pulse,.voice-bars i,.heic-arrow,
+  .ocr-progress.indeterminate i{animation:none}
+  .ocr-progress.indeterminate i{width:100%}}
 @media(max-width:767px){
   .voice-bar{min-height:46px;margin-bottom:8px;padding:5px 9px 5px 5px;gap:7px}
   .voice-mic-btn{min-height:37px;padding:7px 12px;font-size:13.5px}
@@ -3415,6 +3435,9 @@ html[data-theme="dark"] .ocr-status{
 html[data-theme="dark"] .ocr-thumb{background:#0d2a20;border-color:rgba(224,182,90,.5)}
 html[data-theme="dark"] .ocr-thumb-empty{color:#f0cf8a}
 html[data-theme="dark"] .ocr-progress{background:rgba(224,182,90,.18)}
+html[data-theme="dark"] .heic-chip.from{background:rgba(224,182,90,.14);
+  color:#f0cf8a;border-color:rgba(224,182,90,.55)}
+html[data-theme="dark"] .heic-arrow{color:#f0cf8a}
 html[data-theme="dark"] .ocr-note.ok{background:rgba(53,208,162,.12);
   border-color:rgba(53,208,162,.45)}
 html[data-theme="dark"] .ocr-note.ok svg{color:#5ee0b8}
