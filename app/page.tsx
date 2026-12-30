@@ -187,10 +187,14 @@ function LangToggle({ lang, setLang, className }: any) {
    Skip hides it for ~3 days. Never shown when installed/standalone.
    onResolved fires once the modal is gone (or never shows), so the
    notification prompt can follow without stacking. */
-const INSTALL_DISMISSED_KEY = "flat-manager-install-dismissed-at";
-const INSTALL_DONE_KEY = "flat-manager-installed";
+/* v2 key: skipping the old small install card must not suppress
+   this modal — it shows once even if the old card was skipped. */
+const INSTALL_DISMISSED_KEY = "flat-manager-install-dismissed-at-v2";
+const INSTALL_OLD_KEYS = ["flat-manager-install-dismissed-at", "flat-manager-installed"];
 const INSTALL_RESHOW_MS = 3 * 24 * 3600 * 1000;
-function InstallPrompt({ onResolved }: { onResolved?: () => void }) {
+function InstallPrompt({ onResolved, onShowChange }: {
+  onResolved?: () => void; onShowChange?: (showing: boolean) => void;
+}) {
   const [deferred, setDeferred] = useState<any>(null);
   const [ios, setIos] = useState(false);
   const [show, setShow] = useState(false);
@@ -206,8 +210,11 @@ function InstallPrompt({ onResolved }: { onResolved?: () => void }) {
     const standalone = window.matchMedia("(display-mode: standalone)").matches ||
       (navigator as any).standalone === true;
     try {
-      if (standalone) { localStorage.setItem(INSTALL_DONE_KEY, "1"); resolve(); return; }
-      if (localStorage.getItem(INSTALL_DONE_KEY)) { resolve(); return; }
+      for (const k of INSTALL_OLD_KEYS) localStorage.removeItem(k);
+      /* Only a truly installed/standalone launch suppresses the modal.
+         A saved "installed" flag from before must not hide it in a
+         plain browser tab (the app may have been uninstalled). */
+      if (standalone) { resolve(); return; }
       const dismissedAt = Number(localStorage.getItem(INSTALL_DISMISSED_KEY) ?? 0);
       if (dismissedAt && Date.now() - dismissedAt < INSTALL_RESHOW_MS) { resolve(); return; }
     } catch { /* private mode: still offer install */ }
@@ -221,7 +228,6 @@ function InstallPrompt({ onResolved }: { onResolved?: () => void }) {
       setDeferred(e);
     };
     const onInstalled = () => {
-      try { localStorage.setItem(INSTALL_DONE_KEY, "1"); } catch { /* ignore */ }
       setDeferred(null);
       setShow(false);
       resolve();
@@ -236,6 +242,7 @@ function InstallPrompt({ onResolved }: { onResolved?: () => void }) {
   }, []);
 
   /* The app behind the modal must not scroll or be used. */
+  useEffect(() => { onShowChange?.(show); }, [show, onShowChange]);
   useEffect(() => {
     if (!show) return;
     const prev = document.body.style.overflow;
@@ -257,7 +264,6 @@ function InstallPrompt({ onResolved }: { onResolved?: () => void }) {
       await promptEvent.prompt();
       const choice = await promptEvent.userChoice;
       if (choice?.outcome === "accepted") {
-        try { localStorage.setItem(INSTALL_DONE_KEY, "1"); } catch { /* ignore */ }
         setShow(false);
         resolve();
       } else dismiss(); // cancelled the native box: ask again in ~3 days
@@ -317,7 +323,9 @@ function InstallPrompt({ onResolved }: { onResolved?: () => void }) {
    browser that has not installed yet (install first). Skip is
    remembered for ~7 days. The only notification is the manual due
    reminder. */
-const NOTIF_DISMISSED_KEY = "flat-manager-notif-dismissed-at";
+/* v2 key: an old skip must not hide the prompt after this fix. */
+const NOTIF_DISMISSED_KEY = "flat-manager-notif-dismissed-at-v2";
+const NOTIF_OLD_KEY = "flat-manager-notif-dismissed-at";
 const NOTIF_RESHOW_MS = 7 * 24 * 3600 * 1000;
 function NotificationPrompt({ view, act, busy, show, ready }: any) {
   const [visible, setVisible] = useState(false);
@@ -326,11 +334,11 @@ function NotificationPrompt({ view, act, busy, show, ready }: any) {
   const publicKey: string | null = view.pushPublicKey ?? null;
 
   useEffect(() => {
-    if (!ready || checkedRef.current) return;
+    if (!ready || checkedRef.current || !publicKey) return;
     checkedRef.current = true;
     (async () => {
-      if (!publicKey) return;
       try {
+        localStorage.removeItem(NOTIF_OLD_KEY);
         const dismissedAt = Number(localStorage.getItem(NOTIF_DISMISSED_KEY) ?? 0);
         if (dismissedAt && Date.now() - dismissedAt < NOTIF_RESHOW_MS) return;
       } catch { /* private mode: still offer */ }
@@ -342,11 +350,17 @@ function NotificationPrompt({ view, act, busy, show, ready }: any) {
       if (isIos && !standalone) return; // install first
       if (!("serviceWorker" in navigator) || !("PushManager" in window) ||
           !("Notification" in window)) return;
-      if (Notification.permission !== "default") return; // on or blocked
+      /* Only blocked suppresses. Permission "granted" but no
+         subscription (e.g. allowed earlier, never subscribed, or
+         the subscription was cleared) must still see the prompt. */
+      if (Notification.permission === "denied") return;
       try {
-        const reg = await navigator.serviceWorker.ready;
-        if (await reg.pushManager.getSubscription()) return; // already on
-      } catch { return; }
+        const reg = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise<null>((r) => setTimeout(() => r(null), 3000)),
+        ]);
+        if (reg && await reg.pushManager.getSubscription()) return; // already on
+      } catch { /* cannot tell: still offer, Allow will surface errors */ }
       setVisible(true);
     })();
   }, [ready, publicKey]);
@@ -429,7 +443,9 @@ export default function Page() {
   const [confirmBox, setConfirmBox] = useState<any>(null);
   /* Notification prompt waits until the install modal is resolved. */
   const [installResolved, setInstallResolved] = useState(false);
+  const [installShowing, setInstallShowing] = useState(false);
   const onInstallResolved = useCallback(() => setInstallResolved(true), []);
+  const onInstallShowChange = useCallback((v: boolean) => setInstallShowing(v), []);
   const [flatDialog, setFlatDialog] = useState<null | "switch" | "join" | "create">(null);
   const [resetCodeFor, setResetCodeFor] = useState<any>(null);
   const confirmResolve = useRef<((v: boolean) => void) | null>(null);
@@ -469,6 +485,12 @@ export default function Page() {
     const register = () => {
       navigator.serviceWorker
         .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        /* Ask for a fresh worker on every open, so a new deploy's
+           shell/prompts are not held back by the old worker. The
+           new worker skipWaiting + claims clients (public/sw.js),
+           navigations are network-first, and old caches are deleted
+           on activate — no stale shell. */
+        .then((reg) => reg.update())
         .catch(() => { /* offline support is a bonus, never a blocker */ });
     };
     if (document.readyState === "complete") register();
@@ -572,7 +594,7 @@ export default function Page() {
     <>
       {offline && <OfflineBanner />}
       <Auth view={view} act={act} busy={busy} lang={lang} setLang={setLang} />
-      <InstallPrompt onResolved={onInstallResolved} />
+      <InstallPrompt onResolved={onInstallResolved} onShowChange={onInstallShowChange} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
     </>
   );
@@ -580,7 +602,7 @@ export default function Page() {
     <>
       {offline && <OfflineBanner />}
       <SetNewPassword view={view} act={act} busy={busy} confirmLogout={confirmLogout} lang={lang} setLang={setLang} />
-      <InstallPrompt onResolved={onInstallResolved} />
+      <InstallPrompt onResolved={onInstallResolved} onShowChange={onInstallShowChange} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
     </>
@@ -705,9 +727,9 @@ export default function Page() {
         <FlatDialog key={flatDialog} view={view} act={act} busy={busy}
           mode={flatDialog} setMode={setFlatDialog} close={() => setFlatDialog(null)} />
       )}
-      <InstallPrompt onResolved={onInstallResolved} />
+      <InstallPrompt onResolved={onInstallResolved} onShowChange={onInstallShowChange} />
       <NotificationPrompt view={view} act={act} busy={busy} show={show}
-        ready={installResolved && section === "home"} />
+        ready={installResolved && !installShowing && section === "home"} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
       {resetCodeFor && (
