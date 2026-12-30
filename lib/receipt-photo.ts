@@ -1,0 +1,147 @@
+/* Pure helpers for preparing a receipt photo for Groq Vision
+   (2026-12-31): a CamScanner image read fine, but a raw camera
+   photo came back "could not read clearly". Raw camera photos
+   differ in three ways: EXIF rotation (the pixels are sideways,
+   the rotation lives only in metadata the vision model never
+   sees), bigger size (the old <=1400px q0.85 shrink blurred
+   handwriting), and low contrast / shadows. So the client now
+   bakes the EXIF orientation into the pixels, sends up to
+   1800px at JPEG q0.9, and retries once with a contrast-
+   stretched, cropped-to-the-writing version before falling
+   back to on-device OCR. Everything here is pure so
+   scripts/test-core.mjs can unit-test it. */
+
+export const VISION_MAX_PX = 1800;
+export const VISION_JPEG_QUALITY = 0.9;
+/* Server cap for /api/receipt-vision (base64 headroom under
+   Groq's limit); the client re-encodes under this. */
+export const VISION_MAX_BYTES = 2.5 * 1024 * 1024;
+/* Keep an untouched original only when it is already small
+   enough for the cap with headroom. */
+export const KEEP_ORIGINAL_MAX_BYTES = 2.2 * 1024 * 1024;
+/* Quality ladder if a q0.9 encode still exceeds the cap. */
+export const VISION_QUALITY_LADDER = [0.9, 0.82, 0.74];
+
+/** EXIF orientation (1-8) from JPEG header bytes; 1 when absent
+    or unparseable. Only the header is needed, so the client
+    passes the first ~256 KB of the file. */
+export function exifOrientation(buf: Uint8Array): number {
+  try {
+    if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return 1;
+    let i = 2;
+    while (i + 4 <= buf.length) {
+      if (buf[i] !== 0xff) return 1;
+      const marker = buf[i + 1];
+      if (marker === 0xda || marker === 0xd9) return 1; // scan data / end
+      const len = (buf[i + 2] << 8) | buf[i + 3];
+      if (len < 2 || i + 2 + len > buf.length + 2) return 1;
+      if (marker === 0xe1 && len >= 8
+          && String.fromCharCode(...buf.slice(i + 4, i + 10)) === "Exif\0\0") {
+        const t = i + 10; // TIFF header start
+        const le = buf[t] === 0x49 && buf[t + 1] === 0x49; // "II"
+        const be = buf[t] === 0x4d && buf[t + 1] === 0x4d; // "MM"
+        if (!le && !be) return 1;
+        const u16 = (o: number) => le
+          ? buf[t + o] | (buf[t + o + 1] << 8)
+          : (buf[t + o] << 8) | buf[t + o + 1];
+        const u32 = (o: number) => le
+          ? (buf[t + o] | (buf[t + o + 1] << 8)
+            | (buf[t + o + 2] << 16) | (buf[t + o + 3] << 24)) >>> 0
+          : ((buf[t + o] << 24) | (buf[t + o + 1] << 16)
+            | (buf[t + o + 2] << 8) | buf[t + o + 3]) >>> 0;
+        if (u16(2) !== 42) return 1;
+        const ifd = u32(4);
+        if (t + ifd + 2 > buf.length) return 1;
+        const count = u16(ifd);
+        for (let e = 0; e < count; e++) {
+          const o = ifd + 2 + e * 12;
+          if (t + o + 12 > buf.length) return 1;
+          if (u16(o) === 0x0112) { // Orientation tag, SHORT, count 1
+            const v = u16(o + 8);
+            return v >= 1 && v <= 8 ? v : 1;
+          }
+        }
+        return 1;
+      }
+      i += 2 + len;
+    }
+  } catch { /* fall through */ }
+  return 1;
+}
+
+/** Display size after EXIF orientation: 5-8 swap width/height. */
+export function orientedSize(
+  w: number, h: number, orientation: number,
+): { w: number; h: number } {
+  return orientation >= 5 && orientation <= 8 ? { w: h, h: w } : { w, h };
+}
+
+/** Scale (w,h) down to fit maxPx on the long side; never upscale. */
+export function fitSize(
+  w: number, h: number, maxPx: number,
+): { w: number; h: number } {
+  const s = Math.min(1, maxPx / Math.max(1, w, h));
+  return {
+    w: Math.max(1, Math.round(w * s)),
+    h: Math.max(1, Math.round(h * s)),
+  };
+}
+
+/** Keep the original bytes only when nothing needs fixing:
+    already upright (no EXIF rotation to bake in), already
+    <=1800px, under the upload cap, and a type the vision route
+    accepts. A PNG note re-encoded to JPEG read worse, and a
+    CamScanner image is already contrast-enhanced — both stay
+    untouched. Anything else is re-encoded upright at q0.9. */
+export function keepOriginalPhoto(opts: {
+  w: number; h: number; size: number; type: string; orientation: number;
+}): boolean {
+  const type = String(opts.type ?? "").toLowerCase().split(";")[0].trim();
+  return opts.orientation === 1
+    && Math.max(opts.w, opts.h) <= VISION_MAX_PX
+    && opts.size <= KEEP_ORIGINAL_MAX_BYTES
+    && ["image/jpeg", "image/png", "image/webp"].includes(type);
+}
+
+/** Merge a price-verification pass (enhanced crop) into the
+    first reading: same item (name match ignoring spaces and
+    punctuation) takes the verification price, everything else
+    keeps the first reading. Used only when the first answer's
+    digits could not be cross-checked from priceText, so the
+    extra call is rare — a same-image re-ask at temperature 0
+    would just repeat a ১০০→200 misread, the cropped enhanced
+    image is a genuinely different look at the digits. */
+export function mergeVerifiedPrices<T extends { product: string; price: number }>(
+  items: T[], verified: { product: string; price: number }[],
+): T[] {
+  const key = (s: string) => s.replace(/[\s,.।-]+/g, "").toLowerCase();
+  const byName = new Map(verified.map((v) => [key(v.product), v.price]));
+  return items.map((it) => {
+    const p = byName.get(key(it.product));
+    return p != null && p !== it.price ? { ...it, price: p } : it;
+  });
+}
+
+export type VisionOutcome = "items" | "not-list" | "retry" | "fallback";
+
+/** What the client does with one /api/receipt-vision answer.
+    - items: show them.
+    - not-list: isList:false is authoritative (certificate etc.)
+      — show the not-a-list message, NEVER retry or OCR-fallback,
+      so a certificate can never become items.
+    - retry: the model saw a list but extracted nothing, or the
+      read failed outright — try once more with the enhanced
+      (contrast-stretched, cropped) photo before OCR.
+    - fallback: no key / rate limit / signed out / network —
+      an enhanced retry would fail the same way; go to OCR. */
+export function visionOutcome(data: {
+  ok?: boolean; isList?: boolean; items?: unknown[]; code?: string;
+} | null | undefined): VisionOutcome {
+  if (!data) return "fallback";
+  if (data.ok && data.isList === false) return "not-list";
+  if (data.ok && Array.isArray(data.items) && data.items.length > 0)
+    return "items";
+  if (data.ok && data.isList === true) return "retry"; // list, but empty
+  if (!data.ok && data.code === "failed") return "retry";
+  return "fallback";
+}

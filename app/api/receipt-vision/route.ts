@@ -20,7 +20,10 @@ export const maxDuration = 60;
    successful answer with no items — the client shows the
    not-a-list message instead of falling back. */
 
-const limiter = new TranscribeRateLimiter(10, 10 * 60 * 1000, 2000);
+/* 20 per 10 min: one photo can legitimately use two calls
+   (original + enhanced retry for raw camera photos), and the
+   retry must not trip the minimum-gap rule. */
+const limiter = new TranscribeRateLimiter(20, 10 * 60 * 1000, 500);
 
 function answer(body: Record<string, unknown>, status = 200) {
   return NextResponse.json(body, {
@@ -76,5 +79,6 @@ export async function POST(req: Request) {
     return answer({ ok: false, code: "failed",
       message: "Could not read the receipt. Please try again or write it." }, 502);
   }
-  return answer({ ok: true, isList: result.isList, items: result.items });
+  return answer({ ok: true, isList: result.isList, items: result.items,
+    priceChecked: result.priceChecked });
 }

@@ -26,6 +26,10 @@ import {
   imageFileProblem, imageMime, buildGroqVisionBody, parseVisionContent,
   readReceiptWithGroq, GROQ_VISION_MODEL, MAX_IMAGE_BYTES,
 } from "../lib/receipt-vision-server.ts";
+import {
+  VISION_MAX_PX, VISION_MAX_BYTES, exifOrientation, orientedSize,
+  fitSize, keepOriginalPhoto, visionOutcome, mergeVerifiedPrices,
+} from "../lib/receipt-photo.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
 /* Existing checks run as a manager with Manager mode ON (the app
@@ -2199,7 +2203,8 @@ ok("receipt parse: handwritten English Peyaj/Alu, tk misreads, fuzzy Roman names
   assert.deepEqual(parseVisionContent(JSON.stringify({
     isList: false,
     items: [{ name: "Certificate", price: 2026 }],
-  })), { isList: false, items: [] }, "certificate -> no items");
+  })), { isList: false, items: [], priceChecked: true },
+    "certificate -> no items");
   // Gate re-check: certificate wording / sentences / junk prices
   // cannot slip in even with isList true.
   assert.deepEqual(parseVisionContent(JSON.stringify({
@@ -2261,6 +2266,133 @@ ok("receipt parse: handwritten English Peyaj/Alu, tk misreads, fuzzy Roman names
     "unusable model reply -> failed (client falls back to OCR)");
 }
 ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallback OCR strings");
+
+// Raw camera photo preparation: EXIF orientation, 1800px q0.9
+// vision image, enhanced retry decision (2026-12-31: CamScanner
+// image read fine, raw camera photo did not).
+{
+  // Synthetic JPEG header with an EXIF orientation tag.
+  const jpegWithOrientation = (orientation, littleEndian = true) => {
+    const tiff = [];
+    const u16 = (v) => littleEndian ? [v & 255, v >> 8] : [v >> 8, v & 255];
+    const u32 = (v) => littleEndian
+      ? [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >> 24]
+      : [v >> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255];
+    tiff.push(...(littleEndian ? [0x49, 0x49] : [0x4d, 0x4d]));
+    tiff.push(...u16(42), ...u32(8)); // magic, IFD0 at offset 8
+    tiff.push(...u16(1)); // one entry
+    tiff.push(...u16(0x0112), ...u16(3), ...u32(1),
+      ...u16(orientation), 0, 0); // tag, SHORT, count, value
+    tiff.push(...u32(0)); // no next IFD
+    const app1 = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff]; // "Exif\0\0"
+    const len = app1.length + 2;
+    return new Uint8Array([0xff, 0xd8, 0xff, 0xe1, len >> 8, len & 255,
+      ...app1, 0xff, 0xd9]);
+  };
+  assert.equal(exifOrientation(jpegWithOrientation(6)), 6, "EXIF 6 (sideways)");
+  assert.equal(exifOrientation(jpegWithOrientation(8, false)), 8, "EXIF 8 big-endian");
+  assert.equal(exifOrientation(jpegWithOrientation(3)), 3, "EXIF 3 (upside down)");
+  assert.equal(exifOrientation(jpegWithOrientation(1)), 1);
+  assert.equal(exifOrientation(jpegWithOrientation(9)), 1, "bad orientation -> 1");
+  assert.equal(exifOrientation(new Uint8Array([0x89, 0x50, 0x4e, 0x47])), 1,
+    "PNG has no EXIF orientation");
+  assert.equal(exifOrientation(new Uint8Array([])), 1);
+  assert.equal(exifOrientation(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 4])), 1,
+    "truncated header -> 1");
+
+  assert.deepEqual(orientedSize(4000, 3000, 6), { w: 3000, h: 4000 },
+    "sideways photo swaps dims");
+  assert.deepEqual(orientedSize(4000, 3000, 1), { w: 4000, h: 3000 });
+  assert.deepEqual(orientedSize(4000, 3000, 3), { w: 4000, h: 3000 });
+  assert.equal(VISION_MAX_PX, 1800);
+  assert.equal(MAX_IMAGE_BYTES, VISION_MAX_BYTES, "client/server cap agree");
+  assert.deepEqual(fitSize(3000, 4000, VISION_MAX_PX), { w: 1350, h: 1800 });
+  assert.deepEqual(fitSize(1200, 900, VISION_MAX_PX), { w: 1200, h: 900 },
+    "never upscale");
+
+  // CamScanner / PNG note untouched; raw camera photo re-encoded.
+  assert.equal(keepOriginalPhoto({ w: 1240, h: 1754, size: 400000,
+    type: "image/jpeg", orientation: 1 }), true, "scan kept as-is");
+  assert.equal(keepOriginalPhoto({ w: 1000, h: 800, size: 300000,
+    type: "image/png", orientation: 1 }), true, "PNG note kept as-is");
+  assert.equal(keepOriginalPhoto({ w: 4000, h: 3000, size: 2500000,
+    type: "image/jpeg", orientation: 6 }), false, "sideways camera photo fixed");
+  assert.equal(keepOriginalPhoto({ w: 1600, h: 1200, size: 900000,
+    type: "image/jpeg", orientation: 6 }), false,
+    "small but rotated still fixed");
+  assert.equal(keepOriginalPhoto({ w: 4000, h: 3000, size: 900000,
+    type: "image/jpeg", orientation: 1 }), false, "big photo shrunk to 1800");
+  assert.equal(keepOriginalPhoto({ w: 1600, h: 1200, size: 2400000,
+    type: "image/jpeg", orientation: 1 }), false, "over cap re-encoded");
+  assert.equal(keepOriginalPhoto({ w: 1600, h: 1200, size: 900000,
+    type: "image/heic", orientation: 1 }), false, "HEIC re-encoded to JPEG");
+
+  // Retry decision: enhanced retry only when it can help.
+  assert.equal(visionOutcome({ ok: true, isList: true,
+    items: [{ product: "ডিম", price: 50 }] }), "items");
+  assert.equal(visionOutcome({ ok: true, isList: false, items: [] }),
+    "not-list", "certificate: authoritative, no retry/fallback");
+  assert.equal(visionOutcome({ ok: true, isList: true, items: [] }),
+    "retry", "list seen but empty -> enhanced retry");
+  assert.equal(visionOutcome({ ok: false, code: "failed" }), "retry");
+  assert.equal(visionOutcome({ ok: false, code: "not_configured" }), "fallback");
+  assert.equal(visionOutcome({ ok: false, code: "rate_limited" }), "fallback");
+  assert.equal(visionOutcome({ ok: false, code: "signed_out" }), "fallback");
+  assert.equal(visionOutcome(null), "fallback", "network error -> OCR");
+
+  const body2 = buildGroqVisionBody("data:image/jpeg;base64,AAAA");
+  assert.match(body2.messages[0].content[0].text, /raw camera photo/,
+    "prompt tells model raw camera photos are still lists");
+  assert.match(body2.messages[0].content[0].text, /০=0 ১=1 ২=2/,
+    "prompt carries the Bangla digit table");
+  assert.match(body2.messages[0].content[0].text, /১০০ \(100\) with ২০০ \(200\)/,
+    "prompt warns ১ vs ২");
+  assert.match(body2.messages[0].content[0].text, /priceText/,
+    "prompt asks for price exactly as written");
+
+  // The reported misread: ১০০ converted to 200, ৫০ correct.
+  // priceText echo lets the server fix the conversion.
+  const misread = parseVisionContent(JSON.stringify({
+    isList: true,
+    items: [
+      { name: "পেঁয়াজ, আলু", priceText: "১০০", price: 200 },
+      { name: "ডিম", priceText: "৫০#", price: 50 },
+    ],
+  }));
+  assert.deepEqual(misread.items.map((it) => [it.product, it.price]),
+    [["পেঁয়াজ, আলু", 100], ["ডিম", 50]],
+    "priceText digits win over wrong conversion (১০০ not 200)");
+  assert.equal(misread.priceChecked, true);
+  // No priceText -> digits unchecked -> client verification pass.
+  const unchecked = parseVisionContent(JSON.stringify({
+    isList: true, items: [{ name: "ডিম", price: 50 }],
+  }));
+  assert.equal(unchecked.priceChecked, false);
+  // priceText with quantity words is ignored, never merged digits.
+  const qty = parseVisionContent(JSON.stringify({
+    isList: true,
+    items: [{ name: "Rice", priceText: "5kg 550", price: 550 }],
+  }));
+  assert.deepEqual(qty.items.map((it) => it.price), [550]);
+  assert.equal(qty.priceChecked, false);
+  // English priceText forms.
+  assert.deepEqual(parseVisionContent(JSON.stringify({
+    isList: true,
+    items: [{ name: "Peyaj", priceText: "50tk", price: 500 },
+      { name: "Alu", priceText: "20", price: 20 }],
+  })).items.map((it) => it.price), [50, 20]);
+
+  // Verification merge: matching item takes verified price.
+  assert.deepEqual(mergeVerifiedPrices(
+    [{ product: "পেঁয়াজ, আলু", price: 200 }, { product: "ডিম", price: 50 }],
+    [{ product: "পেঁয়াজ আলু", price: 100 }, { product: "ডিম", price: 50 }]),
+    [{ product: "পেঁয়াজ, আলু", price: 100 }, { product: "ডিম", price: 50 }],
+    "verified crop price fixes 200 -> 100");
+  assert.deepEqual(mergeVerifiedPrices(
+    [{ product: "ডিম", price: 50 }], [{ product: "চাল", price: 500 }]),
+    [{ product: "ডিম", price: 50 }], "unmatched verification changes nothing");
+}
+ok("receipt photo: EXIF orientation, 1800px vision image, enhanced retry decision");
 
 
 

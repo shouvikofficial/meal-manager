@@ -8,6 +8,11 @@ import {
 } from "../lib/voice-parse";
 import { parseReceiptText, receiptAttemptScore, receiptItemKnown } from "../lib/receipt-parse";
 import {
+  VISION_MAX_PX, VISION_MAX_BYTES, VISION_QUALITY_LADDER,
+  exifOrientation, orientedSize, fitSize, keepOriginalPhoto, visionOutcome,
+  mergeVerifiedPrices,
+} from "../lib/receipt-photo";
+import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
   type Lang,
 } from "../lib/i18n";
@@ -2793,16 +2798,21 @@ async function createOcrWorker(
   }), 120000, "worker");
 }
 
-/* Shrink the picked photo FIRST (2026-12-31: a 2.5 MB camera
+/* Prepare the picked photo FIRST (2026-12-31: a 2.5 MB camera
    photo failed on the user's phone while smaller ones worked —
    full-size decode + several big canvases + two workers ran the
    phone out of memory). Dimensions are sniffed from the file
    header so createImageBitmap can resize DURING decode and never
-   hold the full bitmap; everything after works on a <=1400px
-   JPEG. Falls back to a plain decode + canvas resize. */
-async function sniffImageSize(file: Blob): Promise<{ w: number; h: number } | null> {
+   hold the full bitmap. Later the same day a CamScanner image
+   read fine with Groq Vision but a raw camera photo did not:
+   raw photos carry EXIF rotation (sideways pixels the model
+   never sees corrected), so orientation is baked into the
+   pixels here, and the vision image is up to 1800px at JPEG
+   q0.9 (the old <=1400px q0.85 blurred handwriting), re-encoded
+   under the route's 2.5 MB cap. Already-upright small images
+   (CamScanner, PNG notes) keep their original bytes. */
+function sniffImageSize(buf: Uint8Array): { w: number; h: number } | null {
   try {
-    const buf = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
     const u16 = (i: number) => (buf[i] << 8) | buf[i + 1];
     const u32 = (i: number) =>
       ((buf[i] << 24) | (buf[i + 1] << 16) | (buf[i + 2] << 8) | buf[i + 3]) >>> 0;
@@ -2830,35 +2840,74 @@ async function sniffImageSize(file: Blob): Promise<{ w: number; h: number } | nu
   return null;
 }
 
-const OCR_MAX_PX = 1400;
 async function shrinkPhoto(file: File): Promise<Blob> {
-  const size = await sniffImageSize(file);
-  // Already small: keep the original bytes (a PNG note re-encoded
-  // to JPEG read worse). Only big camera photos get shrunk.
-  if (size && Math.max(size.w, size.h) <= 1600 && file.size <= 1000000)
-    return file;
+  // One header read serves both dimension sniffing and EXIF.
+  const head = new Uint8Array(
+    await file.slice(0, 262144).arrayBuffer().catch(() => new ArrayBuffer(0)));
+  const size = sniffImageSize(head);
+  const orientation = exifOrientation(head);
+  // Already upright and small (CamScanner, PNG note): keep the
+  // original bytes — re-encoding only loses quality.
+  if (size && keepOriginalPhoto({
+    w: size.w, h: size.h, size: file.size,
+    type: file.type, orientation,
+  })) return file;
+  const upright = size ? orientedSize(size.w, size.h, orientation) : null;
   let bmp: ImageBitmap | null = null;
-  if (size && Math.max(size.w, size.h) > OCR_MAX_PX) {
-    const s = OCR_MAX_PX / Math.max(size.w, size.h);
+  /* Resize DURING decode so the full bitmap is never held —
+     except for sideways (orientation 5-8) photos, where resize
+     dims vs rotation order differs per browser and can squish
+     the image; those decode full-size once, get checked, and
+     are closed right after the canvas draw. */
+  if (upright && orientation < 5
+      && Math.max(upright.w, upright.h) > VISION_MAX_PX) {
+    const fit = fitSize(upright.w, upright.h, VISION_MAX_PX);
     try {
       bmp = await createImageBitmap(file, {
-        resizeWidth: Math.max(1, Math.round(size.w * s)),
-        resizeHeight: Math.max(1, Math.round(size.h * s)),
-        resizeQuality: "high",
+        resizeWidth: fit.w, resizeHeight: fit.h,
+        resizeQuality: "high", imageOrientation: "from-image",
       } as ImageBitmapOptions);
     } catch { bmp = null; }
   }
-  if (!bmp) bmp = await createImageBitmap(file);
+  if (!bmp) {
+    try {
+      bmp = await createImageBitmap(file,
+        { imageOrientation: "from-image" } as ImageBitmapOptions);
+    } catch { bmp = await createImageBitmap(file); }
+  }
   try {
-    const s = Math.min(1, OCR_MAX_PX / Math.max(bmp.width, bmp.height));
+    /* If the browser ignored EXIF (bitmap aspect still matches
+       the sensor, not the upright size), rotate manually:
+       orientation 6/5 = turn 90° clockwise to display,
+       8/7 = 90° counter-clockwise. Mirroring (2/4/5/7) is
+       ignored — vanishingly rare in camera photos. */
+    const manualRotate = orientation >= 5 && size != null
+      && size.w !== size.h
+      && (bmp.width > bmp.height) === (size.w > size.h);
+    const dispW = manualRotate ? bmp.height : bmp.width;
+    const dispH = manualRotate ? bmp.width : bmp.height;
+    const fit = fitSize(dispW, dispH, VISION_MAX_PX);
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bmp.width * s));
-    canvas.height = Math.max(1, Math.round(bmp.height * s));
+    canvas.width = fit.w; canvas.height = fit.h;
     const cx = canvas.getContext("2d")!;
-    cx.fillStyle = "#fff"; cx.fillRect(0, 0, canvas.width, canvas.height);
-    cx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((res) =>
-      canvas.toBlob(res, "image/jpeg", 0.85));
+    cx.fillStyle = "#fff"; cx.fillRect(0, 0, fit.w, fit.h);
+    if (manualRotate) {
+      cx.translate(fit.w / 2, fit.h / 2);
+      cx.rotate(orientation === 6 || orientation === 5
+        ? Math.PI / 2 : -Math.PI / 2);
+      cx.drawImage(bmp, -fit.h / 2, -fit.w / 2, fit.h, fit.w);
+    } else {
+      cx.drawImage(bmp, 0, 0, fit.w, fit.h);
+    }
+    bmp.close?.();
+    // q0.9 for handwriting detail; step down only if the encode
+    // would exceed the vision route's 2.5 MB cap.
+    let blob: Blob | null = null;
+    for (const q of VISION_QUALITY_LADDER) {
+      blob = await new Promise<Blob | null>((res) =>
+        canvas.toBlob(res, "image/jpeg", q));
+      if (blob && blob.size <= VISION_MAX_BYTES) break;
+    }
     canvas.width = 0; canvas.height = 0; // free the pixels now
     return blob ?? file;
   } finally { bmp.close?.(); }
@@ -2874,6 +2923,11 @@ type Preprocessed = {
   makeGray: () => Promise<Blob>;
   makeThresh: () => Promise<Blob>;
   makeBig: () => Promise<Blob>;
+  /* CamScanner-like version for the Groq Vision retry: cropped
+     to the writing, grayscale, contrast-stretched, JPEG q0.9 —
+     raw camera photos are shadowed/low-contrast where a scan
+     is clean black on white. */
+  makeEnhanced: () => Promise<Blob>;
   dispose: () => void;
 };
 async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
@@ -2952,7 +3006,8 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
     // handwriting best; big (Bangla digits) ~2600, still capped
     // so one canvas stays ~10 MB on a weak phone.
     const make = async (threshold: boolean, targetW: number,
-      rx = sx, ry = sy, rw = sw, rh = sh): Promise<Blob> => {
+      rx = sx, ry = sy, rw = sw, rh = sh,
+      format: "image/png" | "image/jpeg" = "image/png"): Promise<Blob> => {
       const up = Math.min(2.5, targetW / Math.max(1, rw));
       const out = document.createElement("canvas");
       out.width = Math.round(rw * up) + pad * 2;
@@ -2986,7 +3041,7 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
         ox.putImageData(im, 0, 0);
       }
       const blob = await new Promise<Blob | null>((res) =>
-        out.toBlob(res, "image/png"));
+        out.toBlob(res, format, format === "image/jpeg" ? 0.9 : undefined));
       out.width = 0; out.height = 0; // free the pixels now
       return blob ?? photo;
     };
@@ -2994,6 +3049,7 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
       makeGray: () => make(false, 1800),
       makeThresh: () => make(true, 1800),
       makeBig: () => make(false, 3600),
+      makeEnhanced: () => make(false, 1800, sx, sy, sw, sh, "image/jpeg"),
       dispose: () => { canvas.width = 0; canvas.height = 0; },
     };
   } catch { return null; }
@@ -3383,9 +3439,10 @@ function AddPurchase({ view, act, busy, done }: any) {
     let worker: any = null;
     let pre: Preprocessed | null = null;
     try {
-      /* 1) Shrink FIRST, before any heavy pass: a 2.5 MB camera
-         photo becomes a <=1400px JPEG (decode-time resize), and
-         the thumbnail uses the small copy too. */
+      /* 1) Prepare FIRST, before any heavy pass: a raw camera
+         photo becomes an upright <=1800px q0.9 JPEG (EXIF
+         rotation baked in), and the thumbnail uses that copy
+         too, so it never shows sideways. */
       let image: Blob;
       try {
         image = await shrinkPhoto(file);
@@ -3421,33 +3478,83 @@ function AddPurchase({ view, act, busy, done }: any) {
       };
       /* 2) Vision AI first when online: handwritten Bangla/English
          reads far better than on-device OCR. A clear "not a list"
-         answer is final (no OCR fallback, so a certificate can
-         never become items). Any failure — no key, limit, network
-         — falls through to the on-device OCR passes below. */
+         answer is final (no retry, no OCR fallback, so a
+         certificate can never become items). A raw camera photo
+         the model cannot extract from (list seen but empty, or
+         the read failed) gets ONE retry with an enhanced version
+         — cropped to the writing, contrast-stretched, like a
+         CamScanner image, which read fine. No key / limit /
+         network falls through to the on-device OCR passes. */
       if (typeof navigator === "undefined" || navigator.onLine !== false) {
-        try {
-          setOcrStage("read"); setOcrPct(20);
+        const tryVision = async (blob: Blob): Promise<any> => {
           const form = new FormData();
-          const ext = image.type === "image/png" ? "png"
-            : image.type === "image/webp" ? "webp" : "jpg";
-          form.append("image", image, `receipt.${ext}`);
+          const ext = blob.type === "image/png" ? "png"
+            : blob.type === "image/webp" ? "webp" : "jpg";
+          form.append("image", blob, `receipt.${ext}`);
           const ctrl = new AbortController();
           ocrAbortRef.current = ctrl;
           const timer = setTimeout(() => ctrl.abort(), 45000);
-          let data: any = null;
           try {
             const res = await fetch("/api/receipt-vision",
               { method: "POST", body: form, signal: ctrl.signal });
-            data = await res.json().catch(() => null);
-            if (!res.ok) data = null;
-          } finally { clearTimeout(timer); ocrAbortRef.current = null; }
+            return await res.json().catch(() => null);
+          } catch { return null; }
+          finally { clearTimeout(timer); ocrAbortRef.current = null; }
+        };
+        /* Enhanced crop, built once and shared by the retry and
+           the price-verification pass (and later OCR passes). */
+        let enhancedCache: Blob | null | undefined;
+        const enhancedBlob = async (): Promise<Blob | null> => {
+          if (enhancedCache !== undefined) return enhancedCache;
+          if (!pre) pre = await preparePhoto(image);
+          const blob = pre ? await pre.makeEnhanced() : null;
+          enhancedCache = blob && blob.size <= VISION_MAX_BYTES ? blob : null;
+          return enhancedCache;
+        };
+        try {
+          setOcrStage("read"); setOcrPct(20);
+          let data = await tryVision(image);
           if (ocrCancelledRef.current) return;
-          if (data?.ok && data.isList === false) {
+          let usedEnhanced = false;
+          if (visionOutcome(data) === "retry") {
+            setOcrPct(40);
+            const enhanced = await enhancedBlob();
+            if (ocrCancelledRef.current) return;
+            if (enhanced) {
+              data = await tryVision(enhanced);
+              usedEnhanced = true;
+            }
+            if (ocrCancelledRef.current) return;
+          }
+          const outcome = visionOutcome(data);
+          if (outcome === "not-list") {
             showReceiptResult({ items: [], total: null });
             return;
           }
-          if (data?.ok && Array.isArray(data.items) && data.items.length) {
-            showReceiptResult({ items: data.items, total: null });
+          if (outcome === "items") {
+            let items = data.items;
+            /* Price-digit verification, only when cheap and
+               needed: the server cross-checks digits from the
+               model's priceText echo; when that was missing
+               (priceChecked false) and this reading did not
+               already come from the enhanced crop, verify the
+               prices once on the cropped enhanced image and
+               take its price for matching items (১০০ read as
+               200 is the misread this guards). Any failure
+               keeps the first reading. */
+            if (data.priceChecked === false && !usedEnhanced) {
+              setOcrPct(60);
+              const enhanced = await enhancedBlob();
+              if (ocrCancelledRef.current) return;
+              if (enhanced) {
+                const verify = await tryVision(enhanced);
+                if (ocrCancelledRef.current) return;
+                if (visionOutcome(verify) === "items"
+                    && verify.priceChecked !== false)
+                  items = mergeVerifiedPrices(items, verify.items);
+              }
+            }
+            showReceiptResult({ items, total: null });
             return;
           }
         } catch {
@@ -3512,7 +3619,8 @@ function AddPurchase({ view, act, busy, done }: any) {
       if (!goodEnough(best) && !ocrCancelledRef.current) {
         consider(await runPass("ben", async () => image, "6"));
         if (!goodEnough(best) && !ocrCancelledRef.current) {
-          pre = await preparePhoto(image);
+          // Reuse the vision-retry preprocessing when it exists.
+          if (!pre) pre = await preparePhoto(image);
           if (pre && !ocrCancelledRef.current) {
             const p = pre;
             consider(await runPass("ben", () => p.makeThresh(), "11"));

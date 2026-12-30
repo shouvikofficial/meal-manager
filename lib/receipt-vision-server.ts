@@ -10,6 +10,7 @@
    bundle, never in the repository. Pure helpers here so
    scripts/test-core.mjs can unit-test them with mocked responses. */
 import { parseReceiptText, type ReceiptItem } from "./receipt-parse.ts";
+import { VISION_MAX_BYTES } from "./receipt-photo.ts";
 
 export const GROQ_CHAT_URL =
   "https://api.groq.com/openai/v1/chat/completions";
@@ -19,10 +20,11 @@ export const GROQ_CHAT_URL =
    override it without a code change when Groq rotates models. */
 export const GROQ_VISION_MODEL = "qwen/qwen3.8-27b";
 
-/* The client shrinks photos to <=1400px first, so a real receipt
-   is well under 1 MB; 2.5 MB leaves headroom and keeps the base64
-   request under Groq's limit. */
-export const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
+/* The client sends an upright <=1800px q0.9 JPEG (raw camera
+   photos read worse at the old <=1400px q0.85), re-encoded under
+   this cap; 2.5 MB keeps the base64 request under Groq's limit.
+   Single source of truth in lib/receipt-photo.ts. */
+export const MAX_IMAGE_BYTES = VISION_MAX_BYTES;
 export const MIN_IMAGE_BYTES = 1024;
 
 const IMAGE_TYPES: Record<string, string> = {
@@ -65,7 +67,10 @@ export const RECEIPT_VISION_PROMPT = [
   "You read a photo for a flat expense app in Bangladesh.",
   "Decide if the photo is a shopping receipt or a shopping list",
   "with item names AND prices (printed or handwritten, Bangla or",
-  "English, Bangla or English digits). Handwritten notes use",
+  "English, Bangla or English digits). The photo may be a raw",
+  "camera photo — slightly rotated, shadowed or low contrast —",
+  "or a clean scan; read it either way when item names and",
+  "prices are written there. Handwritten notes use",
   "separators like = or - and # or /- or tk after the price;",
   "that mark is NOT part of the price (১০০# means price 100,",
   "৫০# means 50). A comma can join items sharing one price",
@@ -76,12 +81,24 @@ export const RECEIPT_VISION_PROMPT = [
   "items or prices that are not written in the photo.",
   "If it is a receipt/list, extract every item line: name exactly",
   "as written (keep Bangla script for Bangla names, keep English",
-  "for English names) and its final line price in whole taka as a",
-  "plain number (convert Bangla digits to English digits). Skip",
+  "for English names) and its final line price. Skip",
   "shop name, address, phone, date, subtotal, VAT, discount, cash,",
   "change and total lines — only real items with their prices.",
+  /* Bangla digit care (2026-12-31: ১০০ was read as 200 while
+     ৫০ was right). The model must echo each price exactly as
+     written in priceText and convert digit by digit; the server
+     re-derives the number from priceText and trusts that over
+     the converted price when they disagree. */
+  "Bangla digits are ০=0 ১=1 ২=2 ৩=3 ৪=4 ৫=5 ৬=6 ৭=7 ৮=8 ৯=9.",
+  "Be careful: ১ (one) is a single simple stroke, ২ (two) has a",
+  "curved top — do not confuse ১০০ (100) with ২০০ (200). For",
+  "every price, first copy it exactly as written into priceText",
+  "(for example \"১০০\"), then convert it digit by digit into",
+  "price as a plain whole-taka number. Before answering,",
+  "double-check every single digit of every price against the",
+  "photo, especially the first digit.",
   "Reply with ONLY this JSON, no other text:",
-  '{"isList": true, "items": [{"name": "ডিম", "price": 50}]}',
+  '{"isList": true, "items": [{"name": "পেঁয়াজ, আলু", "priceText": "১০০", "price": 100}, {"name": "ডিম", "priceText": "৫০", "price": 50}]}',
 ].join(" ");
 
 export function buildGroqVisionBody(dataUrl: string, model = GROQ_VISION_MODEL) {
@@ -100,7 +117,15 @@ export function buildGroqVisionBody(dataUrl: string, model = GROQ_VISION_MODEL) 
   };
 }
 
-export type VisionParse = { isList: boolean; items: ReceiptItem[] };
+export type VisionParse = {
+  isList: boolean;
+  items: ReceiptItem[];
+  /* True when every kept item carried a usable priceText (the
+     price exactly as written), so its digits were cross-checked
+     server-side. When false, the client may run one enhanced-
+     crop verification pass for the price digits. */
+  priceChecked: boolean;
+};
 
 const toEnglishDigits = (v: string): string =>
   v.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d)));
@@ -113,6 +138,17 @@ function cleanPrice(raw: unknown): number | null {
   if (!Number.isFinite(n)) return null;
   const price = Math.round(n);
   return price >= 5 && price <= 100000 ? price : null;
+}
+
+/** Price re-derived from priceText (exactly as written, e.g.
+    "১০০", "৫০#", "50tk"). Only a bare number with an optional
+    currency mark counts — anything with other words (a quantity
+    like "5kg 550") is ignored so digits never merge. */
+function priceFromText(raw: unknown): number | null {
+  if (typeof raw !== "string" && typeof raw !== "number") return null;
+  const s = String(raw).trim();
+  if (!/^[৳\s]*[০-৯0-9][০-৯0-9.,]*\s*(#|\/-|tk|টাকা)?$/i.test(s)) return null;
+  return cleanPrice(s.replace(/,/g, ""));
 }
 
 /** Parse + validate the model's reply. Returns null when the
@@ -134,24 +170,33 @@ export function parseVisionContent(content: unknown): VisionParse | null {
   try { data = JSON.parse(text); } catch { return null; }
   if (!data || typeof data !== "object" || typeof data.isList !== "boolean")
     return null;
-  if (!data.isList) return { isList: false, items: [] };
+  if (!data.isList) return { isList: false, items: [], priceChecked: true };
   if (!Array.isArray(data.items)) return null;
   const items: ReceiptItem[] = [];
+  let priceChecked = true;
   for (const raw of data.items.slice(0, 30)) {
     const name = String(raw?.name ?? raw?.product ?? "")
       .replace(/\s+/g, " ").trim().slice(0, 60);
-    const price = cleanPrice(raw?.price);
+    /* Digit cross-check: when the model echoed the price as
+       written, the number re-derived from those digits wins
+       over its own conversion (১০০ converted to 200 was the
+       reported misread; priceText "১০০" fixes it to 100). */
+    const fromText = priceFromText(raw?.priceText);
+    const price = fromText ?? cleanPrice(raw?.price);
     if (!name || price == null) continue;
     // Strict gate, same as OCR: rebuild a line and parse it back.
     const gated = parseReceiptText(`${name} = ${price}#`);
     const item = gated.items.find((it) => it.price === price);
-    if (item) items.push(item);
+    if (item) {
+      items.push(item);
+      if (fromText == null) priceChecked = false;
+    }
   }
-  return { isList: true, items };
+  return { isList: true, items, priceChecked };
 }
 
 export type VisionResult =
-  | { ok: true; isList: boolean; items: ReceiptItem[] }
+  | { ok: true; isList: boolean; items: ReceiptItem[]; priceChecked: boolean }
   | { ok: false; code: "not_configured" | "rate_limited" | "failed" };
 
 /** Call Groq Vision. fetch is injectable for tests. The key is
@@ -192,5 +237,6 @@ export async function readReceiptWithGroq(opts: {
     { choices?: { message?: { content?: unknown } }[] } | null;
   const parsed = parseVisionContent(data?.choices?.[0]?.message?.content);
   if (!parsed) return { ok: false, code: "failed" };
-  return { ok: true, isList: parsed.isList, items: parsed.items };
+  return { ok: true, isList: parsed.isList, items: parsed.items,
+    priceChecked: parsed.priceChecked };
 }
