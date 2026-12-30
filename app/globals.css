@@ -625,12 +625,22 @@ p{margin:0}
 @keyframes splashBar{0%{transform:translateX(-110%)}100%{transform:translateX(410%)}}
 
 
-/* ---------- confirmation modal ---------- */
+/* ---------- dialogs (confirm, change password, flat, numbers) ----------
+   One shared opening: backdrop fades in with a soft blur while the
+   card rises gently and settles — no bounce, no jump. On phones the
+   card is a floating sheet above the bottom edge, fully rounded. */
 .modal-backdrop{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;
-  padding:20px;background:rgba(5,31,22,.52);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
-  animation:modalFade .18s ease both}
-.modal-card{background:#fff;border-radius:24px;box-shadow:var(--shadow-l);width:100%;max-width:420px;
-  padding:28px 26px 24px;text-align:center;animation:modalIn .24s cubic-bezier(.2,.9,.3,1.15) both}
+  padding:24px;overscroll-behavior:contain;
+  background:radial-gradient(720px 520px at 50% 38%,rgba(10,69,49,.42),rgba(5,31,22,.58));
+  backdrop-filter:blur(8px) saturate(1.15);-webkit-backdrop-filter:blur(8px) saturate(1.15);
+  animation:modalFade .26s ease-out both}
+.modal-card{background:#fff;border:1px solid rgba(211,236,223,.9);border-radius:24px;
+  box-shadow:0 32px 72px -24px rgba(5,31,22,.55),0 12px 28px -12px rgba(5,31,22,.28);
+  width:100%;max-width:420px;max-height:calc(100dvh - 48px);overflow-y:auto;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  padding:28px 26px 24px;text-align:center;transform-origin:50% 60%;
+  animation:modalIn .34s cubic-bezier(.22,1,.36,1) both}
+.modal-card::-webkit-scrollbar{display:none}
 .modal-ico{width:60px;height:60px;margin:0 auto 16px;border-radius:20px;display:flex;align-items:center;justify-content:center;
   background:var(--brand-soft);color:var(--brand-dark);border:1px solid var(--brand-soft-2)}
 .modal-ico.danger{background:var(--danger-soft);color:var(--danger);border-color:#f2cfcc}
@@ -641,12 +651,16 @@ p{margin:0}
 .modal-actions{display:flex;gap:10px;margin-top:24px}
 .modal-actions .btn{flex:1;min-height:50px}
 @keyframes modalFade{from{opacity:0}to{opacity:1}}
-@keyframes modalIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes modalIn{from{opacity:0;transform:translateY(12px) scale(.985)}to{opacity:1;transform:none}}
 @media(max-width:767px){
-  .modal-backdrop{align-items:flex-end;padding:0}
-  .modal-card{max-width:none;border-radius:26px 26px 0 0;padding:24px 20px calc(20px + env(safe-area-inset-bottom));
-    animation:sheetIn .26s cubic-bezier(.2,.9,.3,1.05) both}
-  @keyframes sheetIn{from{transform:translateY(46px);opacity:.4}to{transform:none;opacity:1}}
+  .modal-backdrop{align-items:flex-end;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+  .modal-card{max-width:none;border-radius:26px;max-height:calc(100dvh - 24px - env(safe-area-inset-bottom));
+    padding:24px 20px 20px;transform-origin:50% 100%;
+    animation:sheetIn .36s cubic-bezier(.22,1,.36,1) both}
+  @keyframes sheetIn{from{opacity:0;transform:translateY(28px) scale(.99)}to{opacity:1;transform:none}}
+}
+@media(prefers-reduced-motion:reduce){
+  .modal-backdrop,.modal-card{animation:none}
 }
 
 /* ---------- shell / nav ---------- */
@@ -688,7 +702,11 @@ p{margin:0}
 .who-name{color:#fff;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
 .who-role{font-size:12.5px;color:#93b8a5}
 .main{flex:1;min-width:0;padding:34px 30px 70px;max-width:1080px;margin:0 auto;width:100%}
-.fade-in{animation:fadeUp .32s ease both}
+/* fill backwards, NOT both: a retained final transform would make
+   this wrapper the containing block for position:fixed dialogs
+   inside it, so their backdrop would cover only the page column
+   instead of the whole screen (nav left sharp below the dialog). */
+.fade-in{animation:fadeUp .32s ease backwards}
 @keyframes fadeUp{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
 
 /* toast */
@@ -2164,13 +2182,13 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   align-items:center;justify-content:center;padding:20px;
   background:rgba(5,31,22,.55);backdrop-filter:blur(14px) saturate(1.2);
   -webkit-backdrop-filter:blur(14px) saturate(1.2);
-  animation:modalFade .22s ease both}
+  animation:modalFade .26s ease-out both}
 .install-card{position:relative;width:min(400px,100%);
   padding:24px 22px 20px;background:#fff;
   border:1.5px solid var(--brand-soft-2);border-radius:24px;
   box-shadow:0 32px 64px -20px rgba(7,46,35,.6),var(--shadow);
-  animation:install-in .35s cubic-bezier(.2,.9,.3,1.2)}
-@keyframes install-in{from{opacity:0;transform:translateY(18px) scale(.97)}
+  animation:install-in .36s cubic-bezier(.22,1,.36,1) both}
+@keyframes install-in{from{opacity:0;transform:translateY(14px) scale(.985)}
   to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){
   .install-card,.install-backdrop,.notif-prompt-card{animation:none}}
@@ -2214,7 +2232,7 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   width:min(384px,calc(100vw - 32px));padding:16px 16px 14px;
   background:#fff;border:1.5px solid var(--brand-soft-2);border-radius:20px;
   box-shadow:0 24px 48px -18px rgba(7,46,35,.45),var(--shadow);
-  animation:install-in .35s cubic-bezier(.2,.9,.3,1.2)}
+  animation:install-in .36s cubic-bezier(.22,1,.36,1) both}
 .notif-prompt-card .install-text b{font-size:16.5px}
 .notif-prompt-card .install-text span{font-size:13px}
 .notif-prompt-card .install-actions{margin-top:14px}
@@ -2825,7 +2843,7 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 .auth-panel .pw-form{margin-top:4px}
 .auth-panel .pw-save{margin-top:2px}
 @media(max-width:767px){
-  .pw-modal{padding:20px 18px calc(18px + env(safe-area-inset-bottom))}
+  .pw-modal{padding:20px 18px 18px}
 }
 @media(max-width:380px){
   .pw-modal-head-text .modal-title{font-size:18px}

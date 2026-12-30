@@ -1500,6 +1500,18 @@ function AccountCard({ view, act, busy, show, confirmLogout, managerMode, setMan
   const savedBkash = view.me.bkashNumber ?? "";
   const savedNagad = view.me.nagadNumber ?? "";
   const hasNumbers = !!(savedBkash || savedNagad);
+  /* While a dialog is open the page behind must not scroll (that made
+     the opening look jumpy); Escape closes it like other dialogs. */
+  useEffect(() => {
+    if (!showChangePw && !showNumbersPw) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setShowChangePw(false); setShowNumbersPw(false); setNumbersPw("");
+    };
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
+  }, [showChangePw, showNumbersPw]);
   const openNumbersPw = () => { setNumbersPw(""); setShowNumbersPw(true); };
   const closeNumbersPw = () => { setShowNumbersPw(false); setNumbersPw(""); };
   const cancelEditNumbers = () => { setEditingNumbers(false); setVerifiedPw(""); };
@@ -1575,7 +1587,7 @@ function AccountCard({ view, act, busy, show, confirmLogout, managerMode, setMan
             <h2 className="modal-title">{t("Write your login password")}</h2>
             <p className="modal-msg">{t("For safety, write your login password. Then you can add or change your bKash / Nagad numbers.")}</p>
             <label className="modal-label">{t("Your password")}</label>
-            <input type="password" value={numbersPw} autoComplete="current-password" autoFocus
+            <input type="password" value={numbersPw} autoComplete="current-password"
               placeholder={t("Write your password")}
               onChange={(e) => setNumbersPw(e.target.value)}
               onKeyDown={(e) => {
@@ -1652,7 +1664,7 @@ function AccountCard({ view, act, busy, show, confirmLogout, managerMode, setMan
             </div>
             <div className="pw-form">
               <PasswordField label={t("Current password")} value={curPw} onChange={setCurPw}
-                placeholder={t("Write your current password")} autoComplete="current-password" autoFocus />
+                placeholder={t("Write your current password")} autoComplete="current-password" />
               <PasswordField label={t("New password")} value={newPw} onChange={setNewPw}
                 placeholder={t("Make a password only you know")} autoComplete="new-password"
                 hint={t("At least 6 letters or numbers. Only you should know it.")} />
