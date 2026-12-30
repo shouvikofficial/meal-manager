@@ -242,8 +242,8 @@ p{margin:0}
 .split-hint{color:var(--muted);font-size:13.5px;margin-top:10px;line-height:1.45}
 
 /* add purchase: compact numbered sections + sticky save bar */
-.add-layout{max-width:760px;padding-bottom:150px}
-.add-layout input,.add-layout select,.add-layout .buy-step,.add-layout .voice-items{scroll-margin-bottom:190px}
+.add-layout{max-width:760px;padding-bottom:8px}
+.add-layout input,.add-layout select,.add-layout .buy-step,.add-layout .voice-items{scroll-margin-bottom:110px}
 .add-card{padding:4px 22px 8px;margin-bottom:14px}
 .add-section{padding:18px 0;border-bottom:1px solid var(--line)}
 .add-section-last{border-bottom:0}
@@ -271,8 +271,8 @@ p{margin:0}
   .add-section{padding:15px 0}
   /* sit just above the floating phone navbar, never under it */
   .add-save-bar{bottom:calc(116px + env(safe-area-inset-bottom));padding:10px 10px 10px 15px;gap:10px}
-  .add-layout{padding-bottom:210px}
-  .add-layout input,.add-layout select,.add-layout .buy-step,.add-layout .voice-items{scroll-margin-bottom:250px}
+  .add-layout{padding-bottom:8px}
+  .add-layout input,.add-layout select,.add-layout .buy-step,.add-layout .voice-items{scroll-margin-bottom:215px}
   .add-save-btn{min-height:52px;padding:12px 19px}
 }
 
