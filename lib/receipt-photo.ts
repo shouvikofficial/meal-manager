@@ -4,23 +4,38 @@
    differ in three ways: EXIF rotation (the pixels are sideways,
    the rotation lives only in metadata the vision model never
    sees), bigger size (the old <=1400px q0.85 shrink blurred
-   handwriting), and low contrast / shadows. So the client now
-   bakes the EXIF orientation into the pixels, sends up to
-   1800px at JPEG q0.9, and retries once with a contrast-
-   stretched, cropped-to-the-writing version before falling
-   back to on-device OCR. Everything here is pure so
-   scripts/test-core.mjs can unit-test it. */
+   handwriting), and low contrast / shadows. Worse, in a raw
+   photo the writing is often a small grey patch in the middle
+   of a big page (Day/Date header, shadows, blank paper), so
+   the model sees tiny faint digits — while the same note
+   CamScanner-cropped to the writing on white paper reads
+   fine, at a few hundred KB. It is not the MB: we already
+   shrink. So the client now bakes EXIF orientation into the
+   pixels, compresses to <=1600px JPEG q0.85 (~300-500 KB),
+   AND always sends a second CamScanner-like version in
+   parallel: auto-cropped to the writing band, grayscale
+   (colour cast gone, paper white), levels-stretched and
+   sharpened. The two readings merge; on-device OCR still
+   cross-checks prices and is the offline fallback.
+   Everything here is pure so scripts/test-core.mjs can
+   unit-test it. */
 
-export const VISION_MAX_PX = 1800;
-export const VISION_JPEG_QUALITY = 0.9;
+export const VISION_MAX_PX = 1600;
+export const VISION_JPEG_QUALITY = 0.85;
+/* Aim for a CamScanner-sized upload: step quality down only
+   while the encode is above this, never below the ladder. */
+export const VISION_TARGET_BYTES = 550 * 1024;
+/* An already-clean scan a little over 1600px still keeps its
+   original bytes (re-encoding only loses quality). */
+export const KEEP_ORIGINAL_MAX_PX = 1800;
 /* Server cap for /api/receipt-vision (base64 headroom under
    Groq's limit); the client re-encodes under this. */
 export const VISION_MAX_BYTES = 2.5 * 1024 * 1024;
 /* Keep an untouched original only when it is already small
    enough for the cap with headroom. */
 export const KEEP_ORIGINAL_MAX_BYTES = 2.2 * 1024 * 1024;
-/* Quality ladder if a q0.9 encode still exceeds the cap. */
-export const VISION_QUALITY_LADDER = [0.9, 0.82, 0.74];
+/* Quality ladder toward the ~500 KB target / under the cap. */
+export const VISION_QUALITY_LADDER = [0.85, 0.78, 0.7, 0.62];
 
 /** EXIF orientation (1-8) from JPEG header bytes; 1 when absent
     or unparseable. Only the header is needed, so the client
@@ -92,13 +107,14 @@ export function fitSize(
     <=1800px, under the upload cap, and a type the vision route
     accepts. A PNG note re-encoded to JPEG read worse, and a
     CamScanner image is already contrast-enhanced — both stay
-    untouched. Anything else is re-encoded upright at q0.9. */
+    untouched. Anything else is re-encoded upright at
+    <=1600px q0.85 toward ~500 KB. */
 export function keepOriginalPhoto(opts: {
   w: number; h: number; size: number; type: string; orientation: number;
 }): boolean {
   const type = String(opts.type ?? "").toLowerCase().split(";")[0].trim();
   return opts.orientation === 1
-    && Math.max(opts.w, opts.h) <= VISION_MAX_PX
+    && Math.max(opts.w, opts.h) <= KEEP_ORIGINAL_MAX_PX
     && opts.size <= KEEP_ORIGINAL_MAX_BYTES
     && ["image/jpeg", "image/png", "image/webp"].includes(type);
 }
@@ -130,10 +146,9 @@ export type VisionOutcome = "items" | "not-list" | "retry" | "fallback";
       — show the not-a-list message, NEVER retry or OCR-fallback,
       so a certificate can never become items.
     - retry: the model saw a list but extracted nothing, or the
-      read failed outright — try once more with the enhanced
-      (contrast-stretched, cropped) photo before OCR.
-    - fallback: no key / rate limit / signed out / network —
-      an enhanced retry would fail the same way; go to OCR. */
+      read failed outright (combineVisionData then lets the
+      other parallel reading decide).
+    - fallback: no key / rate limit / signed out / network. */
 export function visionOutcome(data: {
   ok?: boolean; isList?: boolean; items?: unknown[]; code?: string;
 } | null | undefined): VisionOutcome {
@@ -230,4 +245,141 @@ export function mergeOcrPrices<T extends { product: string; price: number }>(
     const clear = v.n >= 2 || v.conf >= 55 || v.consistent;
     return clear && v.n > visionVotes ? { ...it, price } : it;
   });
+}
+
+/** Ink threshold from a grayscale histogram (Otsu), clamped so
+    a shadowed grey page and a clean white scan both split ink
+    from paper. Fixed <120 missed faint pencil and counted
+    shadows as writing. */
+export function inkThreshold(hist: number[]): number {
+  const total = hist.reduce((a, b) => a + b, 0);
+  if (!total) return 120;
+  let sum = 0;
+  for (let v = 0; v < 256; v++) sum += v * (hist[v] ?? 0);
+  let sumB = 0, wB = 0, best = -1, cut = 120;
+  for (let v = 0; v < 256; v++) {
+    wB += hist[v] ?? 0;
+    if (!wB) continue;
+    const wF = total - wB;
+    if (!wF) break;
+    sumB += v * (hist[v] ?? 0);
+    const mB = sumB / wB, mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; cut = v; }
+  }
+  return Math.max(70, Math.min(175, cut));
+}
+
+/** CamScanner-like crop box around the writing bounds, with a
+    margin so descenders/digits are never clipped. Returns the
+    full frame when the bounds are unusable or already cover
+    (almost) everything — a full printed receipt stays whole. */
+export function scanCropBox(
+  w: number, h: number,
+  b: { minX: number; minY: number; maxX: number; maxY: number } | null,
+): { x: number; y: number; w: number; h: number } {
+  const full = { x: 0, y: 0, w, h };
+  if (!b || b.maxX <= b.minX || b.maxY <= b.minY) return full;
+  const bw = b.maxX - b.minX, bh = b.maxY - b.minY;
+  if (bw < w * 0.12 || bh < h * 0.03) return full; // stray mark
+  const mx = bw * 0.08 + 20, my = bh * 0.12 + 20;
+  const x = Math.max(0, Math.floor(b.minX - mx));
+  const y = Math.max(0, Math.floor(b.minY - my));
+  const cw = Math.min(w - x, Math.ceil(bw + mx * 2));
+  const ch = Math.min(h - y, Math.ceil(bh + my * 2));
+  if (cw > w * 0.96 && ch > h * 0.96) return full;
+  return { x, y, w: cw, h: ch };
+}
+
+/** Levels stretch for the scan version: ink (lo) -> black,
+    paper (hi, a high percentile of the crop) -> white, with a
+    slight gamma so faint strokes darken without blowing out. */
+export function scanLevelsLut(lo: number, hi: number): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(256);
+  const span = Math.max(30, hi - lo);
+  for (let v = 0; v < 256; v++) {
+    const t = Math.max(0, Math.min(1, (v - lo) / span));
+    lut[v] = Math.round(255 * Math.pow(t, 0.9));
+  }
+  return lut;
+}
+
+/** Unsharp mask on a grayscale plane (3x3 blur difference):
+    handwriting edges get crisper after the crop upscale,
+    like CamScanner's sharpening. Amount ~0.5 is gentle. */
+export function unsharpGray(
+  src: Uint8ClampedArray, w: number, h: number, amount = 0.5,
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(src.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      sum += src[yy * w + xx]; n++;
+    }
+    const i = y * w + x;
+    out[i] = src[i] + amount * (src[i] - sum / n);
+  }
+  return out;
+}
+
+type VisionItem = { product: string; price: number };
+const nameTokens = (s: string) => new Set(
+  s.toLowerCase().replace(/[\u0981\u0982\u0983\u09bc]/g, "")
+    .split(/[^\p{L}\p{M}]+/u).filter(Boolean));
+const sameItemName = (a: string, b: string) => {
+  const ta = [...nameTokens(a)], tb = [...nameTokens(b)];
+  if (!ta.length || !tb.length) return false;
+  const inter = ta.filter((t) => tb.includes(t)).length;
+  return inter === Math.min(ta.length, tb.length)
+    || inter / (ta.length + tb.length - inter) >= 0.5;
+};
+
+/** Merge the two parallel vision readings (original photo +
+    CamScanner-like scan crop). The scan crop is the clearer
+    look at the digits, so its price wins for a matching item;
+    an item only one reading found is kept (a line at the page
+    edge can be cropped out, a faint line can be missed in the
+    full photo). Order follows the original reading first. */
+export function mergeVisionItems(
+  original: VisionItem[], scan: VisionItem[],
+): VisionItem[] {
+  const out: VisionItem[] = original.map((it) => {
+    const hit = scan.find((s) => sameItemName(it.product, s.product));
+    return hit ? { ...it, price: hit.price } : it;
+  });
+  for (const s of scan)
+    if (!out.some((it) => sameItemName(it.product, s.product)))
+      out.push(s);
+  return out;
+}
+
+export type VisionData = {
+  ok?: boolean; isList?: boolean; items?: VisionItem[];
+  priceChecked?: boolean; code?: string;
+} | null | undefined;
+
+/** Combine the original + scan answers into one. Items from
+    EITHER reading win: a raw camera photo the model called
+    "not a list" (tiny grey writing) must not veto the scan
+    crop that read it clearly — and a certificate's crop is
+    still a certificate, so both readings say not-a-list and
+    no items appear. Not-a-list from either, with no items
+    anywhere, stays authoritative (no OCR fallback). Anything
+    else (no key / limit / network on both) falls back to OCR. */
+export function combineVisionData(
+  original: VisionData, scan: VisionData,
+): VisionData {
+  const itemsOf = (d: VisionData) =>
+    d?.ok && Array.isArray(d.items) ? d.items : [];
+  const a = itemsOf(original), b = itemsOf(scan);
+  if (a.length || b.length)
+    return { ok: true, isList: true, items: mergeVisionItems(a, b),
+      priceChecked: original?.priceChecked !== false
+        && scan?.priceChecked !== false };
+  if (visionOutcome(original) === "not-list"
+      || visionOutcome(scan) === "not-list")
+    return { ok: true, isList: false, items: [], priceChecked: true };
+  return null; // both failed/unavailable -> on-device OCR
 }

@@ -8,9 +8,11 @@ import {
 } from "../lib/voice-parse";
 import { parseReceiptText, receiptAttemptScore, receiptItemKnown } from "../lib/receipt-parse";
 import {
-  VISION_MAX_PX, VISION_MAX_BYTES, VISION_QUALITY_LADDER,
+  VISION_MAX_PX, VISION_MAX_BYTES, VISION_TARGET_BYTES,
+  VISION_QUALITY_LADDER,
   exifOrientation, orientedSize, fitSize, keepOriginalPhoto, visionOutcome,
-  mergeVerifiedPrices, mergeOcrPrices,
+  mergeOcrPrices, inkThreshold, scanCropBox, scanLevelsLut, unsharpGray,
+  combineVisionData,
 } from "../lib/receipt-photo";
 import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
@@ -2807,9 +2809,11 @@ async function createOcrWorker(
    read fine with Groq Vision but a raw camera photo did not:
    raw photos carry EXIF rotation (sideways pixels the model
    never sees corrected), so orientation is baked into the
-   pixels here, and the vision image is up to 1800px at JPEG
-   q0.9 (the old <=1400px q0.85 blurred handwriting), re-encoded
-   under the route's 2.5 MB cap. Already-upright small images
+   pixels here, and the vision image is up to 1600px at JPEG
+   q0.85 toward ~500 KB like a CamScanner file (the MB was
+   never the problem — tiny grey writing in a big page was;
+   the scan-crop second reading below fixes that). Already-
+   upright small images
    (CamScanner, PNG notes) keep their original bytes. */
 function sniffImageSize(buf: Uint8Array): { w: number; h: number } | null {
   try {
@@ -2900,13 +2904,13 @@ async function shrinkPhoto(file: File): Promise<Blob> {
       cx.drawImage(bmp, 0, 0, fit.w, fit.h);
     }
     bmp.close?.();
-    // q0.9 for handwriting detail; step down only if the encode
-    // would exceed the vision route's 2.5 MB cap.
+    // q0.85 toward ~500 KB (CamScanner-sized); step down only
+    // while above target, so detail is kept when it is cheap.
     let blob: Blob | null = null;
     for (const q of VISION_QUALITY_LADDER) {
       blob = await new Promise<Blob | null>((res) =>
         canvas.toBlob(res, "image/jpeg", q));
-      if (blob && blob.size <= VISION_MAX_BYTES) break;
+      if (blob && blob.size <= VISION_TARGET_BYTES) break;
     }
     canvas.width = 0; canvas.height = 0; // free the pixels now
     return blob ?? file;
@@ -2923,11 +2927,13 @@ type Preprocessed = {
   makeGray: () => Promise<Blob>;
   makeThresh: () => Promise<Blob>;
   makeBig: () => Promise<Blob>;
-  /* CamScanner-like version for the Groq Vision retry: cropped
-     to the writing, grayscale, contrast-stretched, JPEG q0.9 —
-     raw camera photos are shadowed/low-contrast where a scan
-     is clean black on white. */
-  makeEnhanced: () => Promise<Blob>;
+  /* CamScanner-like version sent to Groq Vision IN PARALLEL
+     with the original: auto-cropped to the writing band,
+     grayscale (colour cast gone), levels-stretched so paper
+     is white, sharpened, JPEG q0.85 ~300-500 KB. Raw camera
+     photos are shadowed/low-contrast with the writing small
+     in a big page, where a scan is clean black on white. */
+  makeScan: () => Promise<Blob>;
   dispose: () => void;
 };
 async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
@@ -2944,17 +2950,21 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
     bmp.close?.();
     const img = cx.getImageData(0, 0, W, H);
     const d = img.data;
-    // Grayscale + ink row/column counts (border ignored: photo
-    // shadows at the edges must not count as writing).
-    const rowInk = new Array(H).fill(0), colInk = new Array(W).fill(0);
+    // Grayscale first, then an adaptive ink threshold (Otsu):
+    // a fixed cut missed faint pencil on grey paper and counted
+    // shadows as writing. Border ignored for ink counts.
+    const hist0 = new Array(256).fill(0);
+    for (let i = 0; i < d.length; i += 4) {
+      const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      d[i] = d[i + 1] = d[i + 2] = g;
+      hist0[g]++;
+    }
+    const inkCut = inkThreshold(hist0);
+    const rowInk = new Array(H).fill(0);
     const bx = Math.round(W * 0.02), by = Math.round(H * 0.02);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const i = (y * W + x) * 4;
-      const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      d[i] = d[i + 1] = d[i + 2] = g;
-      if (g < 120 && x > bx && x < W - bx && y > by && y < H - by) {
-        rowInk[y]++; colInk[x]++;
-      }
+      if (d[(y * W + x) * 4] < inkCut
+          && x > bx && x < W - bx && y > by && y < H - by) rowInk[y]++;
     }
     // Writing rows/cols have real ink density, not a stray shadow.
     // Handwritten notes sit in one band; printed Day/Date headers
@@ -2975,8 +2985,19 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
       .filter((g) => g.top > H * 0.1 || usable.length === 1)
       .sort((a, b) => b.ink - a.ink)[0] ?? usable[0];
     if (band) { minY = band.top; maxY = band.bottom; }
-    for (let x = 0; x < W; x++) if (colInk[x] > Math.max(4, H * 0.002)) {
-      if (x < minX) minX = x; if (x > maxX) maxX = x;
+    /* Column bounds from the writing band ONLY: the printed
+       Day/Date header lines span the full page width and used
+       to stretch the crop back to the whole page, leaving the
+       writing small again. */
+    if (band) {
+      const colInk = new Array(W).fill(0);
+      for (let y = band.top; y <= band.bottom; y++)
+        for (let x = bx; x < W - bx; x++)
+          if (d[(y * W + x) * 4] < inkCut) colInk[x]++;
+      for (let x = 0; x < W; x++)
+        if (colInk[x] > Math.max(3, (band.bottom - band.top) * 0.01)) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+        }
     }
     // Contrast stretch by percentiles: dark ink -> 0, paper -> 255.
     const hist = new Array(256).fill(0);
@@ -3001,6 +3022,8 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
       sh = Math.min(H - sy, maxY - minY + my * 2);
       if (sw < W * 0.25 || sh < H * 0.08) { sx = 0; sy = 0; sw = W; sh = H; }
     }
+    const scanBox = scanCropBox(W, H,
+      maxX > minX && maxY > minY ? { minX, minY, maxX, maxY } : null);
     const pad = 48;
     // targetW: cropped band width after upscale. ~1700 reads
     // handwriting best; big (Bangla digits) ~2600, still capped
@@ -3041,15 +3064,59 @@ async function preparePhoto(photo: Blob): Promise<Preprocessed | null> {
         ox.putImageData(im, 0, 0);
       }
       const blob = await new Promise<Blob | null>((res) =>
-        out.toBlob(res, format, format === "image/jpeg" ? 0.9 : undefined));
+        out.toBlob(res, format, format === "image/jpeg" ? 0.85 : undefined));
       out.width = 0; out.height = 0; // free the pixels now
+      return blob ?? photo;
+    };
+    /* CamScanner-like scan: crop to the writing, upscale so it
+       fills a <=1600px frame, levels (paper -> white), unsharp,
+       white pad, JPEG q0.85 toward ~500 KB. Works on the
+       grayscale canvas above, so colour cast / white balance
+       is gone by construction. */
+    const makeScan = async (): Promise<Blob> => {
+      const up = Math.min(2.5, 1600 / Math.max(scanBox.w, scanBox.h));
+      const cw = Math.round(scanBox.w * up), ch = Math.round(scanBox.h * up);
+      const out = document.createElement("canvas");
+      out.width = cw + pad * 2; out.height = ch + pad * 2;
+      const ox = out.getContext("2d", { willReadFrequently: true })!;
+      ox.fillStyle = "#fff"; ox.fillRect(0, 0, out.width, out.height);
+      ox.imageSmoothingEnabled = true;
+      ox.drawImage(canvas, scanBox.x, scanBox.y, scanBox.w, scanBox.h,
+        pad, pad, cw, ch);
+      const im = ox.getImageData(0, 0, out.width, out.height);
+      const dd = im.data;
+      const hist = new Array(256).fill(0);
+      for (let i = 0; i < dd.length; i += 4) hist[dd[i]]++;
+      const totalPx = out.width * out.height;
+      const pctOf = (q: number) => {
+        let acc = 0;
+        for (let v = 0; v < 256; v++) {
+          acc += hist[v];
+          if (acc >= totalPx * q) return v;
+        }
+        return 255;
+      };
+      const lut = scanLevelsLut(pctOf(0.002), Math.max(pctOf(0.002) + 30, pctOf(0.9)));
+      const gray = new Uint8ClampedArray(totalPx);
+      for (let i = 0, j = 0; i < dd.length; i += 4, j++) gray[j] = lut[dd[i]];
+      const sharp = unsharpGray(gray, out.width, out.height, 0.5);
+      for (let i = 0, j = 0; i < dd.length; i += 4, j++)
+        dd[i] = dd[i + 1] = dd[i + 2] = sharp[j];
+      ox.putImageData(im, 0, 0);
+      let blob: Blob | null = null;
+      for (const q of VISION_QUALITY_LADDER) {
+        blob = await new Promise<Blob | null>((res) =>
+          out.toBlob(res, "image/jpeg", q));
+        if (blob && blob.size <= 500 * 1024) break;
+      }
+      out.width = 0; out.height = 0;
       return blob ?? photo;
     };
     return {
       makeGray: () => make(false, 1800),
       makeThresh: () => make(true, 1800),
       makeBig: () => make(false, 3600),
-      makeEnhanced: () => make(false, 1800, sx, sy, sw, sh, "image/jpeg"),
+      makeScan,
       dispose: () => { canvas.width = 0; canvas.height = 0; },
     };
   } catch { return null; }
@@ -3475,12 +3542,12 @@ function AddPurchase({ view, act, busy, done }: any) {
     if (ocrNote) ocrNoteRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [ocrNote]);
   const ocrWorkerRef = useRef<any>(null);
-  const ocrAbortRef = useRef<AbortController | null>(null);
+  const ocrAbortRef = useRef<Set<AbortController>>(new Set());
   const ocrCancelledRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const cancelOcr = () => {
     ocrCancelledRef.current = true;
-    try { ocrAbortRef.current?.abort(); } catch { /* noop */ }
+    ocrAbortRef.current.forEach((c) => { try { c.abort(); } catch { /* noop */ } });
     try { ocrWorkerRef.current?.terminate(); } catch { /* noop */ }
     setOcr("idle"); setOcrNote(""); setOcrPhoto("");
   };
@@ -3509,7 +3576,7 @@ function AddPurchase({ view, act, busy, done }: any) {
     let pre: Preprocessed | null = null;
     try {
       /* 1) Prepare FIRST, before any heavy pass: a raw camera
-         photo becomes an upright <=1800px q0.9 JPEG (EXIF
+         photo becomes an upright <=1600px q0.85 JPEG (EXIF
          rotation baked in), and the thumbnail uses that copy
          too, so it never shows sideways. */
       let image: Blob;
@@ -3672,14 +3739,17 @@ function AddPurchase({ view, act, busy, done }: any) {
       const ocrPromise = runOcr().then(
         (r) => ({ r }), (e) => ({ e }));
       /* 2) Vision AI first when online: handwritten Bangla/English
-         reads far better than on-device OCR. A clear "not a list"
-         answer is final (no retry, no OCR fallback, so a
-         certificate can never become items). A raw camera photo
-         the model cannot extract from (list seen but empty, or
-         the read failed) gets ONE retry with an enhanced version
-         — cropped to the writing, contrast-stretched, like a
-         CamScanner image, which read fine. No key / limit /
-         network falls through to the on-device OCR passes. */
+         reads far better than on-device OCR. TWO readings in
+         parallel — the original shrunk photo AND a CamScanner-
+         like scan crop (writing band cropped, paper white,
+         sharpened). A raw camera photo alone kept coming back
+         unreadable / "not a list" (tiny grey writing in a big
+         page) while its CamScanner version read fine; the scan
+         crop is that version, made here. Items from either
+         reading win and merge (scan price wins a match); a
+         certificate says not-a-list in both, so it still never
+         becomes items. No key / limit / network on both falls
+         through to the on-device OCR passes. */
       if (typeof navigator === "undefined" || navigator.onLine !== false) {
         const tryVision = async (blob: Blob): Promise<any> => {
           const form = new FormData();
@@ -3687,74 +3757,47 @@ function AddPurchase({ view, act, busy, done }: any) {
             : blob.type === "image/webp" ? "webp" : "jpg";
           form.append("image", blob, `receipt.${ext}`);
           const ctrl = new AbortController();
-          ocrAbortRef.current = ctrl;
+          ocrAbortRef.current.add(ctrl);
           const timer = setTimeout(() => ctrl.abort(), 45000);
           try {
             const res = await fetch("/api/receipt-vision",
               { method: "POST", body: form, signal: ctrl.signal });
             return await res.json().catch(() => null);
           } catch { return null; }
-          finally { clearTimeout(timer); ocrAbortRef.current = null; }
-        };
-        /* Enhanced crop, built once and shared by the retry and
-           the price-verification pass (and later OCR passes). */
-        let enhancedCache: Blob | null | undefined;
-        const enhancedBlob = async (): Promise<Blob | null> => {
-          if (enhancedCache !== undefined) return enhancedCache;
-          await getPre();
-          const blob = pre ? await pre.makeEnhanced() : null;
-          enhancedCache = blob && blob.size <= VISION_MAX_BYTES ? blob : null;
-          return enhancedCache;
+          finally { clearTimeout(timer); ocrAbortRef.current.delete(ctrl); }
         };
         try {
           setOcrStage("read"); setOcrPct(20);
-          let data = await tryVision(image);
+          /* Build the scan crop first (local, fast; also warms
+             the preprocessing the OCR passes reuse). */
+          await getPre();
+          const scan = pre ? await (pre as Preprocessed).makeScan().catch(() => null) : null;
           if (ocrCancelledRef.current) return;
-          let usedEnhanced = false;
-          if (visionOutcome(data) === "retry") {
-            setOcrPct(40);
-            const enhanced = await enhancedBlob();
-            if (ocrCancelledRef.current) return;
-            if (enhanced) {
-              data = await tryVision(enhanced);
-              usedEnhanced = true;
-            }
-            if (ocrCancelledRef.current) return;
-          }
+          const scanOk = scan && scan.size <= VISION_MAX_BYTES ? scan : null;
+          setOcrPct(35);
+          /* Stagger the second call past the route's 500ms
+             per-member gap; both still run in parallel. */
+          const [origData, scanData] = await Promise.all([
+            tryVision(image),
+            scanOk
+              ? new Promise((r) => setTimeout(r, 600))
+                  .then(() => tryVision(scanOk))
+              : Promise.resolve(null),
+          ]);
+          if (ocrCancelledRef.current) return;
+          const data = combineVisionData(origData, scanData);
           const outcome = visionOutcome(data);
           if (outcome === "not-list") {
             showReceiptResult({ items: [], total: null });
             return;
           }
-          if (outcome === "items") {
+          if (outcome === "items" && data?.items) {
             let items = data.items;
-            /* Price-digit verification on the enhanced crop,
-               ALWAYS when the first reading did not already come
-               from it (2026-12-31: priceText echo did not catch
-               ১০০ -> 200 because the model echoes its own
-               misread, so priceChecked was true and no verify
-               ran). The cropped, contrast-stretched image is a
-               genuinely different look — the CamScanner version
-               of the same note read correctly. Its price wins
-               for matching items; the OCR cross-check below can
-               still override both. Any failure keeps the first
-               reading. */
-            if (!usedEnhanced) {
-              setOcrPct(60);
-              const enhanced = await enhancedBlob();
-              if (ocrCancelledRef.current) return;
-              if (enhanced) {
-                const verify = await tryVision(enhanced);
-                if (ocrCancelledRef.current) return;
-                if (visionOutcome(verify) === "items"
-                    && verify.priceChecked !== false)
-                  items = mergeVerifiedPrices(items, verify.items);
-              }
-            }
             /* Cross-check prices against the parallel OCR
                passes: vision names win, a clearly-agreed OCR
                price wins over a vision digit misread (১০০->200).
                Bounded wait so a slow phone cannot hang the list. */
+            setOcrPct(70);
             const ocrDone = await withTimeout(ocrPromise, 45000, "ocr")
               .catch(() => null);
             if (ocrCancelledRef.current) return;

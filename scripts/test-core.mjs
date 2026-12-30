@@ -27,9 +27,11 @@ import {
   readReceiptWithGroq, GROQ_VISION_MODEL, MAX_IMAGE_BYTES,
 } from "../lib/receipt-vision-server.ts";
 import {
-  VISION_MAX_PX, VISION_MAX_BYTES, exifOrientation, orientedSize,
+  VISION_MAX_PX, VISION_MAX_BYTES, VISION_TARGET_BYTES,
+  VISION_QUALITY_LADDER, exifOrientation, orientedSize,
   fitSize, keepOriginalPhoto, visionOutcome, mergeVerifiedPrices,
-  mergeOcrPrices,
+  mergeOcrPrices, inkThreshold, scanCropBox, scanLevelsLut,
+  unsharpGray, mergeVisionItems, combineVisionData,
 } from "../lib/receipt-photo.ts";
 
 const SETUP = { adminEmail: "main-admin@example.com" };
@@ -2305,9 +2307,11 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
     "sideways photo swaps dims");
   assert.deepEqual(orientedSize(4000, 3000, 1), { w: 4000, h: 3000 });
   assert.deepEqual(orientedSize(4000, 3000, 3), { w: 4000, h: 3000 });
-  assert.equal(VISION_MAX_PX, 1800);
+  assert.equal(VISION_MAX_PX, 1600);
+  assert.ok(VISION_TARGET_BYTES <= 600 * 1024, "CamScanner-sized target");
+  assert.equal(VISION_QUALITY_LADDER[0], 0.85);
   assert.equal(MAX_IMAGE_BYTES, VISION_MAX_BYTES, "client/server cap agree");
-  assert.deepEqual(fitSize(3000, 4000, VISION_MAX_PX), { w: 1350, h: 1800 });
+  assert.deepEqual(fitSize(3000, 4000, VISION_MAX_PX), { w: 1200, h: 1600 });
   assert.deepEqual(fitSize(1200, 900, VISION_MAX_PX), { w: 1200, h: 900 },
     "never upscale");
 
@@ -2322,7 +2326,7 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
     type: "image/jpeg", orientation: 6 }), false,
     "small but rotated still fixed");
   assert.equal(keepOriginalPhoto({ w: 4000, h: 3000, size: 900000,
-    type: "image/jpeg", orientation: 1 }), false, "big photo shrunk to 1800");
+    type: "image/jpeg", orientation: 1 }), false, "big photo shrunk to 1600");
   assert.equal(keepOriginalPhoto({ w: 1600, h: 1200, size: 2400000,
     type: "image/jpeg", orientation: 1 }), false, "over cap re-encoded");
   assert.equal(keepOriginalPhoto({ w: 1600, h: 1200, size: 900000,
@@ -2440,8 +2444,65 @@ ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallbac
   assert.deepEqual(mergeVerifiedPrices(
     [{ product: "ডিম", price: 50 }], [{ product: "চাল", price: 500 }]),
     [{ product: "ডিম", price: 50 }], "unmatched verification changes nothing");
+
+  // CamScanner-like scan preprocessing (raw camera photo fix).
+  const greyHist = new Array(256).fill(0);
+  greyHist[50] = 500; greyHist[170] = 9500; // ink on grey paper
+  assert.ok(inkThreshold(greyHist) > 50 && inkThreshold(greyHist) <= 175,
+    "adaptive threshold splits ink from grey paper");
+  assert.equal(inkThreshold(new Array(256).fill(0)), 120, "empty hist fallback");
+  // Writing small in a big page -> tight crop with margin.
+  const crop = scanCropBox(1200, 1600,
+    { minX: 200, minY: 600, maxX: 850, maxY: 950 });
+  assert.ok(crop.x < 200 && crop.y < 600 && crop.w < 900 && crop.h < 550,
+    "scan crop zooms to the writing band");
+  assert.deepEqual(scanCropBox(1200, 1600, null),
+    { x: 0, y: 0, w: 1200, h: 1600 }, "no bounds -> full frame");
+  assert.deepEqual(scanCropBox(1200, 1600,
+    { minX: 10, minY: 10, maxX: 1190, maxY: 1590 }),
+    { x: 0, y: 0, w: 1200, h: 1600 }, "full-page receipt stays whole");
+  assert.deepEqual(scanCropBox(1200, 1600,
+    { minX: 500, minY: 500, maxX: 560, maxY: 540 }),
+    { x: 0, y: 0, w: 1200, h: 1600 }, "stray mark -> full frame");
+  const lut = scanLevelsLut(48, 154); // raw note: ink 48, paper 154
+  assert.equal(lut[48], 0, "ink -> black");
+  assert.equal(lut[154], 255, "grey paper -> white");
+  assert.ok(lut[100] > 90 && lut[100] < 200, "mid grey stretched");
+  const flat = new Uint8ClampedArray(9).fill(200);
+  assert.deepEqual([...unsharpGray(flat, 3, 3)], [...flat],
+    "flat area unchanged by sharpening");
+  const edge = new Uint8ClampedArray([255, 255, 255, 255, 0, 255, 255, 255, 255]);
+  assert.equal(unsharpGray(edge, 3, 3)[4], 0, "dark stroke stays dark");
+
+  // Dual reading merge: scan price wins, single-reading items kept.
+  assert.deepEqual(mergeVisionItems(
+    [{ product: "পেঁয়াজ, আলু", price: 200 }, { product: "ডিম", price: 50 }],
+    [{ product: "পেয়াজ আলু", price: 100 }, { product: "ডিম", price: 50 },
+     { product: "চাল", price: 500 }]),
+    [{ product: "পেঁয়াজ, আলু", price: 100 }, { product: "ডিম", price: 50 },
+     { product: "চাল", price: 500 }],
+    "scan crop price wins, scan-only item kept");
+  assert.deepEqual(mergeVisionItems(
+    [{ product: "ডিম", price: 50 }], []),
+    [{ product: "ডিম", price: 50 }], "original-only reading kept");
+
+  // Raw photo "not a list" must not veto the scan reading;
+  // certificate in both stays not-a-list; both down -> OCR.
+  const notList = { ok: true, isList: false, items: [] };
+  const scanItems = { ok: true, isList: true,
+    items: [{ product: "পেঁয়াজ, আলু", price: 100 }, { product: "ডিম", price: 50 }] };
+  assert.deepEqual(combineVisionData(notList, scanItems).items,
+    scanItems.items, "scan reading rescues raw-camera not-a-list");
+  assert.equal(visionOutcome(combineVisionData(notList, notList)),
+    "not-list", "certificate in both readings stays not-a-list");
+  assert.equal(combineVisionData(
+    { ok: false, code: "rate_limited" }, null), null,
+    "both unavailable -> OCR fallback");
+  assert.equal(visionOutcome(combineVisionData(notList,
+    { ok: false, code: "failed" })), "not-list",
+    "not-a-list with scan failure stays authoritative");
 }
-ok("receipt photo: EXIF orientation, 1800px vision image, enhanced retry decision");
+ok("receipt photo: EXIF, 1600px q0.85, scan crop + dual vision merge");
 
 
 

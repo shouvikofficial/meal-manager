@@ -20,9 +20,9 @@ export const GROQ_CHAT_URL =
    override it without a code change when Groq rotates models. */
 export const GROQ_VISION_MODEL = "qwen/qwen3.8-27b";
 
-/* The client sends an upright <=1800px q0.9 JPEG (raw camera
-   photos read worse at the old <=1400px q0.85), re-encoded under
-   this cap; 2.5 MB keeps the base64 request under Groq's limit.
+/* The client sends upright <=1600px q0.85 JPEGs (~500 KB:
+   original + CamScanner-like scan crop in parallel), re-encoded
+   under this cap; 2.5 MB keeps base64 under Groq's limit.
    Single source of truth in lib/receipt-photo.ts. */
 export const MAX_IMAGE_BYTES = VISION_MAX_BYTES;
 export const MIN_IMAGE_BYTES = 1024;
@@ -128,8 +128,8 @@ export type VisionParse = {
   items: ReceiptItem[];
   /* True when every kept item carried a usable priceText (the
      price exactly as written), so its digits were cross-checked
-     server-side. When false, the client may run one enhanced-
-     crop verification pass for the price digits. */
+     server-side. The parallel scan-crop reading + OCR cross-
+     check verify the digits client-side either way. */
   priceChecked: boolean;
 };
 
