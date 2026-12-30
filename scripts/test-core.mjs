@@ -359,7 +359,8 @@ ok("history older than 2 months removed; money data stays");
   assert.equal(memberForToken(loaded, adminRes.sessionToken)?.id, rShouvik.id,
     "existing login session still works after reset");
   const view = publicView(loaded, loaded.groups[0].members[0]);
-  assert.equal(view.totalSpentCents, 0);
+  assert.equal(view.myTotalSpentCents, 0);
+  assert.equal(view.flatTotalSpentCents, 0);
   assert(view.members.every((m) => m.balanceCents === 0));
 
   // New records after the reset survive the next load (reset runs once only)
@@ -1453,7 +1454,8 @@ ok("history older than 2 months removed; money data stays");
   assert.equal(memberTotalShareCents(flat, c.id), 0, "third member total unchanged");
   let view = publicView(q, c);
   assert.equal(view.myTotalSpentCents, 0, "viewer outside split sees 0 personal total");
-  assert.equal(view.flatTotalSpentCents, 100000, "flat total kept, labelled secondary in UI");
+  assert.equal(view.flatTotalSpentCents, 0,
+    "viewer outside split: flat total excludes it too");
   assert.deepEqual(view.members.filter((m) => m.active).map((m) => m.totalShareCents),
     [50000, 50000, 0]);
   // Balances/dues unchanged, already participant-based
@@ -1468,8 +1470,20 @@ ok("history older than 2 months removed; money data stays");
   assert.deepEqual([a, b, c].map((m) => memberTotalShareCents(flat, m.id)),
     [80000, 80000, 30000]);
   view = publicView(q, a);
-  assert.equal(view.myTotalSpentCents, 80000);
-  assert.equal(view.flatTotalSpentCents, 190000);
+  assert.equal(view.myTotalSpentCents, 80000, "own = 500 + 300 shares");
+  assert.equal(view.flatTotalSpentCents, 190000,
+    "flat total = full 1000 + 900 he is part of");
+  // Extra 500 purchase he is NOT in changes neither total
+  applyAction(q, b.id, "addExpense",
+    { product: "Snacks", price: 500, date: "2026-12-30", participantIds: [b.id, c.id] }, SETUP);
+  view = publicView(q, a);
+  assert.equal(view.myTotalSpentCents, 80000, "not-in purchase: own unchanged");
+  assert.equal(view.flatTotalSpentCents, 190000, "not-in purchase: flat total unchanged");
+  const viewB = publicView(q, b);
+  assert.equal(viewB.myTotalSpentCents, 105000);
+  assert.equal(viewB.flatTotalSpentCents, 240000, "participant sees its full amount");
+  applyAction(q, b.id, "deleteExpense",
+    { id: flat.expenses.find((e) => e.product === "Snacks").id }, SETUP);
 
   // Payer not a participant: c pays 400 split a+b -> a,b +200; c total unchanged
   applyAction(q, a.id, "addExpense",
@@ -1484,6 +1498,10 @@ ok("history older than 2 months removed; money data stays");
   // Bangla labels for the personal total
   assert.equal(translate("bn", "Your total spent (all time)"), "আপনার মোট খরচ (সব সময়)");
   assert.equal(translate("bn", "Your share {amount}", { amount: "৳৫০০" }), "আপনার ভাগ ৳৫০০");
+  assert.equal(
+    translate("bn", "Only purchases you are part of. Flat total {amount}.", { amount: "৳১,৯০০" }),
+    "শুধু যেসব কেনাকাটায় আপনি আছেন। ফ্ল্যাটের মোট ৳১,৯০০।");
+  assert.equal(translate("bn", "Flat total this month"), "এই মাসে ফ্ল্যাটের মোট");
   ok("personal total: 2-of-3 split +500/+500/+0, all-split, payer-not-participant, dues unchanged");
 }
 

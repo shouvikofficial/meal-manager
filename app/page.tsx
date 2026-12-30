@@ -38,11 +38,16 @@ const cleanCodeInput = (raw: string): string => toEnglishDigits(raw);
 const todayStr = () => new Date().toLocaleDateString("en-CA");
 /* Personal total expense = only my own shares. A purchase split
    between 2 of 3 members adds half to those two, nothing to the
-   third. Flat totals are shown only as a labelled secondary. */
+   third. Flat total = full amounts of only the purchases the
+   viewer is part of; a split he is not in adds nothing anywhere. */
 const shareOf = (e: any, memberId: string): number =>
   e.shares?.find((x: any) => x.memberId === memberId)?.shareCents ?? 0;
 const shareTotal = (expenses: any[], memberId: string): number =>
   expenses.reduce((sum: number, e: any) => sum + shareOf(e, memberId), 0);
+/* Flat total for this viewer: full price of purchases he is in only. */
+const flatTotalFor = (expenses: any[], memberId: string): number =>
+  expenses.reduce((sum: number, e: any) =>
+    shareOf(e, memberId) > 0 ? sum + e.priceCents : sum, 0);
 
 const NAV = [
   { id: "home", label: "Home", icon: "home" },
@@ -1685,7 +1690,7 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
         <div className="card stat hero">
           <div className="stat-top"><span className="stat-ico"><Icon name="wallet" size={19} /></span><span className="muted">{t("Your total spent (all time)")}</span></div>
           <div className="big">{money(view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id))}</div>
-          <div className="stat-note">{t("Only purchases you are part of. Flat total {amount}.", { amount: money(view.flatTotalSpentCents ?? view.totalSpentCents) })}</div>
+          <div className="stat-note">{t("Only purchases you are part of. Flat total {amount}.", { amount: money(view.flatTotalSpentCents ?? flatTotalFor(view.expenses, view.me.id)) })}</div>
         </div>
         <div className="card stat">
           <div className="stat-top"><span className="stat-ico"><Icon name="scale" size={19} /></span><span className="muted">{t("Your money")}</span></div>
@@ -2037,7 +2042,7 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
     .filter((e: any) => (e.date || "").startsWith(thisMonth));
   const monthTotal = shareTotal(monthExpenses, view.me.id);
   const myTotal = view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id);
-  const flatTotal = view.flatTotalSpentCents ?? view.totalSpentCents;
+  const flatTotal = view.flatTotalSpentCents ?? flatTotalFor(view.expenses, view.me.id);
   const myPurchaseCount = view.expenses.filter((e: any) => shareOf(e, view.me.id) > 0).length;
   const youPaid = view.expenses
     .filter((e: any) => e.payerId === view.me.id)
@@ -2052,8 +2057,8 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
   const groups: { date: string; items: any[]; total: number; myTotal: number }[] = [];
   for (const e of visible) {
     const g = groups.find((x) => x.date === e.date);
-    if (g) { g.items.push(e); g.total += e.priceCents; g.myTotal += shareOf(e, view.me.id); }
-    else groups.push({ date: e.date, items: [e], total: e.priceCents, myTotal: shareOf(e, view.me.id) });
+    if (g) { g.items.push(e); if (shareOf(e, view.me.id) > 0) g.total += e.priceCents; g.myTotal += shareOf(e, view.me.id); }
+    else groups.push({ date: e.date, items: [e], total: shareOf(e, view.me.id) > 0 ? e.priceCents : 0, myTotal: shareOf(e, view.me.id) });
   }
   // Bring the opened edit form into view so Save/Cancel are reachable
   // without hunting below the bottom bar.
@@ -2630,13 +2635,13 @@ function Monthly({ view, name }: any) {
     for (const e of monthExpenses) {
       const day = new Date(e.date + "T12:00:00").getDate();
       map[day] = map[day] ?? { total: 0, myTotal: 0, items: [] };
-      map[day].total += e.priceCents;
+      if (shareOf(e, view.me.id) > 0) map[day].total += e.priceCents;
       map[day].myTotal += shareOf(e, view.me.id);
       map[day].items.push(e);
     }
     return map;
   }, [monthExpenses, view.me.id]);
-  const monthTotal = monthExpenses.reduce((s: number, e: any) => s + e.priceCents, 0);
+  const monthTotal = flatTotalFor(monthExpenses, view.me.id);
   const myMonthTotal = shareTotal(monthExpenses, view.me.id);
   const myMonthCount = monthExpenses.filter((e: any) => shareOf(e, view.me.id) > 0).length;
   const activeMembers = view.members.filter((m: any) => m.active);
@@ -2650,12 +2655,13 @@ function Monthly({ view, name }: any) {
   const topItems = useMemo(() => {
     const map = new Map<string, { label: string; count: number; total: number }>();
     for (const e of monthExpenses) {
+      if (shareOf(e, view.me.id) <= 0) continue;
       const key = String(e.product).trim().toLowerCase();
       const cur = map.get(key) ?? { label: e.product, count: 0, total: 0 };
       cur.count += 1; cur.total += e.priceCents; map.set(key, cur);
     }
     return [...map.values()].sort((x, y) => y.total - x.total).slice(0, 5);
-  }, [monthExpenses]);
+  }, [monthExpenses, view.me.id]);
   const move = (dir: number) => {
     const d = new Date(ym.y, ym.m + dir, 1);
     setYm({ y: d.getFullYear(), m: d.getMonth() }); setPickedDay(null);
@@ -2694,7 +2700,7 @@ function Monthly({ view, name }: any) {
             <span>{t("Your purchases")}</span><b>{num(myMonthCount)}</b>
           </div>
         </div>
-        <p className="month-alltime">{t("Your total spent all time:")} <b>{money(view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id))}</b> {t("· Flat total {amount}", { amount: money(view.flatTotalSpentCents ?? view.totalSpentCents) })}</p>
+        <p className="month-alltime">{t("Your total spent all time:")} <b>{money(view.myTotalSpentCents ?? shareTotal(view.expenses, view.me.id))}</b> {t("· Flat total {amount}", { amount: money(view.flatTotalSpentCents ?? flatTotalFor(view.expenses, view.me.id)) })}</p>
       </div>
       <div className="month-layout">
         <div className="month-col">

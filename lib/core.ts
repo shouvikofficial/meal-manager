@@ -1832,10 +1832,15 @@ export function publicView(
     payments: flat.payments,
     history: flat.history,
     dues: whoWillPayWhom(flat),
-    // Personal total is primary in the UI: only the viewer's own
-    // shares. Flat total stays available, clearly labelled secondary.
+    // Own total = viewer's shares. Flat total = full amounts of
+    // only the purchases the viewer is part of; a split he is not
+    // in adds nothing to either total in his account.
     myTotalSpentCents: memberTotalShareCents(flat, me.id),
-    flatTotalSpentCents: flat.expenses.reduce((s, e) => s + e.priceCents, 0),
-    totalSpentCents: flat.expenses.reduce((s, e) => s + e.priceCents, 0),
+    flatTotalSpentCents: flat.expenses.reduce((s, e) =>
+      e.shares.some((x) => x.memberId === me.id && x.shareCents > 0)
+        ? s + e.priceCents : s, 0),
+    totalSpentCents: flat.expenses.reduce((s, e) =>
+      e.shares.some((x) => x.memberId === me.id && x.shareCents > 0)
+        ? s + e.priceCents : s, 0),
   };
 }
