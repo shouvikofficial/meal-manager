@@ -124,6 +124,8 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   more: <><rect x="4" y="4" width="7" height="7" rx="2" /><rect x="13" y="4" width="7" height="7" rx="2" /><rect x="4" y="13" width="7" height="7" rx="2" /><rect x="13" y="13" width="7" height="7" rx="2" /></>,
   wifiOff: <><path d="m3 3 18 18" /><path d="M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 3.2-2.2M12 20h.01M19 13a10 10 0 0 0-8.5-3.4" /></>,
   share: <><path d="M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5" /><path d="M6 11H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1" /></>,
+  book: <><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z" /><path d="M5 19.5A1.5 1.5 0 0 1 6.5 18H19v3H6.5A1.5 1.5 0 0 1 5 19.5z" /><path d="M9 7.5h6" /></>,
+  lock: <><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /><path d="M12 15v2" /></>,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
@@ -681,7 +683,7 @@ export default function Page() {
   const myDue = (view.dues ?? []).some(
     (d: any) => d.fromId === view.me.id && d.payableCents > 0);
   const navIndex = NAV.findIndex((n) => n.id === section);
-  const moreActive = section === "more" || MORE_TABS.some((n) => n.id === section);
+  const moreActive = section === "more" || section === "help" || section === "privacy" || MORE_TABS.some((n) => n.id === section);
   const phoneIndex = moreActive ? 4
     : PHONE_TABS.findIndex((n) => n.id === section);
 
@@ -785,6 +787,8 @@ export default function Page() {
         {section === "monthly" && <Monthly view={effView} name={name} />}
         {section === "history" && <History view={effView} />}
         {section === "members" && <Members view={effView} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
+        {section === "help" && <InfoPage kind="help" go={setSection} />}
+        {section === "privacy" && <InfoPage kind="privacy" go={setSection} />}
         {section === "more" && <MorePage view={effView} act={act} busy={busy} show={show} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} lang={lang} setLang={setLang} managerMode={managerMode} setManagerMode={setManagerMode} />}
       </div></main>
 
@@ -1664,6 +1668,19 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, lan
         ))}
       </div>
 
+      <div className="more2-card more2-info">
+        <button type="button" className="more2-info-row" onClick={() => go("help")}>
+          <span className="more-tile-ico tone-help"><Icon name="book" size={19} /></span>
+          <span className="more2-info-text"><b>{t("How to use")}</b><span>{t("Easy steps for everyone")}</span></span>
+          <span className="more-item-chev"><Icon name="chevR" size={16} /></span>
+        </button>
+        <button type="button" className="more2-info-row" onClick={() => go("privacy")}>
+          <span className="more-tile-ico tone-privacy"><Icon name="shield" size={19} /></span>
+          <span className="more2-info-text"><b>{t("Privacy & Security")}</b><span>{t("How your information stays safe")}</span></span>
+          <span className="more-item-chev"><Icon name="chevR" size={16} /></span>
+        </button>
+      </div>
+
       <div className="more2-card more2-flats">
         <div className="more2-card-head"><b>{t("Your flats")}</b></div>
         <div className="more2-flat-list">
@@ -1691,6 +1708,84 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, lan
       </div>
 
       <AccountCard view={view} act={act} busy={busy} show={show} confirmLogout={confirmLogout} managerMode={managerMode} setManagerMode={setManagerMode} />
+    </div>
+  );
+}
+
+/* How to use + Privacy & Security: compact accordion pages from More.
+   Every line is plain and true to how the app actually works. */
+const HELP_ITEMS = [
+  { icon: "users", title: "Join a flat or create your own",
+    text: "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More." },
+  { icon: "receipt", title: "Add a purchase and split it",
+    text: "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries." },
+  { icon: "swap", title: "Pay due money and confirm",
+    text: "Home and Due show who will pay whom. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later." },
+  { icon: "bell", title: "Remind about due money",
+    text: "If someone will pay you, tap Remind on that line. They get one notification on their phone. Turn notifications on in More → Your account so flatmates can remind you too." },
+  { icon: "wallet", title: "Pay with bKash or Nagad",
+    text: "Save your bKash / Nagad number in More → Your account. When you pay, tap “Copy number & open bKash/Nagad”, then use Send Money only — not Payment, not Cash Out. Come back and tap “I paid”." },
+  { icon: "shield", title: "Manager mode",
+    text: "Managers normally see the simple member view. Turn Manager mode on in More → Your account to see the invite code, manage flatmates, and use backup. Turn it off again for normal daily use." },
+  { icon: "download", title: "Backup your flat",
+    text: "A manager with Manager mode on can download a backup from Members and keep the file safe. Later, Restore from backup brings the purchases, payments and history back." },
+] as const;
+const PRIVACY_ITEMS = [
+  { icon: "lock", title: "Your password is protected",
+    text: "Your password is saved only in a protected (hashed) form. Nobody can see your real password — not flatmates, not the manager. If you forget it, a manager can give you a one-time code to set a new one." },
+  { icon: "building", title: "Every flat is separate",
+    text: "Only the members of a flat can see that flat's purchases, dues and history. People in other flats cannot see your flat, and logged-out visitors see no flat information." },
+  { icon: "users", title: "Invite code works one time",
+    text: "Each invite code can be used by one person only. After someone joins, a new code is made automatically. Share the code only with the flatmate who will join." },
+  { icon: "wallet", title: "bKash / Nagad numbers",
+    text: "Your number is shown only to your own flatmates when they pay you. Nobody else can see it. Adding or changing it needs your login password, and numbers are never put in a backup file." },
+  { icon: "bell", title: "Only one kind of notification",
+    text: "The only notification is the due-money reminder a flatmate sends by tapping Remind. Nothing is sent automatically for purchases or payments. You can turn notifications off any time in More → Your account." },
+  { icon: "history", title: "History is kept for 2 months",
+    text: "History shows who did what in the last 2 months. Older history is removed automatically, a little at a time. Your purchases, payments and balances are not removed by this." },
+  { icon: "download", title: "Backup files",
+    text: "A backup file has the flat's purchases, payments and history, so keep it safe. It never has passwords, bKash / Nagad numbers, or the invite code." },
+] as const;
+
+function InfoPage({ kind, go }: any) {
+  const help = kind === "help";
+  const items = help ? HELP_ITEMS : PRIVACY_ITEMS;
+  const [open, setOpen] = useState(0);
+  return (
+    <div className="info-page">
+      <div className="info-head">
+        <button type="button" className="info-back" aria-label={t("Back to More")}
+          onClick={() => go("more")}><Icon name="chevL" size={20} /></button>
+        <div className="info-head-text">
+          <h1>{t(help ? "How to use" : "Privacy & Security")}</h1>
+          <p>{t(help ? "Easy steps for everyone" : "How your information stays safe")}</p>
+        </div>
+      </div>
+      <div className={"info-hero" + (help ? "" : " privacy")}>
+        <span className="info-hero-ico"><Icon name={help ? "book" : "shield"} size={24} /></span>
+        <p>{t(help
+          ? "Flat Manager keeps your flat money clear. Tap a topic to see the easy steps."
+          : "Your flat money is private. Here is how Flat Manager keeps it safe, in easy words.")}</p>
+      </div>
+      <div className="info-card">
+        {items.map((item, i) => {
+          const isOpen = open === i;
+          return (
+            <div key={item.title} className={"info-item" + (isOpen ? " open" : "")}>
+              <button type="button" className="info-item-head" aria-expanded={isOpen}
+                onClick={() => setOpen(isOpen ? -1 : i)}>
+                <span className="info-item-ico"><Icon name={item.icon} size={18} /></span>
+                <b>{t(item.title)}</b>
+                <span className="info-chev"><Icon name="chevD" size={17} /></span>
+              </button>
+              {isOpen && <p className="info-item-text">{t(item.text)}</p>}
+            </div>
+          );
+        })}
+      </div>
+      <p className="info-foot">{t(help
+        ? "Still confused? Ask your flat manager — they can show you in one minute."
+        : "Keep your password and invite code to yourself, and your flat stays safe.")}</p>
     </div>
   );
 }

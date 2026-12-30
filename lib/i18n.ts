@@ -308,7 +308,7 @@ export const BN: Record<string, string> = {
   "Each {amount}": "প্রত্যেকে {amount}",
   " · Split: {names}": " · ভাগ: {names}",
   " · {count} people": " · {count} জন",
-  "Show more purchases ({count})": "আরও কেনাকাটা দেখান ({count})",
+  "Show {next} more purchases ({count} left)": "আরও {next}টি কেনাকাটা দেখান ({count}টি বাকি)",
   "Everything the flat bought. Total:": "ফ্ল্যাট যা যা কিনেছে। মোট:",
   "Nothing bought yet": "এখনো কিছু কেনা হয়নি",
   "Add your first purchase from the Add purchase section.":
@@ -660,6 +660,62 @@ export const BN: Record<string, string> = {
   "Turn on": "চালু করুন",
   "A flatmate you owe money to can remind you, so you do not forget the due money. Only this one notification will come.":
     "কেউ আপনার কাছে টাকা পেলে মনে করিয়ে দিতে পারবে, যাতে বাকি টাকা ভুলে না যান। শুধু এই একটাই নোটিফিকেশন যাবে।",
+
+  // how to use + privacy & security (More)
+  "How to use": "কিভাবে ব্যবহার করবেন",
+  "Privacy & Security": "গোপনীয়তা ও নিরাপত্তা",
+  "Easy steps for everyone": "সবার জন্য সহজ ধাপ",
+  "How your information stays safe": "আপনার তথ্য কিভাবে নিরাপদ থাকে",
+  "Back to More": "আরও-তে ফিরে যান",
+  "Flat Manager keeps your flat money clear. Tap a topic to see the easy steps.":
+    "Flat Manager আপনার ফ্ল্যাটের হিসাব পরিষ্কার রাখে। সহজ ধাপ দেখতে একটি বিষয়ে ট্যাপ করুন।",
+  "Your flat money is private. Here is how Flat Manager keeps it safe, in easy words.":
+    "আপনার ফ্ল্যাটের হিসাব গোপনীয়। Flat Manager কিভাবে এটি নিরাপদ রাখে, সহজ কথায় এখানে আছে।",
+  "Join a flat or create your own": "ফ্ল্যাটে যোগ দিন বা নিজের ফ্ল্যাট তৈরি করুন",
+  "To join, write the invite code your manager gave you and choose your name. The code works one time only. To start a new flat, create it and you become the main manager. One account can join many flats — switch flats from More.":
+    "যোগ দিতে ম্যানেজারের দেওয়া ইনভাইট কোড লিখুন ও আপনার নাম বেছে নিন। কোডটি একবারই কাজ করে। নতুন ফ্ল্যাট শুরু করতে ফ্ল্যাট তৈরি করুন, আপনি প্রধান ম্যানেজার হবেন। একটি অ্যাকাউন্ট অনেক ফ্ল্যাটে যোগ দিতে পারে — আরও থেকে ফ্ল্যাট বদলান।",
+  "Add a purchase and split it": "কেনাকাটা যোগ করে ভাগ করুন",
+  "Tap Add, write what you bought and the price. Split with all flatmates, or choose only some people. The price is split equally in whole taka, and everyone can see it. You can edit or delete your own entries.":
+    "যোগ-এ ট্যাপ করে কী কিনেছেন ও দাম লিখুন। সব ফ্ল্যাটমেটের মধ্যে ভাগ করুন, বা শুধু কিছু মানুষ বেছে নিন। দাম পুরো টাকায় সমান ভাগ হয়, সবাই দেখতে পারে। নিজের এন্ট্রি বদলাতে বা মুছতে পারবেন।",
+  "Pay due money and confirm": "বাকি টাকা দিন ও নিশ্চিত করুন",
+  "Home and Due show who will pay whom. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later.":
+    "হোম ও বাকি পেজে কে কাকে টাকা দেবে দেখা যায়। দিন-এ ট্যাপ করে পরিমাণ লিখে “আমি দিয়েছি” ট্যাপ করুন। যিনি টাকা পাবেন তিনি “আমি টাকা পেয়েছি” ট্যাপ করলেই শেষ হবে। এখন কিছু দিয়ে বাকিটা পরে দিতেও পারবেন।",
+  "Remind about due money": "বাকি টাকার কথা মনে করান",
+  "If someone will pay you, tap Remind on that line. They get one notification on their phone. Turn notifications on in More → Your account so flatmates can remind you too.":
+    "কেউ আপনাকে টাকা দেবে এমন হলে সেই লাইনে মনে করান ট্যাপ করুন। তার ফোনে একটি নোটিফিকেশন যাবে। ফ্ল্যাটমেটরাও যেন আপনাকে মনে করাতে পারে, আরও → আপনার অ্যাকাউন্ট থেকে নোটিফিকেশন চালু করুন।",
+  "Pay with bKash or Nagad": "bKash বা Nagad দিয়ে টাকা দিন",
+  "Save your bKash / Nagad number in More → Your account. When you pay, tap “Copy number & open bKash/Nagad”, then use Send Money only — not Payment, not Cash Out. Come back and tap “I paid”.":
+    "আরও → আপনার অ্যাকাউন্টে আপনার bKash / Nagad নম্বর সংরক্ষণ করুন। টাকা দেওয়ার সময় “নম্বর কপি করে bKash/Nagad খুলুন” ট্যাপ করুন, তারপর শুধু Send Money ব্যবহার করুন — Payment নয়, Cash Out নয়। ফিরে এসে “আমি দিয়েছি” ট্যাপ করুন।",
+  "Managers normally see the simple member view. Turn Manager mode on in More → Your account to see the invite code, manage flatmates, and use backup. Turn it off again for normal daily use.":
+    "ম্যানেজাররা সাধারণত সাধারণ সদস্যের মতোই দেখেন। ইনভাইট কোড দেখতে, ফ্ল্যাটমেট পরিচালনা করতে ও ব্যাকআপ ব্যবহার করতে আরও → আপনার অ্যাকাউন্ট থেকে ম্যানেজার মোড চালু করুন। প্রতিদিনের সাধারণ ব্যবহারের জন্য আবার বন্ধ করে দিন।",
+  "Backup your flat": "আপনার ফ্ল্যাটের ব্যাকআপ রাখুন",
+  "A manager with Manager mode on can download a backup from Members and keep the file safe. Later, Restore from backup brings the purchases, payments and history back.":
+    "ম্যানেজার মোড চালু থাকলে ম্যানেজার সদস্য পেজ থেকে ব্যাকআপ ডাউনলোড করে ফাইলটি নিরাপদে রাখতে পারেন। পরে ব্যাকআপ থেকে ফিরিয়ে আনলে কেনাকাটা, পেমেন্ট ও ইতিহাস ফিরে আসবে।",
+  "Your password is protected": "আপনার পাসওয়ার্ড সুরক্ষিত",
+  "Your password is saved only in a protected (hashed) form. Nobody can see your real password — not flatmates, not the manager. If you forget it, a manager can give you a one-time code to set a new one.":
+    "আপনার পাসওয়ার্ড শুধু সুরক্ষিত (হ্যাশ করা) আকারে সংরক্ষিত থাকে। কেউ আপনার আসল পাসওয়ার্ড দেখতে পারে না — ফ্ল্যাটমেটরাও না, ম্যানেজারও না। ভুলে গেলে ম্যানেজার একবারের কোড দিতে পারেন, তা দিয়ে নতুন পাসওয়ার্ড দিতে পারবেন।",
+  "Every flat is separate": "প্রতিটি ফ্ল্যাট আলাদা",
+  "Only the members of a flat can see that flat's purchases, dues and history. People in other flats cannot see your flat, and logged-out visitors see no flat information.":
+    "শুধু একটি ফ্ল্যাটের সদস্যরাই সেই ফ্ল্যাটের কেনাকাটা, বাকি ও ইতিহাস দেখতে পারে। অন্য ফ্ল্যাটের মানুষ আপনার ফ্ল্যাট দেখতে পারে না, আর লগ আউট থাকা অবস্থায় কোনো ফ্ল্যাটের তথ্য দেখা যায় না।",
+  "Invite code works one time": "ইনভাইট কোড একবারই কাজ করে",
+  "Each invite code can be used by one person only. After someone joins, a new code is made automatically. Share the code only with the flatmate who will join.":
+    "প্রতিটি ইনভাইট কোড শুধু একজনই ব্যবহার করতে পারে। কেউ যোগ দেওয়ার পর নিজে থেকে নতুন কোড তৈরি হয়। কোডটি শুধু যে ফ্ল্যাটমেট যোগ দেবে তাকেই দিন।",
+  "bKash / Nagad numbers": "bKash / Nagad নম্বর",
+  "Your number is shown only to your own flatmates when they pay you. Nobody else can see it. Adding or changing it needs your login password, and numbers are never put in a backup file.":
+    "আপনার নম্বর শুধু আপনার নিজের ফ্ল্যাটমেটদের দেখানো হয়, যখন তারা আপনাকে টাকা দেয়। আর কেউ দেখতে পারে না। নম্বর যোগ বা বদলাতে আপনার লগইন পাসওয়ার্ড লাগে, আর নম্বর কখনো ব্যাকআপ ফাইলে রাখা হয় না।",
+  "Only one kind of notification": "শুধু এক ধরনের নোটিফিকেশন",
+  "The only notification is the due-money reminder a flatmate sends by tapping Remind. Nothing is sent automatically for purchases or payments. You can turn notifications off any time in More → Your account.":
+    "একমাত্র নোটিফিকেশন হলো বাকি টাকার মনে করানো, যা ফ্ল্যাটমেট মনে করান ট্যাপ করে পাঠায়। কেনাকাটা বা পেমেন্টের জন্য নিজে থেকে কিছু পাঠানো হয় না। আরও → আপনার অ্যাকাউন্ট থেকে যেকোনো সময় নোটিফিকেশন বন্ধ করতে পারবেন।",
+  "History is kept for 2 months": "ইতিহাস ২ মাস রাখা হয়",
+  "History shows who did what in the last 2 months. Older history is removed automatically, a little at a time. Your purchases, payments and balances are not removed by this.":
+    "ইতিহাসে শেষ ২ মাসে কে কী করেছে তা দেখা যায়। এর চেয়ে পুরনো ইতিহাস নিজে থেকে অল্প অল্প করে মুছে যায়। এতে আপনার কেনাকাটা, পেমেন্ট ও ব্যালেন্স মুছে যায় না।",
+  "Backup files": "ব্যাকআপ ফাইল",
+  "A backup file has the flat's purchases, payments and history, so keep it safe. It never has passwords, bKash / Nagad numbers, or the invite code.":
+    "ব্যাকআপ ফাইলে ফ্ল্যাটের কেনাকাটা, পেমেন্ট ও ইতিহাস থাকে, তাই এটি নিরাপদে রাখুন। এতে কখনো পাসওয়ার্ড, bKash / Nagad নম্বর বা ইনভাইট কোড থাকে না।",
+  "Still confused? Ask your flat manager — they can show you in one minute.":
+    "এখনো বুঝতে সমস্যা হলে ফ্ল্যাটের ম্যানেজারকে জিজ্ঞেস করুন — তিনি এক মিনিটে দেখিয়ে দিতে পারবেন।",
+  "Keep your password and invite code to yourself, and your flat stays safe.":
+    "পাসওয়ার্ড ও ইনভাইট কোড নিজের কাছেই রাখুন, আপনার ফ্ল্যাট নিরাপদ থাকবে।",
 };
 
 /* Server messages (easy English from lib/core.ts) shown as toasts.

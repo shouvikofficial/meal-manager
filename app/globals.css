@@ -2678,3 +2678,118 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .purchase-row{min-height:82px}
   .purchase-filter{max-width:114px}
 }
+
+/* ---------- More: How to use + Privacy & Security ----------
+   Two slim menu rows on More open compact accordion pages. */
+.more2-info{display:grid;grid-template-columns:1fr 1fr;padding:6px}
+.more2-info-row{display:flex;align-items:center;gap:9px;min-width:0;text-align:left;
+  border:0;background:transparent;border-radius:15px;padding:8px 8px}
+.more2-info-row+.more2-info-row{border-left:1px solid var(--line);border-radius:0}
+.more2-info-row:hover{background:var(--brand-soft)}
+.more2-info-row .more-tile-ico{width:38px;height:38px;border-radius:12px;flex:none}
+.tone-help{background:#fdf3df;border-color:#f0dfba;color:#8a6414}
+.tone-privacy{background:#e8f3ee;border-color:#cfe6da;color:var(--brand-dark)}
+.more2-info-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;line-height:1.3}
+.more2-info-text b{font-size:13.5px;font-weight:800}
+.more2-info-text span{font-size:11px;color:var(--muted)}
+.info-page{max-width:560px;margin:0 auto}
+.info-head{display:flex;align-items:center;gap:11px;margin:2px 0 12px}
+.info-back{width:40px;height:40px;flex:none;display:flex;align-items:center;justify-content:center;
+  border:1px solid var(--line);background:var(--card);border-radius:13px;color:var(--brand-deep);
+  box-shadow:var(--shadow-s)}
+.info-back:hover{background:var(--brand-soft)}
+.info-head-text{min-width:0}
+.info-head-text h1{font-size:23px;margin:0;line-height:1.25}
+.info-head-text p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+.info-hero{display:flex;align-items:center;gap:13px;padding:14px 16px;border-radius:20px;color:#fff;
+  box-shadow:var(--shadow);
+  background:linear-gradient(135deg,var(--brand-deep),var(--brand-dark) 55%,var(--brand))}
+.info-hero.privacy{background:linear-gradient(135deg,#123f31,var(--brand-deep) 55%,var(--brand-dark))}
+.info-hero-ico{width:46px;height:46px;flex:none;display:flex;align-items:center;justify-content:center;
+  border-radius:15px;background:rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+.info-hero p{margin:0;font-size:13.5px;line-height:1.55;color:rgba(255,255,255,.92)}
+.info-card{background:var(--card);border:1px solid var(--line);border-radius:20px;
+  box-shadow:var(--shadow-s);margin-top:12px;padding:6px 14px}
+.info-item+.info-item{border-top:1px solid var(--line)}
+.info-item-head{display:flex;align-items:center;gap:11px;width:100%;text-align:left;
+  border:0;background:transparent;padding:11px 2px;border-radius:12px}
+.info-item-head:hover{background:var(--brand-soft)}
+.info-item-ico{width:36px;height:36px;flex:none;display:flex;align-items:center;justify-content:center;
+  border-radius:12px;background:var(--brand-soft);color:var(--brand-dark)}
+.info-item-head b{flex:1;min-width:0;font-size:14.5px;font-weight:800;line-height:1.35}
+.info-chev{flex:none;color:var(--faint);display:flex;transition:transform .18s ease}
+.info-item.open .info-chev{transform:rotate(180deg)}
+.info-item-text{margin:0 2px 12px 49px;font-size:13.5px;line-height:1.65;color:var(--ink-2)}
+.info-foot{margin:12px 4px 0;font-size:12.5px;line-height:1.55;color:var(--muted);text-align:center}
+@media(max-width:767px){
+  .more2-info{padding:4px}
+  .more2-info-row{gap:7px;padding:6px 6px}
+  .more2-info-row .more-tile-ico{width:34px;height:34px;border-radius:11px}
+  .more2-info-text b{font-size:12.5px}
+  .more2-info-text span{font-size:10.5px}
+  .more2-info-row .more-item-chev{display:none}
+  /* room for the two info rows: keep More on one phone screen */
+  .more-page .more2-card{margin-top:7px}
+  .more-page .more2-profile{padding:7px 14px}
+  .more-page .more2-section{padding:5px 2px 4px}
+  .more-page .more2-flat-row{padding:4px 4px}
+  .more-page .more2-flat-actions button{padding:5px 4px}
+  .more-page .more2-number-row{padding:4px 2px}
+  .more-page .more2-privacy{padding-top:4px}
+  .more-page .more2-card .more-account-menu{margin-top:5px}
+  .more-page .more2-card .more-account-row{padding:4px 2px}
+  .more-page .manager-mode-row{padding:4px 8px}
+  .info-head{margin-bottom:9px}
+  .info-head-text h1{font-size:21px}
+  .info-hero{padding:12px 14px;border-radius:18px}
+  .info-hero-ico{width:42px;height:42px;border-radius:14px}
+  .info-hero p{font-size:13px}
+  .info-card{margin-top:10px;padding:4px 12px;border-radius:18px}
+  .info-item-head{padding:10px 2px;gap:10px}
+  .info-item-ico{width:34px;height:34px}
+  .info-item-head b{font-size:14px}
+  .info-item-text{margin:0 2px 11px 46px;font-size:13px}
+}
+@media(max-width:380px){
+  .more2-info-text b{font-size:12px}
+  .info-item-text{margin-left:44px}
+}
+@media(max-width:767px){
+  .more-page .more-page-head{margin-bottom:5px}
+  .more-page .more-page-head h1{font-size:21px}
+  .more-page .more2-profile{padding:7px 13px;gap:11px}
+  .more-page .more2-profile .avatar{width:38px;height:38px;font-size:16px}
+  .more-page .more2-profile-text{line-height:1.28}
+  .more-page .more2-profile-text b{font-size:15.5px}
+  .more-page .more2-profile-text span{font-size:12px}
+  .more-page .more2-profile-email{font-size:11px}
+  .more-page .more2-card{margin-top:6px;padding:8px 13px}
+  .more-page .more2-sections{padding:3px}
+  .more-page .more2-section{padding:4px 2px 3px;gap:3px;font-size:12.5px}
+  .more-page .more2-section .more-tile-ico{width:31px;height:31px;border-radius:10px}
+  .more-page .more2-info{padding:3px}
+  .more-page .more2-info-row{padding:5px 6px}
+  .more-page .more2-info-row .more-tile-ico{width:31px;height:31px;border-radius:10px}
+  .more-page .more2-info-text span{display:none}
+  .more-page .more2-card-head{min-height:24px}
+  .more-page .more2-flat-list{margin-top:2px}
+  .more-page .more2-flat-row{padding:3px 4px}
+  .more-page .more2-flat-row .more-row-ico{width:31px;height:31px;border-radius:10px}
+  .more-page .more2-flat-actions{margin-top:3px}
+  .more-page .more2-flat-actions button{padding:5px 4px}
+  .more-page .more2-numbers{margin-top:3px}
+  .more-page .more2-number-row{padding:3px 2px}
+  .more-page .more2-privacy{font-size:10.5px;line-height:1.32;padding-top:3px}
+  .more-page .more2-card .more-account-menu{margin-top:4px}
+  .more-page .more2-card .more-account-row{padding:3px 2px;gap:9px}
+  .more-page .more-account-row-ico{width:32px;height:32px}
+  .more-page .more-account-row-text b{font-size:13.5px}
+  .more-page .more-account-row-text span{font-size:11.5px}
+  .more-page .manager-mode-row{padding:3px 7px}
+}
+@media(max-width:767px){
+  .info-hero{padding:11px 14px}
+  .info-item-head{padding:9px 2px}
+  .info-item-text{margin-bottom:10px}
+  .info-foot{margin-top:10px}
+}
