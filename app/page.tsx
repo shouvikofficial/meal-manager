@@ -2392,7 +2392,7 @@ const HELP_ITEMS = [
   { icon: "mic", title: "Add by voice",
     text: "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add. On iPhone, tap the same button and speak: it records for a few seconds and writes it down for you." },
   { icon: "camera", title: "Add from a receipt photo",
-    text: "On the Add page, tap “Receipt” and take a photo of the shop receipt or your handwritten list, or choose one from your gallery. Bangla and English both work. With internet, the photo is sent to an AI service that reads the items and prices; without internet, the app reads it on your phone. The photo is not saved. A list appears: fix or remove any wrong item, then tap Add all." },
+    text: "On the Add page, tap “Receipt” and take a photo of the shop receipt or your handwritten list, or choose one from your gallery. Bangla and English both work. With internet, the photo is sent to an AI service that reads the items and prices; without internet, the app reads it on your phone. The photo is not saved. A list appears: fix or remove any wrong item, then tap Add all. Each person can read one receipt photo a day." },
   { icon: "download", title: "Monthly PDF report",
     text: "Open Monthly, choose the month, and tap “Download PDF report”. Then choose “Save as PDF”. The report has the month total, each person's paid, share and balance, who will pay whom, and the full purchase list." },
   { icon: "swap", title: "Pay due money and confirm",
@@ -3279,6 +3279,10 @@ function AddPurchase({ view, act, busy, done }: any) {
   /* Poor-photo check-carefully note shown UNDER the receipt
      items — never instead of them. */
   const [receiptCloserNote, setReceiptCloserNote] = useState(false);
+  /* Always-on note on an AI-read receipt preview: AI can
+     misread, check items/prices before Add. Offline OCR
+     rescue does not set it (that reading is not AI). */
+  const [receiptAiNote, setReceiptAiNote] = useState(false);
   const active = view.members.filter((m: any) => m.active);
   const splitCount = splitMode === "all" ? active.length : Math.max(1, selected.length);
   const priceNum = Number(price);
@@ -3698,7 +3702,7 @@ function AddPurchase({ view, act, busy, done }: any) {
     ocrAbortRef.current.forEach((c) => { try { c.abort(); } catch { /* noop */ } });
     try { ocrWorkerRef.current?.terminate(); } catch { /* noop */ }
     setOcr("idle"); setOcrNote(""); setOcrPhoto("");
-    setReceiptCloserNote(false);
+    setReceiptCloserNote(false); setReceiptAiNote(false);
   };
   const [ocrStage, setOcrStage] =
     useState<"shrink" | "convert" | "download" | "read">("shrink");
@@ -3772,7 +3776,7 @@ function AddPurchase({ view, act, busy, done }: any) {
         } catch {
           if (ocrCancelledRef.current) return;
           setOcr("idle"); setPhotoThumb(null);
-          showOcrNote(t("This photo is HEIC and this browser cannot open it. Please take the photo as JPG, or write it.") + " (heic)", "error");
+          showOcrNote(t("This photo is HEIC and this browser cannot open it. Please take the photo as JPG, or write it."), "error");
           return;
         }
       }
@@ -3783,7 +3787,8 @@ function AddPurchase({ view, act, busy, done }: any) {
       const showReceiptResult = (raw: {
         items: { product: string; price: number }[];
         total: number | null; conf?: number;
-      }, opts?: { confident?: boolean; disagreed?: boolean }) => {
+      }, opts?: { confident?: boolean; disagreed?: boolean;
+        fromAi?: boolean }) => {
         /* Garbled-duplicate gate for every path (vision, verify,
            OCR rescue): "পেঁয়াজাল" beside "পেঁয়াজ আলু ১০০"
            collapses to the clean row — but identical lines from
@@ -3813,6 +3818,9 @@ function AddPurchase({ view, act, busy, done }: any) {
         });
         setReceiptCloserNote(warning === "note"
           && parsed.items.length >= 2);
+        setReceiptAiNote(Boolean(opts?.fromAi)
+          && parsed.items.length >= 2);
+        const aiNote = opts?.fromAi ? " " + t("AI read this receipt. It can make mistakes — please check every item and price carefully before you tap Add.") : "";
         const closerNote = warning === "note"
           ? " " + t("The photo was a little unclear, so please check the items and prices carefully. A closer, straight photo in good light reads better.")
           : "";
@@ -3831,11 +3839,11 @@ function AddPurchase({ view, act, busy, done }: any) {
           setPrice(String(parsed.items[0].price));
           setVoiceItems(null); setReceiptTotal(null);
           showOcrNote(t("Filled from the receipt. Please check, then tap Add.")
-            + closerNote);
+            + aiNote + closerNote);
         } else if (parsed.total) {
           setPrice(String(parsed.total)); setVoiceItems(null);
           showOcrNote(t("Only the total was found. Write the item name, check, then tap Add.")
-            + closerNote);
+            + aiNote + closerNote);
         } else {
           showOcrNote(t("This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."), "error");
         }
@@ -3983,8 +3991,8 @@ function AddPurchase({ view, act, busy, done }: any) {
          network errors show their real cause, OCR never runs. */
       if (typeof navigator === "undefined" || navigator.onLine !== false) {
         /* One receiptId per picked photo: when the server's
-           one-receipt-per-day limit is on (env
-           RECEIPT_DAILY_LIMIT=on; off by default for testing),
+           one-receipt-per-day limit (on by default; env
+           RECEIPT_DAILY_LIMIT=off disables it for testing),
            the full-photo retry below reuses this id so it
            counts as the same receipt, not a second one. */
         const receiptId = typeof crypto !== "undefined" &&
@@ -4048,6 +4056,7 @@ function AddPurchase({ view, act, busy, done }: any) {
             setOcrPct(90);
             showReceiptResult({ items: data.items, total: null }, {
               confident: !receiptItemsGarbled(data.items),
+              fromAi: true,
             });
             return;
           }
@@ -4059,8 +4068,8 @@ function AddPurchase({ view, act, busy, done }: any) {
           const diagText = diag.join(" ");
           if (!/:not_configured\b/.test(diagText)) {
             setOcr("idle");
-            /* Say the real cause prominently, diagnostic code
-               kept at the end for reporting back. */
+            /* Say the real cause in easy words only — the
+               internal codes pick the message, never shown. */
             showOcrNote(t(/daily_limit/.test(diagText)
               ? "Today's receipt photo is already used. Please try tomorrow, or write it / say it by voice."
               : /rate_limited/.test(diagText)
@@ -4077,8 +4086,7 @@ function AddPurchase({ view, act, busy, done }: any) {
                         ? "This does not look like a shopping receipt or list. Please take a photo of a receipt, or write it."
                         : (pre as Preprocessed | null)?.quality.poor
                           ? "The writing is too small or unclear in this photo. Please take the photo closer, straight, in good light — or write it."
-                          : "Could not read this photo. Take a clear, straight photo, or write it.")
-              + ` (${diagText})`, "error");
+                          : "Could not read this photo. Take a clear, straight photo, or write it."), "error");
             return;
           }
         } catch {
@@ -4106,8 +4114,7 @@ function AddPurchase({ view, act, busy, done }: any) {
       setOcr("idle");
       showOcrNote(t(navigator.onLine === false
         ? "No internet, and this photo could not be read on the phone. Please connect and try again, or write it."
-        : "Could not read this photo. Take a clear, straight photo, or write it.")
-        + " (ocr:0)", "error");
+        : "Could not read this photo. Take a clear, straight photo, or write it."), "error");
     } catch (e: any) {
       if (ocrCancelledRef.current) return;
       setOcr("idle");
@@ -4128,6 +4135,7 @@ function AddPurchase({ view, act, busy, done }: any) {
        copy so the full-size photo is never decoded for display. */
     setOcr("reading"); setOcrStage("shrink"); setOcrPct(2);
     setOcrNote(""); setVoiceNote(""); setReceiptCloserNote(false);
+    setReceiptAiNote(false);
     readReceipt(file).catch(() => {
       if (ocrCancelledRef.current) return;
       setOcr("idle"); setPhotoThumb(null);
@@ -4336,6 +4344,11 @@ function AddPurchase({ view, act, busy, done }: any) {
                 </button>
               </div>
             ))}
+            {itemsSource === "receipt" && receiptAiNote && (
+              <p className="voice-items-warn">
+                {t("AI read this receipt. It can make mistakes — please check every item and price carefully before you tap Add.")}
+              </p>
+            )}
             {itemsSource === "receipt" && receiptCloserNote && (
               <p className="voice-items-warn">
                 {t("The photo was a little unclear, so please check the items and prices carefully. A closer, straight photo in good light reads better.")}

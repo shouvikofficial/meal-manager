@@ -26,11 +26,10 @@ export const maxDuration = 60;
 
    ONE receipt photo per user per Asia/Dhaka day (Shouvik,
    2026-12-31; Groq free = 100 requests/day for everyone, main
-   manager included) — but only when env
-   RECEIPT_DAILY_LIMIT=on. It is OFF by default while Shouvik
-   tests receipt reading; while off nothing is claimed or
-   recorded, so test photos never burn a day when it is
-   switched back on. When on, server-enforced in DB state: the day
+   manager included) — ON by default; only env
+   RECEIPT_DAILY_LIMIT=off disables it (e.g. for testing,
+   when nothing is claimed or recorded). Server-enforced in
+   DB state: the day
    is claimed in a locked mutate right before the vision call,
    so only an actual vision call counts. The client sends one
    receiptId per picked photo; the full-photo retry of the same
@@ -38,9 +37,8 @@ export const maxDuration = 60;
    itself cannot read (quota/auth/model/no key), the claim is
    given back — no reading happened, the day is not spent. */
 
-/* Burst guard only (30 per 10 min, no minimum gap) — when
-   RECEIPT_DAILY_LIMIT=on the real limit is one receipt per
-   user per day below. Kept so a buggy
+/* Burst guard only (30 per 10 min, no minimum gap) — the
+   real limit is one receipt per user per day below. Kept so a buggy
    or abusive client cannot hammer the route; checked BEFORE
    the daily claim so a burst rejection never burns the day. */
 const limiter = new TranscribeRateLimiter(30, 10 * 60 * 1000, 0);
@@ -102,8 +100,8 @@ export async function POST(req: Request) {
 
   /* Claim today's receipt in the locked DB state, right before
      the vision call — concurrent photos cannot both slip in.
-     Skipped entirely while the daily limit is off (default,
-     for testing): no claim, no record, no daily_limit. */
+     Skipped entirely only while the daily limit is turned
+     off by env (for testing): no claim, no record. */
   const claim = receiptDailyLimitEnabled(process.env.RECEIPT_DAILY_LIMIT)
     ? await mutate((s) => {
         const m = memberForToken(s, token);

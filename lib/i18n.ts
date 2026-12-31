@@ -335,6 +335,8 @@ export const BN: Record<string, string> = {
   "{count} items from the receipt. Check the list, then tap Add all.":
     "রসিদ থেকে {count}টি জিনিস। তালিকা দেখে নিয়ে সব যোগ করুন চাপুন।",
   "{count} items from the receipt": "রসিদ থেকে {count}টি জিনিস",
+  "AI read this receipt. It can make mistakes — please check every item and price carefully before you tap Add.":
+    "AI এই রসিদ পড়েছে। ভুল হতে পারে — যোগ করুন চাপার আগে প্রতিটি জিনিস ও দাম ভালো করে দেখে নিন।",
   "Filled from the receipt. Please check, then tap Add.":
     "রসিদ থেকে বসানো হয়েছে। দেখে নিয়ে যোগ করুন চাপুন।",
   "Only the total was found. Write the item name, check, then tap Add.":
@@ -868,8 +870,8 @@ export const BN: Record<string, string> = {
   "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add. On iPhone, tap the same button and speak: it records for a few seconds and writes it down for you.":
     "যোগ পেজে “বলে যোগ করুন” ট্যাপ করে জিনিস আর দাম বলুন, যেমন “চাল ৫০০ টাকা” — অ্যাপ বাংলা বা English যেকোনো ভাষায় থাকুক, বাংলা ও English দুটোই চলবে। এক বাক্যে অনেক জিনিসও বলতে পারবেন, যেমন “চাল ৫০০, তেল ২০০, ডিম ১৫০”: একটি তালিকা আসবে, ভুল জিনিস বাদ দিয়ে সব যোগ করুন ট্যাপ করুন। ভয়েস শুধু তালিকা বসায় — দেখে নিয়ে যোগ করুন না চাপলে কিছুই যোগ হয় না। iPhone-এ একই বাটন ট্যাপ করে বলুন: কয়েক সেকেন্ড রেকর্ড হয়ে আপনার কথা লিখে বসিয়ে দেবে।",
   "Add from a receipt photo": "রসিদের ছবি থেকে যোগ করুন",
-  "On the Add page, tap “Receipt” and take a photo of the shop receipt or your handwritten list, or choose one from your gallery. Bangla and English both work. With internet, the photo is sent to an AI service that reads the items and prices; without internet, the app reads it on your phone. The photo is not saved. A list appears: fix or remove any wrong item, then tap Add all.":
-    "যোগ পেজে “রসিদ” ট্যাপ করে দোকানের রসিদ বা আপনার হাতে লেখা তালিকার ছবি তুলুন, বা গ্যালারি থেকে একটি ছবি বেছে নিন। বাংলা ও English দুটোই চলবে। ইন্টারনেট থাকলে ছবিটি একটি AI সার্ভিসে পাঠানো হয়, সেটি জিনিস ও দাম পড়ে দেয়; ইন্টারনেট না থাকলে অ্যাপ আপনার ফোনেই পড়ে। ছবি সংরক্ষণ হয় না। একটি তালিকা আসবে: ভুল জিনিস ঠিক করুন বা বাদ দিন, তারপর সব যোগ করুন ট্যাপ করুন।",
+  "On the Add page, tap “Receipt” and take a photo of the shop receipt or your handwritten list, or choose one from your gallery. Bangla and English both work. With internet, the photo is sent to an AI service that reads the items and prices; without internet, the app reads it on your phone. The photo is not saved. A list appears: fix or remove any wrong item, then tap Add all. Each person can read one receipt photo a day.":
+    "যোগ পেজে “রসিদ” ট্যাপ করে দোকানের রসিদ বা আপনার হাতে লেখা তালিকার ছবি তুলুন, বা গ্যালারি থেকে একটি ছবি বেছে নিন। বাংলা ও English দুটোই চলবে। ইন্টারনেট থাকলে ছবিটি একটি AI সার্ভিসে পাঠানো হয়, সেটি জিনিস ও দাম পড়ে দেয়; ইন্টারনেট না থাকলে অ্যাপ আপনার ফোনেই পড়ে। ছবি সংরক্ষণ হয় না। একটি তালিকা আসবে: ভুল জিনিস ঠিক করুন বা বাদ দিন, তারপর সব যোগ করুন ট্যাপ করুন। প্রতিদিন প্রতিজন একটি রসিদের ছবি পড়তে পারবেন।",
   "Monthly PDF report": "মাসিক PDF রিপোর্ট",
   "Open Monthly, choose the month, and tap “Download PDF report”. Then choose “Save as PDF”. The report has the month total, each person's paid, share and balance, who will pay whom, and the full purchase list.":
     "মাসিক পেজ খুলে মাস বেছে নিয়ে “PDF রিপোর্ট ডাউনলোড” ট্যাপ করুন। তারপর “Save as PDF” বেছে নিন। রিপোর্টে মাসের মোট, প্রত্যেকের দেওয়া টাকা, ভাগ ও ব্যালেন্স, কে কাকে টাকা দেবে, আর পুরো কেনাকাটার তালিকা থাকবে।",

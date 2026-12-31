@@ -139,14 +139,14 @@ export const money = (cents: number): string =>
 
 /* ---------- Receipt-photo AI: one per user per day ---------- */
 
-/** The one-receipt-per-day limit is OFF by default (Shouvik,
- *  2026-12-31: off while testing receipt reading photo after
- *  photo). Set env RECEIPT_DAILY_LIMIT=on to enforce it again;
- *  anything else (unset, "off", ...) leaves it off. */
+/** The one-receipt-per-day limit is ON by default (Shouvik,
+ *  2026-12-31: testing done, back on to protect the free AI
+ *  quota). Only env RECEIPT_DAILY_LIMIT=off (or false/0/no)
+ *  disables it, e.g. for testing photo after photo. */
 export function receiptDailyLimitEnabled(
   value: string | undefined,
 ): boolean {
-  return ["on", "true", "1", "yes"].includes(
+  return !["off", "false", "0", "no"].includes(
     (value ?? "").trim().toLowerCase());
 }
 

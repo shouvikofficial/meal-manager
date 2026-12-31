@@ -3154,17 +3154,23 @@ ok("iPhone voice: Groq transcribe helpers, key server-only, rate limit");
   claimDailyReceipt(s3, "acct-a", "new", t1);
   assert.equal(s3.receiptUseLog.length, 1, "old receipt days pruned");
   assert(!JSON.stringify(publicView(s3, null)).includes("receiptUseLog"));
-  // Daily limit flag: OFF by default (testing), on only when set
-  assert.equal(receiptDailyLimitEnabled(undefined), false);
-  assert.equal(receiptDailyLimitEnabled(""), false);
-  assert.equal(receiptDailyLimitEnabled("off"), false);
-  assert.equal(receiptDailyLimitEnabled("OFF"), false);
+  // Daily limit flag: ON by default, env off disables it
+  assert.equal(receiptDailyLimitEnabled(undefined), true);
+  assert.equal(receiptDailyLimitEnabled(""), true);
   assert.equal(receiptDailyLimitEnabled("on"), true);
   assert.equal(receiptDailyLimitEnabled(" ON "), true);
   assert.equal(receiptDailyLimitEnabled("true"), true);
+  assert.equal(receiptDailyLimitEnabled("off"), false);
+  assert.equal(receiptDailyLimitEnabled("OFF"), false);
+  assert.equal(receiptDailyLimitEnabled(" off "), false);
+  assert.equal(receiptDailyLimitEnabled("false"), false);
+  assert.equal(receiptDailyLimitEnabled("0"), false);
   // BN message exists for the daily-limit error
   assert(translate("bn", "Today's receipt photo is already used. Please try tomorrow, or write it / say it by voice.")
     .includes("আজকের রসিদের ছবি"));
+  // BN AI-check-carefully note on receipt result/preview
+  assert(translate("bn", "AI read this receipt. It can make mistakes — please check every item and price carefully before you tap Add.")
+    .includes("ভুল হতে পারে"));
 }
 ok("receipt AI: one per user per Dhaka day, retry same, release on provider fail");
 
