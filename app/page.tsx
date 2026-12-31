@@ -2392,7 +2392,7 @@ const HELP_ITEMS = [
   { icon: "mic", title: "Add by voice",
     text: "On the Add page, tap “Say it to add” and say the item and price, like “Rice 500 taka” — Bangla and English both work, in either app language. You can say many items in one sentence, like “Rice 500, Oil 200, Eggs 150”: a list appears, remove any wrong item, then tap Add all. Voice only fills the list — nothing is added until you check and tap Add. On iPhone, tap the same button and speak: it records for a few seconds and writes it down for you." },
   { icon: "camera", title: "Add from a receipt photo",
-    text: "On the Add page, tap “Receipt” and take a photo of the shop receipt or your handwritten list, or choose one from your gallery. Bangla and English both work. With internet, the photo is sent to an AI service that reads the items and prices; without internet, the app reads it on your phone. The photo is not saved. A list appears: fix or remove any wrong item, then tap Add all." },
+    text: "On the Add page, tap “Receipt” and take a photo of the shop receipt or your handwritten list, or choose one from your gallery. Bangla and English both work. With internet, the photo is sent to an AI service that reads the items and prices; without internet, the app reads it on your phone. The photo is not saved. A list appears: fix or remove any wrong item, then tap Add all. With internet, one receipt photo per person per day — other days, write it or say it by voice." },
   { icon: "download", title: "Monthly PDF report",
     text: "Open Monthly, choose the month, and tap “Download PDF report”. Then choose “Save as PDF”. The report has the month total, each person's paid, share and balance, who will pay whom, and the full purchase list." },
   { icon: "swap", title: "Pay due money and confirm",
@@ -3982,11 +3982,20 @@ function AddPurchase({ view, act, busy, done }: any) {
          on-device OCR rescue below; limit / auth / model /
          network errors show their real cause, OCR never runs. */
       if (typeof navigator === "undefined" || navigator.onLine !== false) {
+        /* One receiptId per picked photo: the server allows ONE
+           receipt photo per user per day, and the full-photo
+           retry below reuses this id so it counts as the same
+           receipt, not a second one. */
+        const receiptId = typeof crypto !== "undefined" &&
+          typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `r-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
         const tryVision = async (blob: Blob): Promise<any> => {
           const form = new FormData();
           const ext = blob.type === "image/png" ? "png"
             : blob.type === "image/webp" ? "webp" : "jpg";
           form.append("image", blob, `receipt.${ext}`);
+          form.append("receiptId", receiptId);
           const ctrl = new AbortController();
           ocrAbortRef.current.add(ctrl);
           const timer = setTimeout(() => ctrl.abort(), 45000);
@@ -4051,7 +4060,9 @@ function AddPurchase({ view, act, busy, done }: any) {
             setOcr("idle");
             /* Say the real cause prominently, diagnostic code
                kept at the end for reporting back. */
-            showOcrNote(t(/rate_limited/.test(diagText)
+            showOcrNote(t(/daily_limit/.test(diagText)
+              ? "Today's receipt photo is already used. Please try tomorrow, or write it / say it by voice."
+              : /rate_limited/.test(diagText)
               ? "Too many receipt tries just now. Please wait a few minutes, then try again — or write it."
               : /:signed_out\b/.test(diagText)
                 ? "Please log in first."

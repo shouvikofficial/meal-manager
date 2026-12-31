@@ -1,7 +1,9 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { loadState } from "@/lib/store";
-import { memberForToken } from "@/lib/core";
+import { loadState, mutate } from "@/lib/store";
+import {
+  memberForToken, claimDailyReceipt, releaseDailyReceipt,
+} from "@/lib/core";
 import { TranscribeRateLimiter } from "@/lib/transcribe-server";
 import {
   MAX_IMAGE_BYTES, imageFileProblem, imageMime, readReceiptWithGroq,
@@ -18,14 +20,22 @@ export const maxDuration = 60;
    GROQ_API_KEY, and only the item list comes back. The photo is
    never stored. isList:false (certificate, notice, ...) is a
    successful answer with no items — the client shows the
-   not-a-list message instead of falling back. */
+   not-a-list message instead of falling back.
 
-/* 30 per 10 min, no minimum gap: one photo uses one vision
-   call, sometimes a second (full original retry), sequential
-   from the client — a
-   minimum gap only turned a fast first failure into a false
-   "rate_limited" on the retry. The window is the guard:
-   about ten photos per 10 minutes per member. */
+   ONE receipt photo per user per Asia/Dhaka day (Shouvik,
+   2026-12-31; Groq free = 100 requests/day for everyone, main
+   manager included). Server-enforced in the DB state: the day
+   is claimed in a locked mutate right before the vision call,
+   so only an actual vision call counts. The client sends one
+   receiptId per picked photo; the full-photo retry of the same
+   photo reuses it and counts as the same receipt. If Groq
+   itself cannot read (quota/auth/model/no key), the claim is
+   given back — no reading happened, the day is not spent. */
+
+/* Burst guard only (30 per 10 min, no minimum gap) — the real
+   limit is one receipt per user per day below. Kept so a buggy
+   or abusive client cannot hammer the route; checked BEFORE
+   the daily claim so a burst rejection never burns the day. */
 const limiter = new TranscribeRateLimiter(30, 10 * 60 * 1000, 0);
 
 function answer(body: Record<string, unknown>, status = 200) {
@@ -66,6 +76,37 @@ export async function POST(req: Request) {
     return answer({ ok: false, code: "rate_limited",
       message: "Too many receipt tries. Please wait a little, or write it." }, 429);
 
+  /* No key = no vision call is made, so today's receipt must
+     not be spent; the client falls through to on-device OCR. */
+  if (!process.env.GROQ_API_KEY)
+    return answer({ ok: false, code: "not_configured",
+      message: "Receipt reading is not set up yet." }, 503);
+
+  /* One receiptId per picked photo (the retry reuses it). An old
+     cached client without one gets a fresh id per call, so its
+     retry is refused as a second receipt — the first reading
+     still stands on the client. */
+  const rawId = form?.get("receiptId");
+  const receiptId = typeof rawId === "string" &&
+    /^[A-Za-z0-9-]{8,64}$/.test(rawId)
+    ? rawId
+    : `srv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const userKey = me.accountId ?? me.id;
+
+  /* Claim today's receipt in the locked DB state, right before
+     the vision call — concurrent photos cannot both slip in. */
+  const claim = await mutate((s) => {
+    const m = memberForToken(s, token);
+    if (!m) return "signed_out" as const;
+    return claimDailyReceipt(s, m.accountId ?? m.id, receiptId);
+  });
+  if (claim === "signed_out")
+    return answer({ ok: false, code: "signed_out",
+      message: "Please log in first." }, 401);
+  if (claim === "used")
+    return answer({ ok: false, code: "daily_limit",
+      message: "Today's receipt photo is already used. Please try tomorrow, or write it / say it by voice." }, 429);
+
   const result = await readReceiptWithGroq({
     apiKey: process.env.GROQ_API_KEY,
     image: file as Blob,
@@ -73,6 +114,17 @@ export async function POST(req: Request) {
     model: process.env.GROQ_VISION_MODEL,
   });
   if (!result.ok) {
+    /* Groq never read anything (quota/auth/model/no key): give
+       today's receipt back, but only when THIS request claimed
+       it — a failed retry after a successful first reading
+       keeps the day counted. A generic "failed" may have
+       consumed quota, so it stays counted. */
+    if (claim === "claimed" &&
+      (result.code === "rate_limited" || result.code === "auth" ||
+       result.code === "model" || result.code === "not_configured")) {
+      await mutate((s) => releaseDailyReceipt(s, userKey, receiptId))
+        .catch(() => {});
+    }
     if (result.code === "not_configured")
       return answer({ ok: false, code: "not_configured",
         message: "Receipt reading is not set up yet." }, 503);

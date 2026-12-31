@@ -79,6 +79,23 @@ export type RemindRecord = {
   at: string; kind?: "due" | "confirm"; paymentId?: string;
 };
 
+/** One user's receipt-photo AI use on one Asia/Dhaka calendar day.
+ *  Groq's free tier is only 100 requests/day for everyone together,
+ *  so each user may read ONE receipt photo per day (Shouvik,
+ *  2026-12-31; main manager included — same rule for all). The
+ *  full-photo retry of the SAME photo carries the same receiptId
+ *  and counts as the same receipt, never a second one. Stored in
+ *  the DB state (not memory), so it survives restarts/deploys. */
+export type ReceiptUseRecord = {
+  /** Account id when the membership has one, else the member id —
+   *  one person in many flats still gets one receipt a day. */
+  userKey: string;
+  /** Asia/Dhaka calendar date, YYYY-MM-DD. */
+  date: string;
+  receiptId: string;
+  at: string;
+};
+
 /** One separate flat group. Its members/records never mix with another flat. */
 export type Flat = {
   id: string; name: string;
@@ -91,6 +108,8 @@ export type State = {
   groups: Flat[]; sessions: Session[]; accounts?: Account[];
   /** Manual due-reminder rate limit (see RemindRecord). */
   remindLog?: RemindRecord[];
+  /** Receipt-photo AI: one per user per day (see ReceiptUseRecord). */
+  receiptUseLog?: ReceiptUseRecord[];
   /** Marker for the one-time fresh-start reset. Absent in older data. */
   resetEpoch?: string;
   /** Marker for the one-time move into separate flat groups. */
@@ -117,6 +136,58 @@ export const roundTakaCents = (cents: number): number =>
   Math.sign(cents) * Math.round(Math.abs(cents) / 100) * 100;
 export const money = (cents: number): string =>
   "৳" + (roundTakaCents(cents) / 100).toLocaleString("en-US");
+
+/* ---------- Receipt-photo AI: one per user per day ---------- */
+
+/** Asia/Dhaka calendar date (YYYY-MM-DD) for an instant. The daily
+ *  receipt resets at Dhaka midnight, wherever the server runs. */
+export function dhakaDateKey(at: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(at);
+}
+
+/**
+ * Claim today's one receipt for this user. Call ONLY when a vision
+ * call is about to be made (bad/too-big photo, signed out, or no
+ * Groq key never reach here, so they never burn the day).
+ * - "claimed": first use today, recorded now.
+ * - "same": this exact photo again (the full-photo retry) — allowed,
+ *   still the same one receipt.
+ * - "used": a different photo already used today's receipt.
+ * Old days are pruned so the log stays tiny.
+ */
+export function claimDailyReceipt(
+  root: State, userKey: string, receiptId: string,
+  at: Date = new Date(),
+): "claimed" | "same" | "used" {
+  const today = dhakaDateKey(at);
+  const cutoff = dhakaDateKey(new Date(at.getTime() - 7 * 24 * 60 * 60 * 1000));
+  root.receiptUseLog = (root.receiptUseLog ?? [])
+    .filter((r) => r.date >= cutoff);
+  const mine = root.receiptUseLog.find(
+    (r) => r.userKey === userKey && r.date === today);
+  if (mine) return mine.receiptId === receiptId ? "same" : "used";
+  root.receiptUseLog.push({
+    userKey, date: today, receiptId, at: at.toISOString(),
+  });
+  return "claimed";
+}
+
+/**
+ * Give today's receipt back when the provider never actually read
+ * anything (Groq quota/auth/model/not-configured): the user got no
+ * reading, so the day is not spent. The route calls this only for a
+ * claim made by that same request — a retry that fails after the
+ * first reading succeeded must not erase the counted receipt.
+ */
+export function releaseDailyReceipt(
+  root: State, userKey: string, receiptId: string,
+): void {
+  root.receiptUseLog = (root.receiptUseLog ?? []).filter(
+    (r) => !(r.userKey === userKey && r.receiptId === receiptId));
+}
 const BAD_CODE = "This code is not working. Ask manager for the new flat invite code.";
 /* Same one-time code, opened from an invite link (?invite=CODE):
    the easy error names the link, so a used/old link is clear. */

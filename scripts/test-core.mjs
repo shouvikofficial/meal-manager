@@ -8,6 +8,7 @@ import {
   migrateToGroups, GROUPS_EPOCH, migrateAccounts, ACCOUNTS_EPOCH, membershipsOf,
   deliverDueReminder, deliverConfirmReminder, prepareRemind, memberTotalShareCents,
   money, roundTakaCents, splitShares, migrateWholeTaka, WHOLE_TAKA_EPOCH,
+  dhakaDateKey, claimDailyReceipt, releaseDailyReceipt,
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
@@ -2996,5 +2997,49 @@ ok("receipt photo: EXIF, 1600px q0.85, scan crop, dual vision merge, HEIC detect
   assert.equal(rl.allow("m1", 70_000), true, "window slides");
 }
 ok("iPhone voice: Groq transcribe helpers, key server-only, rate limit");
+
+// Receipt AI: one photo per user per Asia/Dhaka day, in DB state
+{
+  const s = seedState();
+  // 2026-12-31 11:40 Dhaka = 05:40 UTC
+  const t1 = new Date("2026-12-31T05:40:00Z");
+  assert.equal(dhakaDateKey(t1), "2026-12-31");
+  // Dhaka midnight boundary: 18:30 UTC is already Jan 1 in Dhaka
+  assert.equal(dhakaDateKey(new Date("2026-12-31T18:30:00Z")), "2027-01-01");
+  assert.equal(dhakaDateKey(new Date("2026-12-31T17:59:00Z")), "2026-12-31");
+
+  // First photo claims the day; its retry is the same receipt
+  assert.equal(claimDailyReceipt(s, "acct-a", "photo-1", t1), "claimed");
+  assert.equal(claimDailyReceipt(s, "acct-a", "photo-1", t1), "same",
+    "full-photo retry counts as the same receipt");
+  // A different photo the same day is refused, even for main manager
+  assert.equal(claimDailyReceipt(s, "acct-a", "photo-2", t1), "used");
+  // Another user has their own one
+  assert.equal(claimDailyReceipt(s, "acct-b", "photo-2", t1), "claimed");
+  // Next Dhaka day frees the user again
+  const t2 = new Date("2026-12-31T18:30:00Z"); // Jan 1, 00:30 Dhaka
+  assert.equal(claimDailyReceipt(s, "acct-a", "photo-3", t2), "claimed");
+
+  // Provider never read (quota/auth/model): claim given back
+  const s2 = seedState();
+  assert.equal(claimDailyReceipt(s2, "acct-a", "photo-1", t1), "claimed");
+  releaseDailyReceipt(s2, "acct-a", "photo-1");
+  assert.equal(claimDailyReceipt(s2, "acct-a", "photo-9", t1), "claimed",
+    "released day can be used again");
+  // Release never touches another user's record
+  releaseDailyReceipt(s2, "acct-b", "photo-9");
+  assert.equal(claimDailyReceipt(s2, "acct-a", "photo-10", t1), "used");
+
+  // Old days pruned; log stays tiny and out of the public view
+  const s3 = seedState();
+  claimDailyReceipt(s3, "acct-a", "old", new Date("2026-12-01T05:00:00Z"));
+  claimDailyReceipt(s3, "acct-a", "new", t1);
+  assert.equal(s3.receiptUseLog.length, 1, "old receipt days pruned");
+  assert(!JSON.stringify(publicView(s3, null)).includes("receiptUseLog"));
+  // BN message exists for the daily-limit error
+  assert(translate("bn", "Today's receipt photo is already used. Please try tomorrow, or write it / say it by voice.")
+    .includes("আজকের রসিদের ছবি"));
+}
+ok("receipt AI: one per user per Dhaka day, retry same, release on provider fail");
 
 console.log(`\nAll ${passed} core checks passed.`);
