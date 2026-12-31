@@ -2642,8 +2642,21 @@ ok("receipt vision: Gemini primary, Groq fallback, certificate gate");
     "prompt carries the Bangla digit table");
   assert.match(body2.messages[0].content[0].text, /১০০ \(100\) with ২০০ \(200\)/,
     "prompt warns ১ vs ২");
+  assert.match(body2.messages[0].content[0].text,
+    /no rounded hook, read it as ১, not ২.*১০০ must stay 100 and never become 200/,
+    "prompt distinguishes handwritten ১ stroke from ২ hook");
   assert.match(body2.messages[0].content[0].text, /priceText/,
     "prompt asks for price exactly as written");
+  assert.match(body2.messages[0].content[0].text, /ড vs জ.*ডাল is lentils, জাল is a net/,
+    "prompt warns ডাল vs জাল handwriting");
+  assert.match(body2.messages[0].content[0].text, /ভ vs ড.*ভাত is rice\/food/,
+    "prompt warns ভাত vs ডাল handwriting");
+  assert.match(body2.messages[0].content[0].text,
+    /Common flat grocery names include চাল, ডাল, ভাত/,
+    "prompt carries common Bangla grocery names");
+  assert.match(body2.messages[0].content[0].text,
+    /only a spelling aid, NOT items to copy/,
+    "grocery list must not be copied/invented");
 
   // The reported misread: ১০০ converted to 200, ৫০ correct.
   // priceText echo lets the server fix the conversion.
