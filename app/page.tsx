@@ -1283,7 +1283,7 @@ function SetNewPassword({ view, act, busy, confirmLogout, lang, setLang }: any) 
           <button className="btn logout-btn" style={{ width: "100%", marginTop: 10 }} disabled={busy}
             onClick={confirmLogout}><Icon name="logout" size={17} />{t("Log out")}</button>
         </div>
-        <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")}</div>
+        <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")} <span aria-hidden="true">·</span> Developed by Shouvik Dhali</div>
       </section>
     </div></div>
   );
@@ -1919,7 +1919,7 @@ function Auth({ view, act, busy, lang, setLang, inviteCode, show }: any) {
           </>
         )}
       </div>
-      <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")}</div>
+      <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")} <span aria-hidden="true">·</span> Developed by Shouvik Dhali</div>
       </section>
     </div></div>
   );
@@ -2426,6 +2426,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
       </div>
 
       <AccountCard view={view} act={act} busy={busy} show={show} confirmLogout={confirmLogout} managerMode={managerMode} setManagerMode={setManagerMode} />
+      <p className="dev-credit">Flat Manager <span aria-hidden="true">·</span> Developed by <b>Shouvik Dhali</b></p>
     </div>
   );
 }

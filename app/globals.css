@@ -3808,3 +3808,55 @@ html[data-theme="dark"] .more-page .more-account-row.danger:hover{background:#4d
   .more-page .more2-section{padding:7px 3px 6px}
   .more-page .more2-card{margin-top:8px}
 }
+
+/* ---------- UI testing fixes (2026-12-31) ----------
+   Long names / large amounts / small phones:
+   - Payment sub-line wraps instead of clipping date+note off-card.
+   - Suggestion chips cap width with ellipsis (one long bought item
+     must not become a 500px chip).
+   - Voice bar fits 320px phones (EN toggle was clipped).
+   - Dark mode: flat dots button no longer white-on-dark.
+   - Icon buttons a little bigger to tap (29px -> 34px). */
+.payment-sub{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45}
+.chip-row.compact .item-chip{max-width:min(230px,72vw)}
+.chip-row.compact .item-chip>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-theme="dark"] .more2-flat-dots{background:#123528;color:#cfe6da;border-color:rgba(255,255,255,.16)}
+html[data-theme="dark"] .more2-flat-dots:hover,
+html[data-theme="dark"] .more2-flat-dots[aria-expanded="true"]{background:#17452f;color:#fff}
+@media(max-width:767px){
+  .purchase-icon-btn{width:34px;height:34px}
+  .payment-side .payment-delete-btn{width:34px;height:34px}
+}
+@media(max-width:380px){
+  .voice-bar{gap:6px;padding:5px 7px 5px 5px}
+  .voice-mic-btn{padding:7px 10px;font-size:12.5px;gap:5px}
+  .receipt-btn{padding:7px 10px;font-size:12.5px;gap:5px}
+  .voice-lang button{padding:3px 7px;font-size:11px}
+}
+@media(max-width:380px){
+  .voice-bar{gap:5px}
+  .voice-mic-btn{padding:7px 8px;font-size:12px}
+  .receipt-btn{padding:7px 8px;font-size:12px}
+  .voice-lang button{padding:3px 6px}
+  .date-quick button{padding:6px 4px;font-size:12px;min-width:0}
+  .add-date-row input[type="date"]{min-width:0;font-size:12.5px;padding:6px 4px}
+}
+.dev-credit{margin:14px 0 2px;text-align:center;color:var(--faint);
+  font-size:12px;font-weight:600;letter-spacing:.01em}
+.dev-credit span{color:var(--gold);font-weight:800}
+.dev-credit b{color:var(--muted);font-weight:750}
+@media(max-width:380px){
+  .invite-actions .btn,.invite-link-actions .btn{font-size:12px;padding:8px 6px;gap:5px;min-width:0}
+  .date-quick{display:flex;gap:6px;min-width:0}
+  .date-quick button{flex:1 1 0;white-space:nowrap}
+  .add-date-row input[type="date"]{flex:1 1 0}
+}
+@media(max-width:380px){
+  .add-date-row{gap:6px}
+  .add-date-row>label{width:34px;flex:none}
+  .add-date-row .date-field-wrap{width:112px;flex:none}
+  .add-date-row .date-quick.compact{flex:1 1 0;min-width:0}
+}
+@media(max-width:380px){
+  .add-date-row .date-quick.compact button{font-size:11px;padding:6px 2px}
+}
