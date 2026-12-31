@@ -3860,3 +3860,6 @@ html[data-theme="dark"] .more2-flat-dots[aria-expanded="true"]{background:#17452
 @media(max-width:380px){
   .add-date-row .date-quick.compact button{font-size:11px;padding:6px 2px}
 }
+
+.dev-credit a,.auth-foot a{color:inherit;text-decoration:none}
+.dev-credit a:hover,.auth-foot a:hover{text-decoration:underline}

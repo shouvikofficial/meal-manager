@@ -4,14 +4,36 @@ import { mutate } from "@/lib/store";
 import {
   accountForToken, accountOfMember, applyAction, memberForToken,
   publicView, AppError, prepareRemind, prepareConfirmRemind, finishRemind,
+  AuthRateLimiter,
 } from "@/lib/core";
 import { pushConfigured, sendPushNotifications, vapidPublicKey } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
 
+/* Guessing guard: login, invite-code checks and account/flat
+   creation are limited per visitor address, so passwords and the
+   one-time invite code cannot be guessed try after try. Normal
+   flatmate use (a few wrong tries) never reaches the limit. */
+const authLimiter = new AuthRateLimiter(20, 10 * 60 * 1000);
+const AUTH_LIMITED_ACTIONS = new Set([
+  "login", "checkInviteCode", "createAccount", "createFlat",
+  "joinAnotherFlat", "restoreAsNewFlat",
+]);
+
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const token = (await cookies()).get("mm_session")?.value ?? null;
+  if (AUTH_LIMITED_ACTIONS.has(String(body.action ?? ""))) {
+    const ip = (req.headers.get("x-forwarded-for") ?? "local")
+      .split(",")[0].trim() || "local";
+    const email = String(body.args?.email ?? "").trim().toLowerCase();
+    const key = body.action === "login" ? `login:${ip}:${email}` : `auth:${ip}`;
+    if (!authLimiter.allow(key))
+      return NextResponse.json(
+        { ok: false, message: "Too many tries. Please wait a few minutes, then try again." },
+        { status: 429 },
+      );
+  }
   const viewOf = (state: Parameters<typeof publicView>[0], me: Parameters<typeof publicView>[1],
     account?: NonNullable<Parameters<typeof publicView>[2]>["account"]) =>
     publicView(state, me, { vapidPublicKey: vapidPublicKey(), account });

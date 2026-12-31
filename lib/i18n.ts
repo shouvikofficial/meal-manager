@@ -984,6 +984,9 @@ const SERVER_EXACT: Record<string, string> = {
   "Please set a new password first.": "প্রথমে নতুন পাসওয়ার্ড দিন।",
   "Please write a correct email.": "সঠিক ইমেইল লিখুন।",
   "Please write a correct price.": "সঠিক দাম লিখুন।",
+  "Please write a correct date.": "সঠিক তারিখ লিখুন।",
+  "Too many tries. Please wait a few minutes, then try again.":
+    "অনেকবার চেষ্টা হয়েছে। কয়েক মিনিট অপেক্ষা করে আবার চেষ্টা করুন।",
   "Please write the flat name.": "ফ্ল্যাটের নাম লিখুন।",
   "Please write what you bought.": "কী কিনেছেন লিখুন।",
   "Please write your flat name.": "আপনার ফ্ল্যাটের নাম লিখুন।",

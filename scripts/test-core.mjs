@@ -9,7 +9,7 @@ import {
   deliverDueReminder, deliverConfirmReminder, prepareRemind, memberTotalShareCents,
   money, roundTakaCents, splitShares, migrateWholeTaka, WHOLE_TAKA_EPOCH,
   dhakaDateKey, claimDailyReceipt, releaseDailyReceipt,
-  receiptDailyLimitEnabled,
+  receiptDailyLimitEnabled, AuthRateLimiter, checkPassword,
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
@@ -753,13 +753,21 @@ ok("history older than 2 months removed; money data stays");
   assert(applyAction(f, null, "login",
     { email: "shihan-pw@example.com", password: "newpass1" }, SETUP).sessionToken);
 
-  // Expired code fails with easy words
+  // Expired code fails with easy words; the old password is already
+  // dead from when the code was made, so a fresh code is the way back
   const made2 = applyAction(f, fShouvik.id, "resetPassword", { id: fShihan.id }, SETUP);
+  throws(() => applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: "newpass1" }, SETUP), "not correct");
   fShihan.resetCodeExpiresAt = new Date(Date.now() - 1000).toISOString();
   f.accounts.find((x) => x.email === "shihan-pw@example.com").resetCodeExpiresAt =
     fShihan.resetCodeExpiresAt;
   throws(() => applyAction(f, null, "login",
     { email: "shihan-pw@example.com", password: made2.resetCode }, SETUP), "code is finished");
+  const made3 = applyAction(f, fShouvik.id, "resetPassword", { id: fShihan.id }, SETUP);
+  applyAction(f, null, "login",
+    { email: "shihan-pw@example.com", password: made3.resetCode }, SETUP);
+  applyAction(f, fShihan.id, "setNewPassword",
+    { password: "newpass1", confirm: "newpass1" }, SETUP);
 
   // Change password: wrong current fails, right current works
   throws(() => applyAction(f, fShihan.id, "changePassword",
@@ -3173,5 +3181,104 @@ ok("iPhone voice: Groq transcribe helpers, key server-only, rate limit");
     .includes("ভুল হতে পারে"));
 }
 ok("receipt AI: one per user per Dhaka day, retry same, release on provider fail");
+
+
+// Calculation + security hardening (2026-12-31 testing round)
+{
+  const h = seedState();
+  const [hMain, hB, hC, hD] = h.groups[0].members;
+  applyAction(h, null, "createAccount",
+    { memberId: hMain.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(h, null, "createAccount",
+    { memberId: hB.id, email: "hb@example.com", password: "secret1", code: h.groups[0].inviteCode }, SETUP);
+
+  // Real calendar dates only; invalid dates are refused, not stored
+  throws(() => applyAction(h, hMain.id, "addExpense",
+    { product: "X", price: 100, date: "2026-02-31" }, SETUP), "correct date");
+  throws(() => applyAction(h, hMain.id, "addExpense",
+    { product: "X", price: 100, date: "2026-13-01" }, SETUP), "correct date");
+  assert.equal(h.groups[0].expenses.length, 0);
+
+  // Crafted price types are not prices; huge prices are refused
+  for (const bad of [true, [500], { v: 500 }, "1e9", "0x10", -5, 0, 0.4, 1e12, "999999999999"])
+    throws(() => applyAction(h, hMain.id, "addExpense",
+      { product: "X", price: bad, date: "2026-12-01" }, SETUP), "correct price");
+  assert.equal(h.groups[0].expenses.length, 0);
+  // Object product name cannot be stored as "[object Object]"
+  throws(() => applyAction(h, hMain.id, "addExpense",
+    { product: { x: 1 }, price: 10, date: "2026-12-01" }, SETUP), "what you bought");
+
+  // 1 taka split 4 ways: shares 1/0/0/0, balances zero, and a
+  // 0-share participant still counts the purchase in flat total
+  applyAction(h, hMain.id, "addExpense", { product: "Tiny", price: 1, date: "2026-12-01" }, SETUP);
+  assert.deepEqual(h.groups[0].expenses[0].shares.map((x) => x.shareCents), [100, 0, 0, 0]);
+  assert.equal([...balances(h.groups[0]).values()].reduce((a, b) => a + b, 0), 0);
+  assert.equal(publicView(h, hD).flatTotalSpentCents, 100);
+  assert.equal(publicView(h, hD).myTotalSpentCents, 0);
+
+  // Ledger fuzz: balances zero-sum, shares sum to price, pairwise
+  // due net equals each balance, payable never passes the due
+  let seed = 42;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const ms = h.groups[0].members;
+  for (let step = 0; step < 120; step++) {
+    const actor = ms[Math.floor(rnd() * 4)];
+    try {
+      const r = rnd();
+      if (r < 0.55) {
+        const parts = ms.filter(() => rnd() < 0.7).map((m) => m.id);
+        applyAction(h, actor.id, "addExpense",
+          { product: "Item" + step, price: 1 + Math.floor(rnd() * 2000),
+            date: "2026-12-01", participantIds: parts.length ? parts : undefined }, SETUP);
+      } else if (r < 0.8) {
+        const dues = whoWillPayWhom(h.groups[0])
+          .filter((d) => d.fromId === actor.id && d.payableCents > 0);
+        if (dues.length) {
+          const d = dues[Math.floor(rnd() * dues.length)];
+          applyAction(h, actor.id, "recordPayment",
+            { toId: d.toId, amount: 1 + Math.floor(rnd() * (d.payableCents / 100)) }, SETUP);
+        }
+      } else {
+        const waiting = h.groups[0].payments
+          .filter((pay) => pay.status === "waiting" && pay.toId === actor.id);
+        if (waiting.length)
+          applyAction(h, actor.id, "decidePayment",
+            { id: waiting[0].id, confirm: rnd() < 0.8 }, SETUP);
+      }
+    } catch { /* validation refusals are fine */ }
+    const bal = balances(h.groups[0]);
+    assert.equal([...bal.values()].reduce((a, b) => a + b, 0), 0);
+    for (const e of h.groups[0].expenses)
+      assert.equal(e.shares.reduce((a, x) => a + x.shareCents, 0), e.priceCents);
+    const dues = whoWillPayWhom(h.groups[0]);
+    for (const m of ms) {
+      const net = dues.filter((d) => d.toId === m.id).reduce((a, d) => a + d.amountCents, 0)
+        - dues.filter((d) => d.fromId === m.id).reduce((a, d) => a + d.amountCents, 0);
+      assert.equal(net, bal.get(m.id));
+    }
+    for (const d of dues) assert(d.payableCents >= 0 && d.payableCents <= d.amountCents);
+  }
+
+  // Reset code kills the old password at once (stolen-password lockout)
+  applyAction(h, hMain.id, "resetPassword", { id: hB.id }, SETUP);
+  throws(() => applyAction(h, null, "login",
+    { email: "hb@example.com", password: "secret1" }, SETUP), "not correct");
+
+  // Malformed stored hash never crashes the password check
+  assert.equal(checkPassword("secret1", "garbage"), false);
+  assert.equal(checkPassword("secret1", "salt:not-hex!"), false);
+  assert.equal(checkPassword("secret1", null), false);
+
+  // Auth guessing guard: limit per key, window slides, keys separate
+  const limiter = new AuthRateLimiter(3, 60_000);
+  const t0 = 1_000_000;
+  assert(limiter.allow("login:1.2.3.4:a@example.com", t0));
+  assert(limiter.allow("login:1.2.3.4:a@example.com", t0 + 1));
+  assert(limiter.allow("login:1.2.3.4:a@example.com", t0 + 2));
+  assert.equal(limiter.allow("login:1.2.3.4:a@example.com", t0 + 3), false);
+  assert(limiter.allow("login:1.2.3.4:b@example.com", t0 + 3), "other email unaffected");
+  assert(limiter.allow("login:1.2.3.4:a@example.com", t0 + 61_000), "window slides");
+  ok("hardening: real dates, strict prices, 0-share flat total, ledger fuzz, reset kills old password, auth rate limit");
+}
 
 console.log(`\nAll ${passed} core checks passed.`);

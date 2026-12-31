@@ -424,13 +424,49 @@ export function hashPassword(password: string): string {
   return salt + ":" + scryptSync(password, salt, 64).toString("hex");
 }
 export function checkPassword(password: string, stored: string | null): boolean {
-  if (!stored) return false;
+  if (!stored || typeof password !== "string") return false;
   const [salt, hash] = stored.split(":");
+  if (!salt || !hash || !/^[0-9a-f]+$/i.test(hash)) return false;
   const calc = scryptSync(password, salt, 64);
   const orig = Buffer.from(hash, "hex");
   return calc.length === orig.length && timingSafeEqual(calc, orig);
 }
+/* Fixed dummy hash for the unknown-email login path (timing only). */
+const DUMMY_PASSWORD_HASH = "0".repeat(32) + ":" + "0".repeat(128);
 export const tokenHash = (token: string): string => createHash("sha256").update(token).digest("hex");
+
+/**
+ * Login / invite-code guessing guard, used by the action route.
+ * Counts attempts per key (IP + email for login, IP for invite
+ * checks and account creation) in a sliding window; too many in
+ * the window are refused with a wait message. In-memory per
+ * server instance, like the voice limiter: on serverless it slows
+ * guessing a lot without locking a real flatmate out for long.
+ */
+export class AuthRateLimiter {
+  private hits = new Map<string, number[]>();
+  private maxPerWindow: number;
+  private windowMs: number;
+  constructor(maxPerWindow = 20, windowMs = 10 * 60 * 1000) {
+    this.maxPerWindow = maxPerWindow;
+    this.windowMs = windowMs;
+  }
+  /** Record an attempt; false means "too many, wait a little". */
+  allow(key: string, now = Date.now()): boolean {
+    const recent = (this.hits.get(key) ?? [])
+      .filter((ts) => now - ts < this.windowMs);
+    if (recent.length >= this.maxPerWindow) {
+      this.hits.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    this.hits.set(key, recent);
+    if (this.hits.size > 1000)
+      for (const [k, v] of this.hits)
+        if (!v.some((ts) => now - ts < this.windowMs)) this.hits.delete(k);
+    return true;
+  }
+}
 
 export function pruneHistory(root: State, now: Date = new Date()): void {
   migrateToGroups(root);
@@ -863,14 +899,32 @@ function requireMember(state: Flat, actorId: string | null): Member {
   if (!m) fail("Please log in first.");
   return m as Member;
 }
-const clean = (v: unknown, max = 120): string => String(v ?? "").trim().slice(0, max);
+/* Text from the browser: only a real string (or a plain number,
+   e.g. a code typed as digits) counts. Objects/arrays/booleans
+   become empty, so a crafted request cannot store "[object Object]"
+   as a product name or turn true into a ৳1 price. */
+const clean = (v: unknown, max = 120): string =>
+  (typeof v === "string" ? v : typeof v === "number" && Number.isFinite(v) ? String(v) : "")
+    .trim().slice(0, max);
+/* Biggest price/amount the app accepts: ৳10 crore. Far above any
+   real flat purchase, low enough that a crafted 1e12 price cannot
+   wreck balances or overflow whole-taka arithmetic. */
+const MAX_TAKA = 100_000_000;
 function toCents(v: unknown): number {
   // Price/amount may be typed with Bangla digits or a comma (১,২৩০).
-  const cleaned = typeof v === "string"
-    ? toEnglishDigits(v).replace(/[,\s৳]/g, "") : v;
+  // Only a plain number or a plain digit string counts: true, [500],
+  // "1e9" and "0x10" are not prices.
+  let taka: number;
+  if (typeof v === "number") taka = v;
+  else if (typeof v === "string") {
+    const cleaned = toEnglishDigits(v).replace(/[,\s৳]/g, "");
+    if (!/^\d+(\.\d+)?$/.test(cleaned)) fail("Please write a correct price.");
+    taka = Number(cleaned);
+  } else fail("Please write a correct price.");
   // Whole taka: 772.38 is saved as 772, 772.50 as 773.
-  const n = Math.round(Number(cleaned)) * 100;
-  if (!Number.isFinite(n) || n <= 0) fail("Please write a correct price.");
+  const n = Math.round(taka) * 100;
+  if (!Number.isFinite(n) || n <= 0 || n > MAX_TAKA * 100)
+    fail("Please write a correct price.");
   return n;
 }
 
@@ -1233,7 +1287,12 @@ export function applyAction(
   if (action === "login") {
     const email = clean(args.email).toLowerCase();
     const account = (root.accounts ?? []).find((a) => a.email === email) ?? null;
-    if (!account) fail("Email or password is not correct.");
+    if (!account) {
+      // Same slow password check as a real account, so reply timing
+      // does not reveal whether the email has an account.
+      checkPassword(String(args.password ?? ""), DUMMY_PASSWORD_HASH);
+      fail("Email or password is not correct.");
+    }
     const acct = account as Account;
     const mine = membershipsOf(root, acct.id);
     const given = String(args.password ?? "");
@@ -1482,12 +1541,21 @@ export function applyAction(
     if (mainSomewhere)
       fail(`${t.name} is the main manager. His password cannot be reset by a manager.`);
     const { code, raw } = makeResetCode();
+    /* The old password dies now, not only after the code is used:
+       a reset is also how a stolen password is locked out. Until
+       the code is used (24h) only the code can log in; if it
+       expires, a manager makes a new one. */
+    const deadPassword = hashPassword(randomBytes(32).toString("hex"));
     if (tAccount) {
+      tAccount.passwordHash = deadPassword;
+      tAccount.mustChangePassword = true;
       tAccount.resetCodeHash = tokenHash(raw);
       tAccount.resetCodeExpiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
       syncIdentity(root, tAccount);
       endAccountSessions(root, tAccount.id);
     } else {
+      t.passwordHash = deadPassword;
+      t.mustChangePassword = true;
       t.resetCodeHash = tokenHash(raw);
       t.resetCodeExpiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
       root.sessions = root.sessions.filter((x) => x.memberId !== t.id);
@@ -1545,7 +1613,15 @@ export function applyAction(
     const product = clean(args.product, 80);
     if (!product) fail("Please write what you bought.");
     const priceCents = toCents(args.price);
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(clean(args.date)) ? clean(args.date) : nowISO().slice(0, 10);
+    const dateRaw = clean(args.date, 10);
+    // A real calendar date only: 2026-02-31 and 2026-13-01 would
+    // break the Monthly calendar, so they are refused, not stored.
+    const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw)
+      ? new Date(dateRaw + "T12:00:00Z") : null;
+    const dateOk = !!parsedDate && !Number.isNaN(parsedDate.getTime()) &&
+      parsedDate.toISOString().slice(0, 10) === dateRaw;
+    if (dateRaw && !dateOk) fail("Please write a correct date.");
+    const date = dateRaw || nowISO().slice(0, 10);
     if (action === "addExpense") {
       let payerId = actor.id; // normal member: always paid by you
       if (actor.isAdmin && !managerMode && clean(args.payerId) &&
@@ -2339,10 +2415,10 @@ export function publicView(
     // in adds nothing to either total in his account.
     myTotalSpentCents: memberTotalShareCents(flat, me.id),
     flatTotalSpentCents: flat.expenses.reduce((s, e) =>
-      e.shares.some((x) => x.memberId === me.id && x.shareCents > 0)
+      e.shares.some((x) => x.memberId === me.id)
         ? s + e.priceCents : s, 0),
     totalSpentCents: flat.expenses.reduce((s, e) =>
-      e.shares.some((x) => x.memberId === me.id && x.shareCents > 0)
+      e.shares.some((x) => x.memberId === me.id)
         ? s + e.priceCents : s, 0),
   };
 }

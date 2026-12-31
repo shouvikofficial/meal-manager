@@ -91,7 +91,7 @@ const shareTotal = (expenses: any[], memberId: string): number =>
 /* Flat total for this viewer: full price of purchases he is in only. */
 const flatTotalFor = (expenses: any[], memberId: string): number =>
   expenses.reduce((sum: number, e: any) =>
-    shareOf(e, memberId) > 0 ? sum + e.priceCents : sum, 0);
+    e.shares?.some((x: any) => x.memberId === memberId) ? sum + e.priceCents : sum, 0);
 
 const NAV = [
   { id: "home", label: "Home", icon: "home" },
@@ -1283,7 +1283,7 @@ function SetNewPassword({ view, act, busy, confirmLogout, lang, setLang }: any) 
           <button className="btn logout-btn" style={{ width: "100%", marginTop: 10 }} disabled={busy}
             onClick={confirmLogout}><Icon name="logout" size={17} />{t("Log out")}</button>
         </div>
-        <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")} <span aria-hidden="true">·</span> Developed by Shouvik Dhali</div>
+        <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")} <span aria-hidden="true">·</span> Developed by <a href="https://shouvikdhali.vercel.app/" target="_blank" rel="noopener noreferrer">Shouvik Dhali</a></div>
       </section>
     </div></div>
   );
@@ -1919,7 +1919,7 @@ function Auth({ view, act, busy, lang, setLang, inviteCode, show }: any) {
           </>
         )}
       </div>
-      <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")} <span aria-hidden="true">·</span> Developed by Shouvik Dhali</div>
+      <div className="auth-foot">Flat Manager <span aria-hidden="true">·</span> {t("Flat money, clear and fair for everyone")} <span aria-hidden="true">·</span> Developed by <a href="https://shouvikdhali.vercel.app/" target="_blank" rel="noopener noreferrer">Shouvik Dhali</a></div>
       </section>
     </div></div>
   );
@@ -2426,7 +2426,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
       </div>
 
       <AccountCard view={view} act={act} busy={busy} show={show} confirmLogout={confirmLogout} managerMode={managerMode} setManagerMode={setManagerMode} />
-      <p className="dev-credit">Flat Manager <span aria-hidden="true">·</span> Developed by <b>Shouvik Dhali</b></p>
+      <p className="dev-credit">Flat Manager <span aria-hidden="true">·</span> Developed by <a href="https://shouvikdhali.vercel.app/" target="_blank" rel="noopener noreferrer"><b>Shouvik Dhali</b></a></p>
     </div>
   );
 }
