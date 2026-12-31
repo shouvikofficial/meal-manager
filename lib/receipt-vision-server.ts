@@ -19,6 +19,15 @@ export const GROQ_CHAT_URL =
    multimodal model on the free tier. GROQ_VISION_MODEL env can
    override it without a code change when Groq rotates models. */
 export const GROQ_VISION_MODEL = "qwen/qwen3.8-27b";
+/* Gemini is the PRIMARY receipt reader (2026-12-31, Shouvik
+   added GEMINI_API_KEY): the flash-latest alias always points
+   at Google's current free-tier Flash model, so model rotation
+   needs no code change. GEMINI_VISION_MODEL env can pin a
+   specific model. Groq above is fallback only. */
+export const GEMINI_VISION_MODEL = "gemini-flash-latest";
+export const geminiVisionUrl = (model = GEMINI_VISION_MODEL) =>
+  "https://generativelanguage.googleapis.com/v1beta/models/" +
+  `${encodeURIComponent(model)}:generateContent`;
 
 /* The client sends upright <=1600px q0.85 JPEGs (~500 KB:
    original + CamScanner-like scan crop in parallel), re-encoded
@@ -266,4 +275,118 @@ export async function readReceiptWithGroq(opts: {
   if (!parsed) return { ok: false, code: "failed" };
   return { ok: true, isList: parsed.isList, items: parsed.items,
     priceChecked: parsed.priceChecked };
+}
+
+/* ---- Gemini primary, Groq fallback (2026-12-31) ---- */
+
+export function buildGeminiVisionBody(base64: string, mime: string) {
+  return {
+    contents: [{
+      role: "user",
+      parts: [
+        { text: RECEIPT_VISION_PROMPT },
+        { inlineData: { mimeType: mime, data: base64 } },
+      ],
+    }],
+    generationConfig: {
+      temperature: 0,
+      maxOutputTokens: 2048,
+      responseMimeType: "application/json",
+    },
+  };
+}
+
+/** Same distinct codes as Groq. Gemini reports a bad key as
+    400 API_KEY_INVALID, so the body is scanned for that phrase
+    (never logged/returned). */
+export function geminiVisionErrorCode(
+  status: number, bodyText = "",
+): VisionErrorCode {
+  if (status === 429) return "rate_limited";
+  if (status === 401 || status === 403) return "auth";
+  if (status === 400 && /api[ _-]?key/i.test(bodyText)) return "auth";
+  if ((status === 400 || status === 404)
+      && /model/i.test(bodyText)) return "model";
+  return "failed";
+}
+
+/** Call Gemini Vision. Same prompt, same strict gate
+    (parseVisionContent) as Groq. Key only in x-goog-api-key
+    header, trimmed (a trailing newline in env breaks headers). */
+export async function readReceiptWithGemini(opts: {
+  apiKey?: string;
+  image: Blob;
+  mime: string;
+  model?: string;
+  fetchFn?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<VisionResult> {
+  const apiKey = opts.apiKey?.trim();
+  if (!apiKey) return { ok: false, code: "not_configured" };
+  const buf = Buffer.from(await opts.image.arrayBuffer());
+  const doFetch = opts.fetchFn ?? fetch;
+  let res: Response;
+  try {
+    res = await doFetch(
+      geminiVisionUrl(opts.model?.trim() || GEMINI_VISION_MODEL), {
+        method: "POST",
+        headers: {
+          "x-goog-api-key": apiKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(
+          buildGeminiVisionBody(buf.toString("base64"), opts.mime)),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 45_000),
+      });
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => "");
+    return { ok: false, code: geminiVisionErrorCode(res.status, bodyText) };
+  }
+  const data = await res.json().catch(() => null) as
+    { candidates?: { content?: { parts?: { text?: unknown }[] } }[] } | null;
+  const text = (data?.candidates?.[0]?.content?.parts ?? [])
+    .map((p) => (typeof p?.text === "string" ? p.text : ""))
+    .join("");
+  const parsed = parseVisionContent(text);
+  if (!parsed) return { ok: false, code: "failed" };
+  return { ok: true, isList: parsed.isList, items: parsed.items,
+    priceChecked: parsed.priceChecked };
+}
+
+/** Gemini first; Groq only when Gemini cannot read (no key,
+    rate limit, auth/model, network, unusable reply, or a list
+    with zero items). A Gemini isList:false (certificate) is
+    authoritative — no Groq call, so quota is not wasted and a
+    non-list can never become items. If both fail, Groq's code
+    wins unless Groq has no key, then Gemini's code is shown. */
+export async function readReceiptVision(opts: {
+  geminiKey?: string;
+  groqKey?: string;
+  geminiModel?: string;
+  groqModel?: string;
+  image: Blob;
+  mime: string;
+  fetchFn?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<VisionResult> {
+  const gemini = await readReceiptWithGemini({
+    apiKey: opts.geminiKey, image: opts.image, mime: opts.mime,
+    model: opts.geminiModel, fetchFn: opts.fetchFn,
+    timeoutMs: opts.timeoutMs,
+  });
+  if (gemini.ok && (!gemini.isList || gemini.items.length > 0))
+    return gemini;
+  const groq = await readReceiptWithGroq({
+    apiKey: opts.groqKey, image: opts.image, mime: opts.mime,
+    model: opts.groqModel, fetchFn: opts.fetchFn,
+    timeoutMs: opts.timeoutMs,
+  });
+  if (groq.ok) return groq;
+  if (groq.code !== "not_configured") return groq;
+  // No Groq key: keep Gemini's answer/code (incl. empty list).
+  return gemini.ok ? gemini : gemini.code === "not_configured"
+    ? groq : gemini;
 }

@@ -27,6 +27,8 @@ import {
   imageFileProblem, imageMime, buildGroqVisionBody, parseVisionContent,
   groqVisionErrorCode,
   readReceiptWithGroq, GROQ_VISION_MODEL, MAX_IMAGE_BYTES,
+  buildGeminiVisionBody, geminiVisionErrorCode, readReceiptWithGemini,
+  readReceiptVision, GEMINI_VISION_MODEL,
 } from "../lib/receipt-vision-server.ts";
 import {
   VISION_MAX_PX, VISION_MAX_BYTES, VISION_TARGET_BYTES,
@@ -2330,6 +2332,96 @@ ok("receipt parse: handwritten English Peyaj/Alu, tk misreads, fuzzy Roman names
     "unusable model reply -> failed (client falls back to OCR)");
 }
 ok("receipt vision: Bangla/English notes, certificate gate, mocked Groq, fallback OCR strings");
+// Gemini primary + Groq fallback (2026-12-31). Mocked fetch only.
+{
+  const img = new Blob([new Uint8Array(2048)], { type: "image/jpeg" });
+  const geminiOk = (items) => async () => new Response(JSON.stringify({
+    candidates: [{ content: { parts: [{ text: JSON.stringify(
+      { isList: true, items }) }] } }],
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const groqOk = async () => new Response(JSON.stringify({
+    choices: [{ message: { content: JSON.stringify({ isList: true,
+      items: [{ name: "ডিম", price: 50 }] }) } }],
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+
+  const gb = buildGeminiVisionBody("AAAA", "image/jpeg");
+  assert.equal(gb.generationConfig.responseMimeType, "application/json");
+  assert.equal(gb.contents[0].parts[1].inlineData.mimeType, "image/jpeg");
+  assert.match(gb.contents[0].parts[0].text, /certificate/);
+  assert.equal(geminiVisionErrorCode(429, ""), "rate_limited");
+  assert.equal(geminiVisionErrorCode(400, "API_KEY_INVALID"), "auth");
+  assert.equal(geminiVisionErrorCode(404, "model not found"), "model");
+
+  // Gemini success: Groq never called, key only in header.
+  let calls = [];
+  const primary = await readReceiptVision({
+    geminiKey: " g-key\n", groqKey: "q-key", image: img,
+    mime: "image/jpeg",
+    fetchFn: async (url, init) => {
+      calls.push(url);
+      assert.equal(init.headers["x-goog-api-key"], "g-key");
+      assert.ok(!init.body.includes("g-key"));
+      return geminiOk([{ name: "পেঁয়াজ, আলু", priceText: "১০০", price: 200 },
+        { name: "ডিম", price: 50 }])();
+    },
+  });
+  assert.equal(primary.ok, true);
+  assert.deepEqual(primary.items.map((it) => [it.product, it.price]),
+    [["পেঁয়াজ, আলু", 100], ["ডিম", 50]], "Gemini primary, priceText wins");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], new RegExp(GEMINI_VISION_MODEL));
+
+  // Gemini rate-limited -> Groq fallback reads it.
+  calls = [];
+  const fallback = await readReceiptVision({
+    geminiKey: "g", groqKey: "q", image: img, mime: "image/jpeg",
+    fetchFn: async (url) => {
+      calls.push(url);
+      return url.includes("generativelanguage")
+        ? new Response("{}", { status: 429 }) : groqOk();
+    },
+  });
+  assert.equal(fallback.ok, true);
+  assert.equal(calls.length, 2, "Groq called only after Gemini 429");
+
+  // Gemini certificate (isList false): authoritative, no Groq.
+  calls = [];
+  const cert = await readReceiptVision({
+    geminiKey: "g", groqKey: "q", image: img, mime: "image/jpeg",
+    fetchFn: async (url) => {
+      calls.push(url);
+      return new Response(JSON.stringify({ candidates: [{ content:
+        { parts: [{ text: '{"isList":false,"items":[]}' }] } }] }),
+        { status: 200 });
+    },
+  });
+  assert.deepEqual([cert.ok, cert.isList, cert.items], [true, false, []]);
+  assert.equal(calls.length, 1, "certificate never reaches Groq");
+
+  // No Gemini key -> Groq; neither key -> not_configured.
+  const groqOnly = await readReceiptVision({
+    groqKey: "q", image: img, mime: "image/jpeg",
+    fetchFn: async (url) => {
+      assert.match(url, /api\.groq\.com/); return groqOk();
+    },
+  });
+  assert.equal(groqOnly.ok, true);
+  assert.deepEqual(await readReceiptVision({
+    image: img, mime: "image/jpeg",
+    fetchFn: async () => { throw new Error("must not call"); },
+  }), { ok: false, code: "not_configured" });
+  // Both rate-limited -> rate_limited (route gives the day back).
+  assert.deepEqual(await readReceiptVision({
+    geminiKey: "g", groqKey: "q", image: img, mime: "image/jpeg",
+    fetchFn: async () => new Response("{}", { status: 429 }),
+  }), { ok: false, code: "rate_limited" });
+  assert.deepEqual(await readReceiptWithGemini({
+    image: img, mime: "image/jpeg",
+    fetchFn: async () => { throw new Error("must not call"); },
+  }), { ok: false, code: "not_configured" });
+}
+ok("receipt vision: Gemini primary, Groq fallback, certificate gate");
+
 
 // Raw camera photo preparation: EXIF orientation, 1800px q0.9
 // vision image, enhanced retry decision (2026-12-31: CamScanner

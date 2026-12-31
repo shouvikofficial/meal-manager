@@ -6,18 +6,19 @@ import {
 } from "@/lib/core";
 import { TranscribeRateLimiter } from "@/lib/transcribe-server";
 import {
-  MAX_IMAGE_BYTES, imageFileProblem, imageMime, readReceiptWithGroq,
+  MAX_IMAGE_BYTES, imageFileProblem, imageMime, readReceiptVision,
 } from "@/lib/receipt-vision-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-/* Receipt photo reading with Groq Vision (the ONLY reader when
+/* Receipt photo reading with Gemini Vision primary + Groq Vision
+   fallback (the ONLY readers when
    online; the Add page uses on-device OCR only offline or
-   when no Groq key is configured). Signed-in flat members only; the client sends the
-   already-shrunk photo, it goes to Groq with the server-only
-   GROQ_API_KEY, and only the item list comes back. The photo is
+   when no vision key is configured). Signed-in flat members only; the client sends the
+   already-shrunk photo, it goes to Gemini (Groq only if Gemini
+   fails) with the server-only GEMINI_API_KEY / GROQ_API_KEY, and only the item list comes back. The photo is
    never stored. isList:false (certificate, notice, ...) is a
    successful answer with no items — the client shows the
    not-a-list message instead of falling back.
@@ -78,7 +79,7 @@ export async function POST(req: Request) {
 
   /* No key = no vision call is made, so today's receipt must
      not be spent; the client falls through to on-device OCR. */
-  if (!process.env.GROQ_API_KEY)
+  if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY)
     return answer({ ok: false, code: "not_configured",
       message: "Receipt reading is not set up yet." }, 503);
 
@@ -107,11 +108,15 @@ export async function POST(req: Request) {
     return answer({ ok: false, code: "daily_limit",
       message: "Today's receipt photo is already used. Please try tomorrow, or write it / say it by voice." }, 429);
 
-  const result = await readReceiptWithGroq({
-    apiKey: process.env.GROQ_API_KEY,
+  /* Gemini primary, Groq fallback on Gemini failure/rate
+     limit only (readReceiptVision). */
+  const result = await readReceiptVision({
+    geminiKey: process.env.GEMINI_API_KEY,
+    groqKey: process.env.GROQ_API_KEY,
+    geminiModel: process.env.GEMINI_VISION_MODEL,
+    groqModel: process.env.GROQ_VISION_MODEL,
     image: file as Blob,
     mime: imageMime((file as Blob).type, (file as File).name ?? ""),
-    model: process.env.GROQ_VISION_MODEL,
   });
   if (!result.ok) {
     /* Groq never read anything (quota/auth/model/no key): give
