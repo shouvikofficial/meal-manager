@@ -2657,6 +2657,18 @@ ok("receipt vision: Gemini primary, Groq fallback, certificate gate");
   assert.match(body2.messages[0].content[0].text,
     /only a spelling aid, NOT items to copy/,
     "grocery list must not be copied/invented");
+  assert.match(body2.messages[0].content[0].text,
+    /Count the digits of every price.*never add a digit and never drop one/,
+    "prompt tells model to count price digits");
+  assert.match(body2.messages[0].content[0].text,
+    /১৫\/- is exactly TWO digits, priceText "১৫", price 15 — never three digits like 258/,
+    "prompt warns /- mark is not a third digit (১৫ not 258)");
+  assert.match(body2.messages[0].content[0].text,
+    /two-digit price \(১৫, ৫০, ২০\) is clearly narrower than a three-digit price/,
+    "prompt compares price widths in same photo");
+  assert.match(body2.messages[0].content[0].text,
+    /odd amount like 258, stop and re-count.*never change a clearly written price just to make it round/,
+    "prompt uses common round prices only as a re-check cue");
 
   // The reported misread: ১০০ converted to 200, ৫০ correct.
   // priceText echo lets the server fix the conversion.
