@@ -51,9 +51,17 @@ const SETUP = { adminEmail: "main-admin@example.com" };
    sends managerMode from the More toggle). The Manager mode block
    below uses the raw functions to prove OFF blocks manager powers
    while own normal actions still work. */
+/* Delete actions need the actor's login password again (server
+   enforced). Most test accounts use "secret1", so the wrapper
+   supplies it for deletes unless a test passes its own password
+   (e.g. "" or a wrong one to prove the gate). */
+const DELETE_ACTIONS = ["deleteExpense", "deletePayment", "removeMember", "leaveFlat"];
 const applyAction = (state, actorId, action, args = {}, opts) =>
   applyActionRaw(state, actorId, action,
-    { managerMode: true, ...args }, opts);
+    { managerMode: true,
+      ...(DELETE_ACTIONS.includes(action) && args.password === undefined
+        ? { password: "secret1" } : {}),
+      ...args }, opts);
 const buildBackupCsv = (state, actorId, opts = { managerMode: true }) =>
   buildBackupCsvRaw(state, actorId, opts);
 const buildBackupJson = (state, actorId, opts = { managerMode: true }) =>
@@ -1510,7 +1518,7 @@ ok("history older than 2 months removed; money data stays");
   on(shouvik, "addExpense", { product: "Egg", price: "60" });
   const egg = flat.expenses.find((e) => e.product === "Egg");
   off(shouvik, "editExpense", { id: egg.id, product: "Egg", price: "70" });
-  off(shouvik, "deleteExpense", { id: egg.id });
+  off(shouvik, "deleteExpense", { id: egg.id, password: "secret1" });
   // Member management, invite code, rename, reset code: OFF blocked.
   throws(() => off(shouvik, "setAdminRole",
     { id: shihan.id, makeAdmin: true, password: "secret1" }), "Manager mode is off");
@@ -1588,7 +1596,7 @@ ok("history older than 2 months removed; money data stays");
   const viewB = publicView(q, b);
   assert.equal(viewB.myTotalSpentCents, 105000);
   assert.equal(viewB.flatTotalSpentCents, 240000, "participant sees its full amount");
-  applyAction(q, b.id, "deleteExpense",
+  applyAction(q, a.id, "deleteExpense",
     { id: flat.expenses.find((e) => e.product === "Snacks").id }, SETUP);
 
   // Payer not a participant: c pays 400 split a+b -> a,b +200; c total unchanged
@@ -1740,7 +1748,7 @@ ok("history older than 2 months removed; money data stays");
   const siamB = flatB.members.find((m) => m.name === "Siam");
   const siamSwitch = applyAction(s, siam.id, "switchFlat", { flatId: flatB.id }, SETUP);
   const siamLeft = applyActionRaw(s, siamB.id, "leaveFlat",
-    { flatId: flatA.id, managerMode: false },
+    { flatId: flatA.id, managerMode: false, password: "secret1" },
     { ...SETUP, sessionToken: siamSwitch.sessionToken });
   assert(!flatA.members.some((m) => m.id === siam.id), "manager removed flat A");
   assert.equal(memberForToken(s, siamLeft.sessionToken)?.id, siamB.id,
@@ -3279,6 +3287,64 @@ ok("receipt AI: one per user per Dhaka day, retry same, release on provider fail
   assert(limiter.allow("login:1.2.3.4:b@example.com", t0 + 3), "other email unaffected");
   assert(limiter.allow("login:1.2.3.4:a@example.com", t0 + 61_000), "window slides");
   ok("hardening: real dates, strict prices, 0-share flat total, ledger fuzz, reset kills old password, auth rate limit");
+}
+
+
+// Delete safety: every delete needs the actor's own login password
+// again, enforced on the server (no password / wrong password
+// deletes nothing; correct password works).
+{
+  const d = seedState();
+  const [dMain, dShihan, dSiam, dKamal] = d.groups[0].members;
+  applyAction(d, null, "createAccount",
+    { memberId: dMain.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  applyAction(d, null, "createAccount",
+    { memberId: dShihan.id, email: "del-shihan@example.com", password: "secret1", code: d.groups[0].inviteCode }, SETUP);
+
+  // Purchase delete: own entry, still needs password
+  applyAction(d, dShihan.id, "addExpense", { product: "Rice", price: 400, date: "2026-12-31" }, SETUP);
+  const dRice = d.groups[0].expenses[0];
+  throws(() => applyAction(d, dShihan.id, "deleteExpense", { id: dRice.id, password: "" }, SETUP), "Wrong password");
+  throws(() => applyAction(d, dShihan.id, "deleteExpense", { id: dRice.id, password: "wrong-pass" }, SETUP), "Wrong password");
+  assert.equal(d.groups[0].expenses.length, 1, "blocked delete removed nothing");
+  applyAction(d, dShihan.id, "deleteExpense", { id: dRice.id, password: "secret1" }, SETUP);
+  assert.equal(d.groups[0].expenses.length, 0);
+
+  // Payment delete: own waiting payment, still needs password
+  applyAction(d, dMain.id, "addExpense", { product: "Oil", price: 400, date: "2026-12-31" }, SETUP);
+  applyAction(d, dShihan.id, "recordPayment", { toId: dMain.id, amount: 50 }, SETUP);
+  const dPay = d.groups[0].payments[0];
+  throws(() => applyAction(d, dShihan.id, "deletePayment", { id: dPay.id, password: "" }, SETUP), "Wrong password");
+  throws(() => applyAction(d, dShihan.id, "deletePayment", { id: dPay.id, password: "wrong-pass" }, SETUP), "Wrong password");
+  assert.equal(d.groups[0].payments.length, 1, "blocked payment delete removed nothing");
+  applyAction(d, dShihan.id, "deletePayment", { id: dPay.id, password: "secret1" }, SETUP);
+  assert.equal(d.groups[0].payments.length, 0);
+
+  // Remove flatmate: manager + Manager mode + password
+  throws(() => applyAction(d, dMain.id, "removeMember", { id: dKamal.id, password: "" }, SETUP), "Wrong password");
+  throws(() => applyAction(d, dMain.id, "removeMember", { id: dKamal.id, password: "wrong-pass" }, SETUP), "Wrong password");
+  assert(d.groups[0].members.some((m) => m.id === dKamal.id), "blocked removal removed nobody");
+  applyAction(d, dMain.id, "removeMember", { id: dKamal.id, password: "secret1" }, SETUP);
+  assert(!d.groups[0].members.some((m) => m.id === dKamal.id));
+
+  // Leave a flat (deletes own data there): password too
+  applyAction(d, null, "createFlat",
+    { flatName: "Second Mess", name: "Arif", email: "del-arif@example.com", password: "secret1" }, SETUP);
+  const dFlatB = d.groups[1];
+  applyAction(d, dShihan.id, "joinAnotherFlat", { code: dFlatB.inviteCode }, SETUP);
+  const dShihanB = dFlatB.members.find((m) => m.name === "Shihan");
+  throws(() => applyAction(d, dShihanB.id, "leaveFlat", { flatId: d.groups[0].id, password: "" }, SETUP), "Wrong password");
+  throws(() => applyAction(d, dShihanB.id, "leaveFlat", { flatId: d.groups[0].id, password: "wrong-pass" }, SETUP), "Wrong password");
+  assert(d.groups[0].members.some((m) => m.id === dShihan.id), "blocked leave kept membership");
+  applyAction(d, dShihanB.id, "leaveFlat", { flatId: d.groups[0].id, password: "secret1" }, SETUP);
+  assert(!d.groups[0].members.some((m) => m.id === dShihan.id));
+
+  // Bangla wording for the new prompts + server message
+  assert.equal(translate("bn", "Write your password to delete this purchase"),
+    "এই কেনাকাটা মুছতে আপনার পাসওয়ার্ড লিখুন");
+  assert(translateServerMessage(
+    "Wrong password. Write your own login password to delete.", "bn").includes("ভুল পাসওয়ার্ড"));
+  ok("delete safety: purchase/payment/remove/leave all need own password again, server-enforced");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

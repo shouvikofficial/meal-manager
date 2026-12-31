@@ -2398,11 +2398,15 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
                                 passwordPrompt: t("Delete this flat"),
                               });
                               if (password) act("deleteFlat", { flatId: f.id, password });
-                            } else if (await askConfirm({
-                              title: t("Leave this flat?"),
-                              message: t("Your purchases, payments and history in {name} will be deleted, and this flat's money will be split again without you. Your account and your other flats will stay.", { name: f.name }),
-                              actionLabel: t("Leave this flat"), danger: true, icon: "logout",
-                            })) act("leaveFlat", { flatId: f.id });
+                            } else {
+                              const password = await askConfirm({
+                                title: t("Leave this flat?"),
+                                message: t("Your purchases, payments and history in {name} will be deleted, and this flat's money will be split again without you. Your account and your other flats will stay.", { name: f.name }),
+                                actionLabel: t("Leave this flat"), danger: true, icon: "logout",
+                                passwordPrompt: t("Write your password to leave this flat"),
+                              });
+                              if (password) act("leaveFlat", { flatId: f.id, password });
+                            }
                           }}>
                           <Icon name={f.isMainAdmin ? "trash" : "logout"} size={17} />
                         {t(f.isMainAdmin ? "Delete this flat" : "Remove this flat")}
@@ -4670,7 +4674,7 @@ function Purchases({ view, name, act, busy, askConfirm }: any) {
                           </button>
                           <button type="button" className="purchase-icon-btn danger" disabled={busy}
                             aria-label={t("Delete")} title={t("Delete")}
-                            onClick={async () => { if (await askConfirm({ title: t("Delete {product}?", { product: e.product }), message: t("Price {amount}. This purchase will be removed for everyone.", { amount: money(e.priceCents) }), actionLabel: t("Delete"), danger: true })) act("deleteExpense", { id: e.id }); }}>
+                            onClick={async () => { const pw = await askConfirm({ title: t("Delete {product}?", { product: e.product }), message: t("Price {amount}. This purchase will be removed for everyone.", { amount: money(e.priceCents) }), actionLabel: t("Delete"), danger: true, passwordPrompt: t("Write your password to delete this purchase") }); if (pw) act("deleteExpense", { id: e.id, password: pw }); }}>
                             <Icon name="trash" size={15} />
                           </button>
                         </div>
@@ -4872,9 +4876,9 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
     const deleteBtn = canDelete ? (
       <button type="button" className="payment-delete-btn" disabled={busy}
         aria-label={t("Delete")} title={t("Delete")}
-        onClick={async () => { if (await askConfirm(p.status === "confirmed"
-          ? { title: t("Delete this finished payment?"), message: t("If you delete this, the due will come back."), actionLabel: t("Delete"), danger: true }
-          : { title: t("Delete this payment?"), message: t("This payment record will be removed."), actionLabel: t("Delete"), danger: true })) act("deletePayment", { id: p.id }); }}>
+        onClick={async () => { const pw = await askConfirm(p.status === "confirmed"
+          ? { title: t("Delete this finished payment?"), message: t("If you delete this, the due will come back."), actionLabel: t("Delete"), danger: true, passwordPrompt: t("Write your password to delete this payment") }
+          : { title: t("Delete this payment?"), message: t("This payment record will be removed."), actionLabel: t("Delete"), danger: true, passwordPrompt: t("Write your password to delete this payment") }); if (pw) act("deletePayment", { id: p.id, password: pw }); }}>
         <Icon name="trash" size={15} />
       </button>
     ) : null;
@@ -5925,11 +5929,12 @@ function Members({ view, onBack, act, busy, show, askConfirm, setResetCodeFor }:
                       )}
                       <div className="member-menu-sep" />
                       <button type="button" role="menuitem" className="danger" disabled={busy}
-                        onClick={async () => { setOpenMenu(null); if (await askConfirm({
+                        onClick={async () => { setOpenMenu(null); const pw = await askConfirm({
                           title: t("Remove {name}?", { name: m.name }),
                           message: t("All of {name}'s information and calculations in this flat will be deleted. His purchases and payments will be removed and everyone's due will be calculated again. His account will stay — he can join another flat. This cannot be undone.", { name: m.name }),
                           actionLabel: t("Remove"), danger: true,
-                        })) act("removeMember", { id: m.id }); }}>
+                          passwordPrompt: t("Write your password to remove {name}", { name: m.name }),
+                        }); if (pw) act("removeMember", { id: m.id, password: pw }); }}>
                         <Icon name="trash" size={17} />{t("Remove flatmate")}
                       </button>
                     </div>

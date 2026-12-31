@@ -1382,6 +1382,15 @@ export function applyAction(
     if (!actor.isAdmin) fail(msg);
     if (!managerMode) needManagerMode();
   };
+  /* Delete safety: every delete (purchase, payment, removing a
+     flatmate, leaving a flat) needs the actor's own login password
+     again, checked here on the server — never only in the dialog.
+     The password is only checked, never stored or logged. Deleting
+     a whole flat keeps its own message below. */
+  const requireDeletePassword = (): void => {
+    if (!checkPassword(String(args.password ?? ""), actor.passwordHash))
+      fail("Wrong password. Write your own login password to delete.");
+  };
 
   if (action === "logout") {
     const account = accountOfMember(root, actor);
@@ -1688,6 +1697,7 @@ export function applyAction(
       if (actor.isAdmin) needManagerMode();
       fail("You can delete only your own entry.");
     }
+    requireDeletePassword();
     state.expenses.splice(idx, 1);
     addHistory(state, actor.id, `${actor.name} deleted ${e.product} ${money(e.priceCents)} (paid by ${memberName(state, e.payerId)}).`);
     return { message: "Purchase deleted." };
@@ -1770,6 +1780,7 @@ export function applyAction(
       if (actor.isAdmin) needManagerMode();
       fail("You can delete only your own entry.");
     }
+    requireDeletePassword();
     state.payments.splice(idx, 1);
     addHistory(state, actor.id, `${actor.name} deleted a payment: ${memberName(state, p.fromId)} paid ${memberName(state, p.toId)} ${money(p.amountCents)} (${p.status === "confirmed" ? "was finished, so the due came back" : p.status}).`);
     return { message: "Payment deleted." };
@@ -1805,6 +1816,7 @@ export function applyAction(
     const t = target as Member;
     if (isMainAdmin(t)) fail(`${t.name} is the main manager. He cannot be removed.`);
     if (t.id === actor.id) fail("You cannot remove yourself.");
+    requireDeletePassword();
     // Full delete from this flat only (see removeMemberData). His
     // account and login always stay: open sessions move to another
     // of his flats, or to the create/join screen if none is left.
@@ -1833,6 +1845,7 @@ export function applyAction(
       // mode is not needed (it guards acting on other people).
       if (isMainAdmin(me))
         fail("You are the main manager of this flat, so you cannot leave it. Delete this flat instead, or stay as main manager.");
+      requireDeletePassword();
       const flatName = flat.name;
       const fallback = flat.members.find((m) => m.id !== me.id && isMainAdmin(m))?.id
         ?? flat.members.find((m) => m.id !== me.id)?.id ?? me.id;

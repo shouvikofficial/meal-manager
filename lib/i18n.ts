@@ -748,6 +748,14 @@ export const BN: Record<string, string> = {
   "Restore backup": "ব্যাকআপ ফিরিয়ে আনুন",
   "Write your password to restore the backup":
     "ব্যাকআপ ফিরিয়ে আনতে আপনার পাসওয়ার্ড লিখুন",
+  "Write your password to delete this purchase":
+    "এই কেনাকাটা মুছতে আপনার পাসওয়ার্ড লিখুন",
+  "Write your password to delete this payment":
+    "এই পেমেন্ট মুছতে আপনার পাসওয়ার্ড লিখুন",
+  "Write your password to remove {name}":
+    "{name}-কে সরাতে আপনার পাসওয়ার্ড লিখুন",
+  "Write your password to leave this flat":
+    "এই ফ্ল্যাট ছাড়তে আপনার পাসওয়ার্ড লিখুন",
   "Your account": "আপনার অ্যাকাউন্ট",
   "Change password": "পাসওয়ার্ড বদলান",
   "Show password": "পাসওয়ার্ড দেখুন",
@@ -1051,6 +1059,8 @@ const SERVER_EXACT: Record<string, string> = {
     "শুধু প্রধান ম্যানেজার এই ফ্ল্যাট মুছে ফেলতে পারবেন। এর বদলে আপনি ফ্ল্যাট ছেড়ে দিতে পারবেন।",
   "Wrong password. Write your own login password to delete this flat.":
     "ভুল পাসওয়ার্ড। এই ফ্ল্যাট মুছতে আপনার নিজের লগইন পাসওয়ার্ড লিখুন।",
+  "Wrong password. Write your own login password to delete.":
+    "ভুল পাসওয়ার্ড। মুছতে আপনার নিজের লগইন পাসওয়ার্ড লিখুন।",
   "You can remind only a flatmate who has due money to you.":
     "শুধু যার কাছে আপনার বাকি টাকা আছে, তাকেই মনে করাতে পারবেন।",
 };
