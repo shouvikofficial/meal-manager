@@ -139,6 +139,17 @@ export const money = (cents: number): string =>
 
 /* ---------- Receipt-photo AI: one per user per day ---------- */
 
+/** The one-receipt-per-day limit is OFF by default (Shouvik,
+ *  2026-12-31: off while testing receipt reading photo after
+ *  photo). Set env RECEIPT_DAILY_LIMIT=on to enforce it again;
+ *  anything else (unset, "off", ...) leaves it off. */
+export function receiptDailyLimitEnabled(
+  value: string | undefined,
+): boolean {
+  return ["on", "true", "1", "yes"].includes(
+    (value ?? "").trim().toLowerCase());
+}
+
 /** Asia/Dhaka calendar date (YYYY-MM-DD) for an instant. The daily
  *  receipt resets at Dhaka midnight, wherever the server runs. */
 export function dhakaDateKey(at: Date = new Date()): string {

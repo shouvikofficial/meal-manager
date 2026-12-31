@@ -9,6 +9,7 @@ import {
   deliverDueReminder, deliverConfirmReminder, prepareRemind, memberTotalShareCents,
   money, roundTakaCents, splitShares, migrateWholeTaka, WHOLE_TAKA_EPOCH,
   dhakaDateKey, claimDailyReceipt, releaseDailyReceipt,
+  receiptDailyLimitEnabled,
 } from "../lib/core.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
@@ -3128,6 +3129,14 @@ ok("iPhone voice: Groq transcribe helpers, key server-only, rate limit");
   claimDailyReceipt(s3, "acct-a", "new", t1);
   assert.equal(s3.receiptUseLog.length, 1, "old receipt days pruned");
   assert(!JSON.stringify(publicView(s3, null)).includes("receiptUseLog"));
+  // Daily limit flag: OFF by default (testing), on only when set
+  assert.equal(receiptDailyLimitEnabled(undefined), false);
+  assert.equal(receiptDailyLimitEnabled(""), false);
+  assert.equal(receiptDailyLimitEnabled("off"), false);
+  assert.equal(receiptDailyLimitEnabled("OFF"), false);
+  assert.equal(receiptDailyLimitEnabled("on"), true);
+  assert.equal(receiptDailyLimitEnabled(" ON "), true);
+  assert.equal(receiptDailyLimitEnabled("true"), true);
   // BN message exists for the daily-limit error
   assert(translate("bn", "Today's receipt photo is already used. Please try tomorrow, or write it / say it by voice.")
     .includes("আজকের রসিদের ছবি"));
