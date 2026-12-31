@@ -65,6 +65,10 @@ p{margin:0}
 
 /* ---------- page head ---------- */
 .page-head{margin:2px 0 22px}
+.page-head.with-back{display:flex;align-items:flex-start;gap:11px}
+.page-head-text{min-width:0}
+.add-head.with-back{display:flex;align-items:flex-start;justify-content:flex-start;gap:11px}
+.add-head.with-back p{text-align:left}
 .eyebrow{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;font-weight:750;letter-spacing:.14em;
   text-transform:uppercase;color:var(--brand);margin-bottom:8px}
 .eyebrow::before{content:"";width:18px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--brand),var(--gold))}
@@ -3734,6 +3738,9 @@ html[data-theme="dark"] .purchase-edit label{color:var(--muted)}
 .more-page .more2-privacy{grid-column:1/-1;padding:1px 2px 0;font-size:11px;line-height:1.35}
 .more-page .more2-numbers .more-account-save{grid-column:1/-1;margin-top:0}
 .more-page .more2-numbers.editing{display:block}
+/* Editing: clear gap between the Nagad box and the Save button
+   (the grid rule above zeroes its margin for the side-by-side view). */
+.more-page .more2-numbers.editing .more-account-save{margin-top:14px}
 .more-page .more-account-menu{margin-top:9px}
 .more-page .more-account-row{gap:11px;padding:8px 4px;min-height:50px;border-radius:13px}
 .more-page .more-account-row-ico{width:36px;height:36px;border-radius:12px;flex:none}

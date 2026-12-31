@@ -202,11 +202,17 @@ function BrandMark({ size = 48 }: { size?: number }) {
     </span>
   );
 }
-function PageHead({ title, sub }: { title: React.ReactNode; sub: React.ReactNode }) {
+function PageHead({ title, sub, onBack }: { title: React.ReactNode; sub: React.ReactNode; onBack?: () => void }) {
   return (
-    <div className="page-head">
-      <h1>{title}</h1>
-      <p className="sub">{sub}</p>
+    <div className={"page-head" + (onBack ? " with-back" : "")}>
+      {onBack && (
+        <button type="button" className="info-back" aria-label={t("Back to More")}
+          onClick={onBack}><Icon name="chevL" size={20} /></button>
+      )}
+      <div className="page-head-text">
+        <h1>{title}</h1>
+        <p className="sub">{sub}</p>
+      </div>
     </div>
   );
 }
@@ -739,6 +745,46 @@ function GuidedTour({ ready, replaySignal }: { ready: boolean; replaySignal: num
 export default function Page() {
   const [view, setView] = useState<View>(null);
   const [section, setSection] = useState("home");
+  const sectionRef = useRef("home");
+  sectionRef.current = section;
+  /* Browser/phone back: every section change is a history entry, so
+     back from Monthly/History/Members (opened from More) returns to
+     More instead of leaving the app. */
+  const goSection = useCallback((next: string) => {
+    if (next === sectionRef.current) return;
+    try {
+      window.history.pushState(
+        { fmSection: next, fmFrom: sectionRef.current }, "",
+        window.location.pathname + window.location.search + window.location.hash);
+    } catch { /* history is a bonus, never a blocker */ }
+    setSection(next);
+  }, []);
+  const resetSection = useCallback((next: string) => {
+    try {
+      window.history.replaceState({ fmSection: next }, "",
+        window.location.pathname + window.location.search + window.location.hash);
+    } catch { /* ignore */ }
+    setSection(next);
+  }, []);
+  const backToMore = useCallback(() => {
+    try {
+      if (window.history.state?.fmFrom === "more") { window.history.back(); return; }
+    } catch { /* ignore */ }
+    goSection("more");
+  }, [goSection]);
+  useEffect(() => {
+    try {
+      if (!window.history.state?.fmSection)
+        window.history.replaceState({ fmSection: sectionRef.current }, "",
+          window.location.pathname + window.location.search + window.location.hash);
+    } catch { /* ignore */ }
+    const onPop = (e: PopStateEvent) => {
+      const next = e.state?.fmSection;
+      setSection(typeof next === "string" && next ? next : "home");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [lang, setLangState] = useState<Lang>("bn");
@@ -795,7 +841,7 @@ export default function Page() {
   const onNotifShowChange = useCallback((v: boolean) => setNotifShowing(v), []);
   const [tourReplay, setTourReplay] = useState(0);
   const replayTour = useCallback(() => {
-    setSection("home");
+    goSection("home");
     setTourReplay((n) => n + 1);
   }, []);
   const [flatDialog, setFlatDialog] = useState<null | "switch" | "join" | "create">(null);
@@ -809,7 +855,7 @@ export default function Page() {
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete("invite");
-      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     } catch { /* ignore */ }
   }, []);
   const [resetCodeFor, setResetCodeFor] = useState<any>(null);
@@ -870,18 +916,19 @@ export default function Page() {
       if (invite) setInviteCode(invite);
       const wanted = params.get("section");
       if (wanted && NAV.some((n) => n.id === wanted)) {
-        setSection(wanted);
         params.delete("section");
         const rest = params.toString();
-        window.history.replaceState(null, "",
-          window.location.pathname + (rest ? "?" + rest : ""));
+        const url = window.location.pathname + (rest ? "?" + rest : "");
+        window.history.replaceState({ fmSection: "home" }, "", url);
+        window.history.pushState({ fmSection: wanted, fmFrom: "home" }, "", url);
+        setSection(wanted);
       }
     } catch { /* ignore */ }
     if (!("serviceWorker" in navigator)) return;
     const onMessage = (e: MessageEvent) => {
       if (e.data?.type === "open-section" &&
           NAV.some((n) => n.id === e.data.section))
-        setSection(e.data.section);
+        goSection(e.data.section);
     };
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
@@ -927,7 +974,7 @@ export default function Page() {
       }
       // After login / account creation always land on Home, whatever
       // section was open before logout.
-      if (["login", "createAccount", "createFlat", "restoreAsNewFlat", "logout", "switchFlat", "joinAnotherFlat", "leaveFlat", "deleteFlat"].includes(action)) setSection("home");
+      if (["login", "createAccount", "createFlat", "restoreAsNewFlat", "logout", "switchFlat", "joinAnotherFlat", "leaveFlat", "deleteFlat"].includes(action)) resetSection("home");
       if (action === "joinAnotherFlat" || action === "createAccount") clearInvite();
       if (action === "logout") {
         // Forget the saved flat information on this device.
@@ -1046,7 +1093,7 @@ export default function Page() {
     },
   };
   const name = (id: string) => view.members.find((m: any) => m.id === id)?.name ?? "Removed flatmate";
-  const goPay = (line: any) => { setPayPrefill(line); setSection("due"); };
+  const goPay = (line: any) => { setPayPrefill(line); goSection("due"); };
   // Nav badges: payments waiting for me to confirm, and my own due.
   const waitingForMe = (view.payments ?? []).filter(
     (p: any) => p.status === "waiting" && p.toId === view.me.id).length;
@@ -1080,7 +1127,7 @@ export default function Page() {
               aria-current={section === n.id ? "page" : undefined}
               data-tour={n.id}
               className={`nav-btn nav-${n.id}` + (section === n.id ? " on" : "")}
-              onClick={() => setSection(n.id)}>
+              onClick={() => goSection(n.id)}>
               <span className="nav-ico"><Icon name={n.icon} /></span>
               <span className="nav-label">{t(n.label)}</span>
               {n.id === "due" && waitingForMe > 0 && (
@@ -1107,7 +1154,7 @@ export default function Page() {
                 aria-current={on ? "page" : undefined}
                 data-tour={n.id}
                 className={`phone-tab phone-tab-${n.id}` + (on ? " on" : "")}
-                onClick={() => setSection(n.id)}>
+                onClick={() => goSection(n.id)}>
                 <span className="phone-tab-ico"><Icon name={n.icon} size={22} /></span>
                 <span className="phone-tab-label">{t(n.label)}</span>
                 {n.id === "due" && waitingForMe > 0 && (
@@ -1153,15 +1200,15 @@ export default function Page() {
         )}
       <div className="fade-in" key={section}>
         {section === "home" && <Home view={effView} name={name} goPay={goPay} act={act} busy={busy} askConfirm={askConfirm} />}
-        {section === "add" && <AddPurchase view={effView} act={act} busy={busy} done={() => setSection("purchases")} />}
+        {section === "add" && <AddPurchase view={effView} act={act} busy={busy} done={() => goSection("purchases")} />}
         {section === "purchases" && <Purchases view={effView} name={name} act={act} busy={busy} askConfirm={askConfirm} />}
         {section === "due" && <DueMoney view={effView} name={name} act={act} busy={busy} show={show} prefill={payPrefill} clearPrefill={() => setPayPrefill(null)} askConfirm={askConfirm} />}
-        {section === "monthly" && <Monthly view={effView} name={name} />}
-        {section === "history" && <History view={effView} />}
-        {section === "members" && <Members view={effView} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
-        {section === "help" && <InfoPage kind="help" go={setSection} onReplayTour={replayTour} />}
-        {section === "privacy" && <InfoPage kind="privacy" go={setSection} />}
-        {section === "more" && <MorePage view={effView} act={act} busy={busy} show={show} go={setSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} askConfirm={askConfirm} lang={lang} setLang={setLang} managerMode={managerMode} setManagerMode={setManagerMode} />}
+        {section === "monthly" && <Monthly view={effView} name={name} onBack={backToMore} />}
+        {section === "history" && <History view={effView} onBack={backToMore} />}
+        {section === "members" && <Members view={effView} onBack={backToMore} act={act} busy={busy} show={show} askConfirm={askConfirm} setResetCodeFor={setResetCodeFor} />}
+        {section === "help" && <InfoPage kind="help" go={goSection} onBack={backToMore} onReplayTour={replayTour} />}
+        {section === "privacy" && <InfoPage kind="privacy" go={goSection} onBack={backToMore} />}
+        {section === "more" && <MorePage view={effView} act={act} busy={busy} show={show} go={goSection} setFlatDialog={setFlatDialog} confirmLogout={confirmLogout} askConfirm={askConfirm} lang={lang} setLang={setLang} managerMode={managerMode} setManagerMode={setManagerMode} />}
       </div></main>
 
       {flatDialog && (
@@ -2428,7 +2475,7 @@ const PRIVACY_ITEMS = [
     text: "A backup file has the flat's purchases, payments and history, so keep it safe. It never has passwords, bKash / Nagad numbers, or the invite code." },
 ] as const;
 
-function InfoPage({ kind, go, onReplayTour }: any) {
+function InfoPage({ kind, go, onBack, onReplayTour }: any) {
   const help = kind === "help";
   const items = help ? HELP_ITEMS : PRIVACY_ITEMS;
   const [open, setOpen] = useState(0);
@@ -2436,7 +2483,7 @@ function InfoPage({ kind, go, onReplayTour }: any) {
     <div className="info-page">
       <div className="info-head">
         <button type="button" className="info-back" aria-label={t("Back to More")}
-          onClick={() => go("more")}><Icon name="chevL" size={20} /></button>
+          onClick={() => (onBack ? onBack() : go("more"))}><Icon name="chevL" size={20} /></button>
         <div className="info-head-text">
           <h1>{t(help ? "How to use" : "Privacy & Security")}</h1>
           <p>{t(help ? "Easy steps for everyone" : "How your information stays safe")}</p>
@@ -5112,7 +5159,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
   );
 }
 
-function Monthly({ view, name }: any) {
+function Monthly({ view, name, onBack }: any) {
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
   const [pickedDay, setPickedDay] = useState<number | null>(now.getDate());
@@ -5178,7 +5225,7 @@ function Monthly({ view, name }: any) {
   };
   return (
     <>
-      <PageHead title={t("Monthly")}
+      <PageHead onBack={onBack} title={t("Monthly")}
         sub={t("No monthly reset. Totals keep going. Tap a day to see that day's purchases.")} />
       <div className="month-summary">
         <div className="month-nav">
@@ -5501,7 +5548,7 @@ function historyInfo(text: string): {
 const fmtClock = (iso: string) => num(
   new Date(iso).toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit" }));
 
-function History({ view }: any) {
+function History({ view, onBack }: any) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | HistoryKind>("all");
   const [visibleCount, setVisibleCount] = useState(15);
@@ -5548,9 +5595,15 @@ function History({ view }: any) {
   const reset = () => { setQuery(""); setFilter("all"); setVisibleCount(15); };
   return (
     <>
-      <div className="add-head due-head">
-        <h1>{t("History")}</h1>
-        <p>{t("Who did what, and when.")}</p>
+      <div className="add-head due-head with-back">
+        {onBack && (
+          <button type="button" className="info-back" aria-label={t("Back to More")}
+            onClick={onBack}><Icon name="chevL" size={20} /></button>
+        )}
+        <div className="page-head-text">
+          <h1>{t("History")}</h1>
+          <p>{t("Who did what, and when.")}</p>
+        </div>
       </div>
       <div className="due-summary" role="status">
         <div className="due-stat get"><span>{t("All changes")}</span><b>{num(counts.all)}</b>
@@ -5650,7 +5703,7 @@ function History({ view }: any) {
   );
 }
 
-function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
+function Members({ view, onBack, act, busy, show, askConfirm, setResetCodeFor }: any) {
   const [downloading, setDownloading] = useState(false);
   const [flatNameInput, setFlatNameInput] = useState(view.flatName ?? "");
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -5750,7 +5803,7 @@ function Members({ view, act, busy, show, askConfirm, setResetCodeFor }: any) {
   };
   return (
     <>
-      <PageHead title={view.flatName ?? t("Members")}
+      <PageHead onBack={onBack} title={view.flatName ?? t("Members")}
         sub={t("Managers manage the flat. The main manager can never be removed.")} />
       {view.me.isAdmin && view.inviteCode && (
         <div className="invite-card">
