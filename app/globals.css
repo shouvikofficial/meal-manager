@@ -3673,3 +3673,131 @@ html[data-theme="dark"] .purchase-edit{
   background:linear-gradient(180deg,#0d2a20,#0a241a)!important;
   border-color:var(--line-strong);color:var(--ink)}
 html[data-theme="dark"] .purchase-edit label{color:var(--muted)}
+
+/* ---------- More page v3: smart grouped redesign (2026-12-31) ----------
+   One nav card (sections + help/privacy), compact profile with role
+   pill, two-column masked numbers, uniform account rows. Scannable
+   groups, no extra gaps; fits one phone screen in the normal state. */
+.more-page{max-width:560px}
+.more-page .more-page-head{margin:0 0 10px}
+.more-page .more2-profile{position:relative;overflow:hidden;padding:13px 15px;gap:12px;border-radius:20px;
+  background:linear-gradient(125deg,var(--brand-deep),var(--brand-dark) 58%,var(--brand))}
+.more-page .more2-profile::after{content:"";position:absolute;right:-34px;top:-52px;width:150px;height:150px;
+  border-radius:50%;background:radial-gradient(circle,rgba(233,177,61,.42),rgba(233,177,61,0) 68%);pointer-events:none}
+.more-page .more2-profile .avatar{width:48px;height:48px;font-size:19px;position:relative;z-index:1;
+  box-shadow:0 0 0 2px rgba(233,177,61,.85),0 6px 14px -6px rgba(0,0,0,.5)}
+.more-page .more2-profile-text{position:relative;z-index:1;gap:0}
+.more-page .more2-profile-text b{font-size:16.5px;line-height:1.3}
+.more-page .more2-profile-text span{font-size:12.5px;line-height:1.35}
+.more-page .more2-profile-email{font-size:11.5px!important}
+.more3-role-pill{position:relative;z-index:1;flex:none;align-self:flex-start;padding:4px 10px;border-radius:999px;
+  background:linear-gradient(135deg,#f3cd72,#e9b13d);color:#3d2c05;font-size:11px;font-weight:850;
+  line-height:1.35;white-space:nowrap;box-shadow:0 4px 10px -4px rgba(0,0,0,.45)}
+.more-page .more2-card{margin-top:10px;padding:12px 14px;border-radius:20px}
+.more3-group-label{font-size:11px;font-weight:850;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--brand);margin:0 2px 8px;display:flex;align-items:center;gap:8px}
+.more3-group-label::after{content:"";flex:1;height:1px;background:var(--line)}
+.more-page .more3-nav{padding:12px 10px 8px}
+.more-page .more3-nav .more3-group-label{margin:0 6px 7px}
+.more-page .more2-sections{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0}
+.more-page .more2-section{flex-direction:column;gap:6px;padding:11px 4px 9px;border:1px solid var(--line);
+  border-radius:16px;background:linear-gradient(180deg,var(--card),#f7faf8);font-size:13.5px;font-weight:800;
+  transition:border-color .15s,background .15s,transform .15s}
+.more-page .more2-section+.more2-section{border-left:1px solid var(--line);border-radius:16px}
+.more-page .more2-section:hover{background:var(--brand-soft);border-color:var(--brand-soft-2);transform:translateY(-1px)}
+.more-page .more2-section .more-tile-ico{width:40px;height:40px;border-radius:13px}
+.more-page .more2-info{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;padding:0;
+  margin-top:8px;border-top:1px solid var(--line)}
+.more-page .more2-info-row{display:flex;align-items:center;gap:8px;min-width:0;padding:9px 6px 5px;
+  border:0;background:transparent;border-radius:12px;text-align:left}
+.more-page .more2-info-row+.more2-info-row{border-left:1px solid var(--line);border-radius:0}
+.more-page .more2-info-row:hover{background:var(--brand-soft)}
+.more-page .more2-info-row .more-tile-ico{width:34px;height:34px;border-radius:11px;flex:none}
+.more-page .more2-info-text{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.more-page .more2-info-text b{font-size:13px;font-weight:800;overflow-wrap:break-word}
+.more-page .more2-info-text span{display:block;font-size:10.5px;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more-page .more2-info-row .more-item-chev{display:flex;color:var(--faint);flex:none}
+.more-page .more2-card-head{min-height:26px}
+.more-page .more2-card-head>b{font-size:14.5px}
+.more-page .more2-flat-list{margin-top:5px;max-height:150px}
+.more-page .more2-flat-row{padding:6px;border-radius:15px;border:1px solid transparent}
+.more-page .more2-flat-row.on{background:linear-gradient(120deg,var(--brand-soft),#fdf6e0);border-color:var(--brand-soft-2)}
+.more-page .more2-flat-row .more-row-ico{width:36px;height:36px;border-radius:12px}
+.more-page .more2-flat-actions{margin-top:7px}
+.more-page .more2-flat-actions button{padding:9px 4px 5px;font-size:13px}
+.more-page .more2-numbers{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}
+.more-page .more2-number-row{flex-direction:column;align-items:flex-start;gap:2px;padding:9px 11px;
+  border:1px solid var(--line);border-radius:14px;background:#f7faf8}
+.more-page .more2-number-label{font-size:12.5px;gap:7px}
+.more-page .more2-number-row b{font-size:15px}
+.more-page .more2-privacy{grid-column:1/-1;padding:1px 2px 0;font-size:11px;line-height:1.35}
+.more-page .more2-numbers .more-account-save{grid-column:1/-1;margin-top:0}
+.more-page .more2-numbers.editing{display:block}
+.more-page .more-account-menu{margin-top:9px}
+.more-page .more-account-row{gap:11px;padding:8px 4px;min-height:50px;border-radius:13px}
+.more-page .more-account-row-ico{width:36px;height:36px;border-radius:12px;flex:none}
+.more-page .more-account-row-text b{font-size:14.5px;line-height:1.3}
+.more-page .more-account-row-text span{font-size:11.5px;line-height:1.35;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.more-page .manager-mode-row{padding:8px}
+.more-page .more-account-row.danger{margin-top:6px;background:var(--danger-soft);
+  border:1px solid #f2cfcc;color:var(--danger)}
+.more-page .more-account-row.danger:hover{background:#fbdeda}
+html[data-theme="dark"] .more-page .more2-section{background:linear-gradient(180deg,#0d2a20,#0a241a)}
+html[data-theme="dark"] .more-page .more2-number-row{background:#0a241a}
+html[data-theme="dark"] .more-page .more2-flat-row.on{background:linear-gradient(120deg,#173f30,#2e2a16)!important}
+html[data-theme="dark"] .more-page .more-account-row.danger{background:#3d1d18;border-color:#6e352c;color:#ff9d8f}
+html[data-theme="dark"] .more-page .more-account-row.danger:hover{background:#4d241d}
+@media(max-width:767px){
+  .more-page .more-page-head{margin-bottom:8px}
+  .more-page .more2-profile{padding:11px 13px;border-radius:18px}
+  .more-page .more2-profile .avatar{width:44px;height:44px}
+  .more-page .more2-card{margin-top:9px;padding:10px 12px;border-radius:18px}
+  .more-page .more3-nav{padding:10px 9px 7px}
+  .more-page .more2-section{padding:9px 3px 8px;font-size:13px;border-radius:15px}
+  .more-page .more2-section .more-tile-ico{width:37px;height:37px}
+  .more-page .more2-info-row{padding:8px 5px 4px;gap:7px}
+  .more-page .more2-info-row .more-tile-ico{width:32px;height:32px}
+  .more-page .more2-info-text b{font-size:12.5px}
+  .more-page .more2-flat-list{max-height:118px}
+  .more-page .more2-flat-row{padding:5px}
+  .more-page .more2-flat-actions button{padding:8px 4px 4px;font-size:12.5px}
+  .more-page .more2-number-row{padding:8px 10px}
+  .more-page .more-account-row{min-height:47px;padding:6px 3px}
+  .more-page .manager-mode-row{padding:6px 8px}
+  .more-page .more-account-row-ico{width:34px;height:34px}
+}
+@media(max-width:380px){
+  .more3-role-pill{font-size:10px;padding:3px 8px}
+  .more-page .more2-info-text span{display:none}
+  .more-page .more2-flat-actions button{font-size:11.5px}
+  .more-page .theme-seg button{padding:4px 8px}
+}
+@media(max-width:767px){
+  .more-page .more2-profile{padding:10px 13px}
+  .more-page .more2-profile .avatar{width:42px;height:42px}
+  .more-page .more3-nav{padding:9px 9px 6px}
+  .more-page .more2-section{padding:8px 3px 7px;gap:5px}
+  .more-page .more2-section .more-tile-ico{width:34px;height:34px;border-radius:11px}
+  .more-page .more2-info{margin-top:7px}
+  .more-page .more2-info-row{padding:7px 5px 3px}
+  .more-page .more2-info-row .more-tile-ico{width:30px;height:30px}
+  .more-page .more2-info-text span{display:none}
+  .more-page .more2-card{padding:9px 12px}
+  .more-page .more2-flat-actions button{padding:7px 4px 3px}
+  .more-page .more2-numbers{margin-top:6px;gap:7px}
+  .more-page .more2-number-row{padding:7px 10px}
+  .more-page .more2-privacy{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-top:0}
+  .more-page .more-account-menu{margin-top:7px}
+  .more-page .more-account-row{min-height:44px;padding:5px 3px}
+  .more-page .manager-mode-row{padding:5px 8px}
+  .more-page .more-account-row-ico{width:32px;height:32px;border-radius:10px}
+}
+@media(max-width:767px){
+  .more-page .more2-info-text b{font-size:12px}
+  .more-page .more-account-menu>.more-account-row:nth-child(3) .more-account-row-text span,
+  .more-page .more-account-menu>.more-account-row:nth-child(4) .more-account-row-text span{display:none}
+  .more-page .more2-section{padding:7px 3px 6px}
+  .more-page .more2-card{margin-top:8px}
+}

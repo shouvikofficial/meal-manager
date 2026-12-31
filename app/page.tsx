@@ -2270,21 +2270,21 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
         <Avatar name={view.me.name} />
         <div className="more2-profile-text">
           <b>{view.me.name}</b>
-          <span>{view.flatName} · {t(role)}</span>
-          {view.me.email && <span className="more2-profile-email">{view.me.email}</span>}
+          <span>{view.me.email || view.flatName}</span>
         </div>
+        <span className="more3-role-pill">{t(role)}</span>
       </div>
 
-      <div className="more2-card more2-sections">
+      <div className="more2-card more3-nav">
+       <div className="more2-sections">
         {MORE_TABS.map((n) => (
           <button key={n.id} type="button" className="more2-section" onClick={() => go(n.id)}>
             <span className={`more-tile-ico tone-${n.id}`}><Icon name={n.icon} size={21} /></span>
             <b>{t(n.label)}</b>
           </button>
         ))}
-      </div>
-
-      <div className="more2-card more2-info">
+       </div>
+       <div className="more2-info">
         <button type="button" className="more2-info-row" onClick={() => go("help")}>
           <span className="more-tile-ico tone-help"><Icon name="book" size={19} /></span>
           <span className="more2-info-text"><b>{t("How to use")}</b><span>{t("Easy steps for everyone")}</span></span>
@@ -2295,6 +2295,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
           <span className="more2-info-text"><b>{t("Privacy & Security")}</b><span>{t("How your information stays safe")}</span></span>
           <span className="more-item-chev"><Icon name="chevR" size={16} /></span>
         </button>
+       </div>
       </div>
 
       <div className="more2-card more2-flats">
