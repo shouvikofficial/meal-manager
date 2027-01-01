@@ -3856,20 +3856,36 @@ html[data-theme="dark"] .more2-flat-dots[aria-expanded="true"]{background:#17452
 .dev-credit a,.auth-foot a{color:inherit;text-decoration:none}
 .dev-credit a:hover,.auth-foot a:hover{text-decoration:underline}
 
-/* Payment comment (2027-01-01): always-visible optional box in
-   Record a payment; shown labelled + wrapping in waiting
-   confirmation (Home), payments list and history. */
-.record-comment{margin-top:12px}
-.record-comment label{display:block;margin:0 0 6px;font-size:13px;font-weight:700}
-.record-comment-input{display:block;width:100%;box-sizing:border-box;min-height:52px;
-  padding:10px 12px;border:1px solid var(--line-strong);border-radius:12px;
-  background:#fff;color:var(--ink);font:inherit;font-size:14px;line-height:1.45;resize:vertical}
-.record-comment-input:focus{outline:none;box-shadow:var(--ring);border-color:var(--brand)}
-.record-comment p{margin:5px 2px 0;font-size:12px;line-height:1.4;color:var(--muted)}
-.payment-comment{display:block;margin-top:3px;padding:6px 9px;border-radius:9px;
+/* Payment comment (2027-01-01): compact one-line optional box in
+   Record a payment (grows only while typing a long comment, no
+   helper line); shown labelled + wrapping in waiting confirmation
+   (Home), payments list and history. */
+.record-comment{margin-top:9px}
+.record-comment-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 2px 4px}
+.record-comment label{font-size:12.5px;font-weight:700;color:var(--ink-2)}
+.record-comment-box{display:flex;align-items:flex-start;gap:7px;box-sizing:border-box;
+  min-height:42px;padding:9px 11px;border:1px solid var(--line-strong);border-radius:12px;
+  background:#fff;color:var(--muted);transition:border-color .15s,box-shadow .15s}
+.record-comment-box>svg{flex:none;margin-top:2px;color:var(--brand)}
+.record-comment-box:focus-within{box-shadow:var(--ring);border-color:var(--brand)}
+.record-comment-input{flex:1 1 auto;min-width:0;width:100%;box-sizing:border-box;height:22px;
+  max-height:76px;padding:0;border:0;background:transparent;color:var(--ink);
+  font:inherit;font-size:14px;line-height:1.45;resize:none;overflow-y:auto}
+.record-comment-input:focus{outline:none}
+.record-comment-input::placeholder{color:var(--faint)}
+.record-comment-count{flex:none;align-self:flex-end;font-size:11px;font-weight:650;
+  color:var(--faint);font-variant-numeric:tabular-nums}
+.payment-comment{display:flex;align-items:flex-start;gap:6px;margin-top:4px;padding:5px 8px;border-radius:9px;
   background:var(--brand-soft);border:1px solid var(--brand-soft-2);
-  color:var(--ink-2);font-size:12.5px;line-height:1.45;
+  color:var(--ink-2);font-size:12.5px;line-height:1.4;
   white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.payment-comment>svg{flex:none;margin-top:2px;color:var(--brand)}
+.payment-comment>span{min-width:0}
 .payment-comment b{color:var(--brand-dark);font-weight:800}
 .attn-main .payment-comment{white-space:normal;overflow:visible;text-overflow:clip}
-html[data-theme="dark"] .record-comment-input{background:#0d2a20;color:var(--ink);border-color:var(--line)}
+html[data-theme="dark"] .record-comment-box{background:#0d2a20;border-color:var(--line)}
+@media(max-width:380px){
+  .record-comment{margin-top:8px}
+  .record-comment-box{min-height:40px;padding:8px 10px;border-radius:11px}
+  .record-comment-input{font-size:13.5px}
+}

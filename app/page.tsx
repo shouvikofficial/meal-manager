@@ -163,6 +163,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   moon: <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" />,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19" /></>,
   eyeOff: <><path d="m4 4 16 16" /><path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3.2 3.7M6.1 8A16.9 16.9 0 0 0 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.7" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
+  message: <path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z" />,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
   return (
@@ -2567,7 +2568,7 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
               <div className="attn-main">
                 <b>{t("You paid {to} {amount}", { to: name(p.toId), amount: money(p.amountCents) })}</b>
                 <span>{t("Waiting for {name}", { name: name(p.toId) })} · {fmtTime(p.createdAt)}</span>
-                {p.note && <span className="payment-comment"><b>{t("Comment")}:</b> {num(p.note)}</span>}
+                {p.note && <span className="payment-comment"><Icon name="message" size={14} /><span><b>{t("Comment")}:</b> {num(p.note)}</span></span>}
               </div>
               <div className="attn-actions">
                 {!!view.pushPublicKey && (
@@ -2583,7 +2584,7 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
               <div className="attn-main">
                 <b>{p.toId === view.me.id ? t("{from} paid you {amount}", { from: name(p.fromId), amount: money(p.amountCents) }) : t("{from} paid {to} {amount}", { from: name(p.fromId), to: name(p.toId), amount: money(p.amountCents) })}</b>
                 <span>{t(p.method === "bkash" ? "bKash" : p.method === "nagad" ? "Nagad" : "Cash")} · {fmtTime(p.createdAt)}</span>
-                {p.note && <span className="payment-comment"><b>{t("Comment")}:</b> {num(p.note)}</span>}
+                {p.note && <span className="payment-comment"><Icon name="message" size={14} /><span><b>{t("Comment")}:</b> {num(p.note)}</span></span>}
               </div>
               <div className="attn-actions">
                 <button className="btn attn-btn" disabled={busy}
@@ -4795,6 +4796,13 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
   const [method, setMethod] = useState<"cash" | "bkash" | "nagad">("cash");
   const [fromId, setFromId] = useState(view.me.id);
   const [showAllPayments, setShowAllPayments] = useState(false);
+  const commentRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    const el = commentRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 76)}px`;
+  }, [note, toId]);
   useEffect(() => {
     if (prefill) {
       setFromId(prefill.fromId); setToId(prefill.toId);
@@ -4907,7 +4915,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
             <span className={"payment-status-text " + p.status}>· {statusText}</span>
             <span className="payment-date">· {fmtTime(p.createdAt)}</span>
           </span>
-          {p.note && <span className="payment-comment"><b>{t("Comment")}:</b> {num(p.note)}</span>}
+          {p.note && <span className="payment-comment"><Icon name="message" size={14} /><span><b>{t("Comment")}:</b> {num(p.note)}</span></span>}
         </div>
         <div className="payment-side">
           <div className="payment-amount">{money(p.amountCents)}</div>
@@ -5108,12 +5116,17 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                   </div>
                 )}
                 <div className="record-comment">
-                  <label htmlFor="record-comment">{t("Comment (optional)")}</label>
-                  <textarea id="record-comment" className="record-comment-input" value={note}
-                    rows={2} maxLength={160}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder={t("How / when did you pay? Example: bKash at night, TrxID 9HX7…")} />
-                  <p>{t("{name} will see this comment when confirming.", { name: name(toId) })}</p>
+                  <div className="record-comment-head">
+                    <label htmlFor="record-comment">{t("Comment (optional)")}</label>
+                  </div>
+                  <div className="record-comment-box">
+                    <Icon name="message" size={17} />
+                    <textarea id="record-comment" ref={commentRef} className="record-comment-input" value={note}
+                      rows={1} maxLength={160}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder={t("How / when, or TrxID…")} />
+                    {note.length >= 120 && <span className="record-comment-count">{num(`${note.length}/160`)}</span>}
+                  </div>
                 </div>
                 <button className="btn record-paid-btn"
                   disabled={busy || !toId || !(Number(amount) > 0)}
