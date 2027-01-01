@@ -676,6 +676,10 @@ export const BN: Record<string, string> = {
   "{name} made a new flat invite code": "{name} নতুন ফ্ল্যাট ইনভাইট কোড তৈরি করেছেন",
   "{name} is the main manager": "{name} প্রধান ম্যানেজার",
   "{name} restored this flat from a backup": "{name} ব্যাকআপ থেকে এই ফ্ল্যাট ফিরিয়ে এনেছেন",
+  "{name} removed {other} from the flat": "{name} {other}-কে ফ্ল্যাট থেকে সরিয়েছেন",
+  "{name} left the flat": "{name} ফ্ল্যাট ছেড়ে দিয়েছেন",
+  "Must set a new password": "নতুন পাসওয়ার্ড দিতে হবে",
+  "Members and accounts stayed the same": "সদস্য ও অ্যাকাউন্ট একই আছে",
   "{name} restored a backup": "{name} একটি ব্যাকআপ ফিরিয়ে এনেছেন",
 
   // Members
@@ -856,6 +860,14 @@ export const BN: Record<string, string> = {
   "Step {step} of {total}": "ধাপ {step} / {total}",
   "Skip tour": "গাইড বাদ দিন",
   "Next": "পরেরটা",
+  "Version {version}": "ভার্সন {version}",
+  "What's new": "নতুন যা এসেছে",
+  "Pay more than the due — the extra stays as advance for next time.":
+    "বাকির চেয়ে বেশি টাকা দেওয়া যাবে — অতিরিক্তটা পরের বারের জন্য অগ্রিম থাকবে।",
+  "Write a comment when you pay, so the receiver knows how or when you paid.":
+    "টাকা দেওয়ার সময় মন্তব্য লেখা যাবে, যাতে যিনি পাবেন তিনি বুঝতে পারেন কীভাবে বা কখন দিয়েছেন।",
+  "History now follows your language — Bangla or English, old entries too.":
+    "ইতিহাস এখন আপনার ভাষাতেই দেখাবে — বাংলা বা English, পুরনো লেখাগুলোও।",
   "Got it": "বুঝেছি",
   "Show the guide tour again": "গাইড ট্যুর আবার দেখুন",
   "Here you see who will pay whom. Tap Pay to pay your due money.":

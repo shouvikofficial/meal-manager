@@ -3889,3 +3889,8 @@ html[data-theme="dark"] .record-comment-input::placeholder{color:var(--muted)}
   .record-comment{margin-top:10px}
   .record-comment-input{height:44px;min-height:44px;padding:10px 12px;border-radius:12px;font-size:14px}
 }
+
+.whats-new-list{margin:14px 0 2px;padding:12px 14px 12px 30px;display:flex;
+  flex-direction:column;gap:8px;background:var(--brand-soft);
+  border-radius:14px;color:var(--ink-2);font-size:13.5px;line-height:1.45}
+.whats-new-card .install-actions{margin-top:14px}

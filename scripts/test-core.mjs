@@ -11,6 +11,8 @@ import {
   dhakaDateKey, claimDailyReceipt, releaseDailyReceipt,
   receiptDailyLimitEnabled, AuthRateLimiter, checkPassword,
 } from "../lib/core.ts";
+import { APP_VERSION, WHATS_NEW, whatsNewDecision } from "../lib/version.ts";
+import { historyInfo } from "../lib/history.ts";
 import { smartItemSuggestions } from "../lib/suggestions.ts";
 import { translate, translateServerMessage, toBanglaDigits, toEnglishDigits, localizeDigits } from "../lib/i18n.ts";
 import {
@@ -3453,6 +3455,67 @@ ok("receipt AI: one per user per Dhaka day, retry same, release on provider fail
   assert(translateServerMessage(
     "Wrong password. Write your own login password to delete.", "bn").includes("ভুল পাসওয়ার্ড"));
   ok("delete safety: purchase/payment/remove/leave all need own password again, server-enforced");
+}
+
+// History language: old English sentences render fully in UI language
+{
+  const samples = [
+    "Shouvik added Rice ৳1,000 (paid by Siam). Split between Shouvik, Siam. Each person pays ৳500.",
+    "Shouvik added ডাল ৳100 (paid by Shouvik). Each person pays ৳33–৳34.",
+    "Shouvik changed a purchase. Name: Rice → Basmati Rice. Price: ৳900 → ৳990. Date: 2026-12-30 → 2026-12-31. Paid by: Siam → Shouvik. Split between: Shouvik, Siam → Shouvik, Shihan, Siam",
+    "Shouvik deleted Oil ৳200 (paid by Siam).",
+    "Siam said: I paid Shouvik ৳500 by bKash. Comment: Paid at night 9, TrxID 9HX7. Waiting for Shouvik to confirm he got the money. ৳150 is extra advance after confirmation.",
+    "Siam said: I paid Shouvik ৳200 by Cash (old note 7). Waiting for Shouvik to confirm he got the money.",
+    "Shouvik confirmed he got ৳500 from Siam. This payment is finished.",
+    "Shouvik said: I did not get ৳500 from Siam.",
+    "Shouvik deleted a payment: Siam paid Shouvik ৳500 (was finished, so the due came back).",
+    "Shouvik changed the flat name: Old Mess → New Flat.",
+    "Siam joined the flat.",
+    'Shouvik created the flat "Sunrise Mess" and is the main manager.',
+    "Shouvik made Shihan a manager. Shihan can now do everything a manager can do.",
+    "Shouvik removed Shihan's manager role. Shihan is a normal member now.",
+    "Shouvik (manager) made a one-time code for Shihan to set a new password.",
+    "Shihan logged in with a one-time code and must set a new password.",
+    "Shihan set a new password.",
+    "Shihan changed his password.",
+    "Shihan saved his bKash / Nagad numbers.",
+    "Shouvik (manager) made a new flat invite code.",
+    "Shouvik is the main manager.",
+    "Shouvik restored this flat from a backup and is the main manager.",
+    "Shouvik (manager) restored a backup from 2026-12-31 (12 purchases, 3 payments). Members and accounts stayed the same.",
+  ];
+  const englishTemplate = /added|changed a purchase|deleted|Each person pays|Split between|Paid by|Waiting for|extra advance|confirmed he got|did not get|joined the flat|created the flat|main manager|manager role|one-time code|new password|changed his password|saved his|invite code|restored|purchases,|payments\)|Comment:/;
+  for (const text of samples) {
+    const bn = historyInfo(text, "bn");
+    const shown = [bn.title, bn.detail, bn.amount,
+      ...bn.changes.flatMap((c) => [c.label, c.from, c.to])].join(" ");
+    assert(!englishTemplate.test(shown), `BN history still English: ${text} => ${shown}`);
+    assert(/[\u0980-\u09FF]/.test(shown), `BN history has Bangla: ${shown}`);
+    assert(!/[0-9]/.test(shown.replace(/9HX7|bKash/g, "")), `BN digits: ${shown}`);
+    const en = historyInfo(text, "en");
+    assert(en.title.length > 0, "EN history title");
+  }
+  // Names/products/comments as written; digits localize
+  const bnPay = historyInfo(samples[4], "bn");
+  assert(bnPay.detail.includes("Paid at night ৯"), bnPay.detail);
+  assert(bnPay.amount === "৳৫০০", bnPay.amount);
+  assert(historyInfo(samples[1], "bn").title.includes("ডাল"));
+  assert(historyInfo(samples[0], "en").title === "Shouvik added Rice");
+  ok("history language: all templates BN/EN, old entries, Bangla digits, names/comments kept");
+}
+
+// Version + What's new decision
+{
+  assert.equal(APP_VERSION, "1.0");
+  assert.equal(WHATS_NEW.length, 3);
+  assert.equal(whatsNewDecision(null, true), "show");
+  assert.equal(whatsNewDecision(null, false), "mark-seen");
+  assert.equal(whatsNewDecision("1.0", true), "hide");
+  assert.equal(whatsNewDecision("0.9", true), "show");
+  assert.equal(translate("bn", "Version {version}", { version: "১.০" }), "ভার্সন ১.০");
+  for (const item of WHATS_NEW)
+    assert(/[\u0980-\u09FF]/.test(translate("bn", item)), item);
+  ok("version 1.0 + what's new once for existing users, new users skipped");
 }
 
 console.log(`\nAll ${passed} core checks passed.`);

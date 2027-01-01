@@ -24,6 +24,8 @@ import {
   translate, translateServerMessage, localizeDigits, toEnglishDigits,
   type Lang,
 } from "../lib/i18n";
+import { historyInfo, type HistoryKind, type HistoryChange } from "../lib/history";
+import { APP_VERSION, WHATS_NEW, WHATS_NEW_SEEN_KEY, EXISTING_USER_KEYS, whatsNewDecision } from "../lib/version";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type View = any;
@@ -163,6 +165,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   moon: <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" />,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19" /></>,
   eyeOff: <><path d="m4 4 16 16" /><path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17.6 17.6 0 0 1-3.2 3.7M6.1 8A16.9 16.9 0 0 0 2.5 12S6 18 12 18c1.2 0 2.3-.2 3.3-.7" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
+  spark: <path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z" />,
   message: <path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z" />,
 };
 function Icon({ name, size = 21 }: { name: string; size?: number }) {
@@ -569,6 +572,63 @@ function NotificationPrompt({ view, act, busy, show, ready, onResolved, onShowCh
   );
 }
 
+/* What's new: once per version, existing users only, after install
+   + notification prompts and before the tour. New users are marked
+   seen silently — the tour is their welcome, not this card. */
+function WhatsNewCard({ ready, onResolved, onShowChange }: any) {
+  const [visible, setVisible] = useState(false);
+  const checkedRef = useRef(false);
+  const resolvedRef = useRef(false);
+  const resolve = useCallback(() => {
+    if (resolvedRef.current) return;
+    resolvedRef.current = true;
+    onResolved?.();
+  }, [onResolved]);
+  useEffect(() => { onShowChange?.(visible); }, [visible, onShowChange]);
+  useEffect(() => {
+    if (!ready || checkedRef.current) return;
+    checkedRef.current = true;
+    try {
+      const seen = localStorage.getItem(WHATS_NEW_SEEN_KEY);
+      const existing = EXISTING_USER_KEYS.some((k) => localStorage.getItem(k));
+      const decision = whatsNewDecision(seen, existing);
+      if (decision === "show") { setVisible(true); return; }
+      if (decision === "mark-seen")
+        localStorage.setItem(WHATS_NEW_SEEN_KEY, APP_VERSION);
+    } catch { /* private mode: never annoy */ }
+    resolve();
+  }, [ready, resolve]);
+  const dismiss = () => {
+    try { localStorage.setItem(WHATS_NEW_SEEN_KEY, APP_VERSION); } catch { /* ignore */ }
+    setVisible(false); resolve();
+  };
+  if (!visible) return null;
+  return (
+    <div className="notif-prompt-card whats-new-card" role="dialog"
+      aria-label={t("What's new")}>
+      <button type="button" className="install-close" onClick={dismiss}
+        aria-label={t("Close")} title={t("Close")}>
+        <Icon name="x" size={17} />
+      </button>
+      <div className="install-main">
+        <span className="notif-prompt-ico"><Icon name="spark" size={28} /></span>
+        <div className="install-text">
+          <b>{t("What's new")}</b>
+          <span>{t("Version {version}", { version: num(APP_VERSION) })}</span>
+        </div>
+      </div>
+      <ul className="whats-new-list">
+        {WHATS_NEW.map((item) => <li key={item}>{t(item)}</li>)}
+      </ul>
+      <div className="install-actions">
+        <button type="button" className="btn install-btn" onClick={dismiss} autoFocus>
+          {t("Got it")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /* First-time guided tour: five easy steps with a spotlight cutout
    (the rest of the app dimmed + blurred), a gold ring on the target
    and a small tooltip card. Shows once per device, after the
@@ -840,6 +900,10 @@ export default function Page() {
   const [notifShowing, setNotifShowing] = useState(false);
   const onNotifResolved = useCallback(() => setNotifResolved(true), []);
   const onNotifShowChange = useCallback((v: boolean) => setNotifShowing(v), []);
+  const [whatsNewResolved, setWhatsNewResolved] = useState(false);
+  const [whatsNewShowing, setWhatsNewShowing] = useState(false);
+  const onWhatsNewResolved = useCallback(() => setWhatsNewResolved(true), []);
+  const onWhatsNewShowChange = useCallback((v: boolean) => setWhatsNewShowing(v), []);
   const [tourReplay, setTourReplay] = useState(0);
   const replayTour = useCallback(() => {
     goSection("home");
@@ -1223,8 +1287,13 @@ export default function Page() {
       <NotificationPrompt view={view} act={act} busy={busy} show={show}
         ready={installResolved && !installShowing && section === "home"}
         onResolved={onNotifResolved} onShowChange={onNotifShowChange} />
+      <WhatsNewCard
+        ready={installResolved && !installShowing && notifResolved && !notifShowing
+          && section === "home" && !flatDialog && !confirmBox}
+        onResolved={onWhatsNewResolved} onShowChange={onWhatsNewShowChange} />
       <GuidedTour replaySignal={tourReplay}
         ready={installResolved && !installShowing && notifResolved && !notifShowing
+          && whatsNewResolved && !whatsNewShowing
           && section === "home" && !flatDialog && !confirmBox} />
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {confirmBox && <ConfirmDialog box={confirmBox} onClose={closeConfirm} />}
@@ -2434,7 +2503,7 @@ function MorePage({ view, act, busy, show, go, setFlatDialog, confirmLogout, ask
       </div>
 
       <AccountCard view={view} act={act} busy={busy} show={show} confirmLogout={confirmLogout} managerMode={managerMode} setManagerMode={setManagerMode} />
-      <p className="dev-credit">Flat Manager <span aria-hidden="true">·</span> Developed by <a href="https://shouvikdhali.vercel.app/" target="_blank" rel="noopener noreferrer"><b>Shouvik Dhali</b></a></p>
+      <p className="dev-credit">Flat Manager <span aria-hidden="true">·</span> {t("Version {version}", { version: num(APP_VERSION) })} <span aria-hidden="true">·</span> Developed by <a href="https://shouvikdhali.vercel.app/" target="_blank" rel="noopener noreferrer"><b>Shouvik Dhali</b></a></p>
     </div>
   );
 }
@@ -5457,121 +5526,6 @@ function Monthly({ view, name, onBack }: any) {
   );
 }
 
-/* History rows: the server stores one easy-English sentence per change
-   (who did what, with amounts and old → new values). The page reads
-   that sentence back into a compact row — icon, who did what, amount
-   on the right, time — and translates the known sentences in Bangla.
-   Unknown/old sentences still show in full, never hidden. */
-type HistoryKind = "purchase" | "payment" | "member";
-type HistoryChange = { label: string; from: string; to: string };
-const HISTORY_AMOUNT = "(৳[0-9,]+(?:\\.[0-9]+)?)";
-function historyInfo(text: string): {
-  kind: HistoryKind; icon: string; tone: string;
-  title: string; detail: string; amount: string; changes: HistoryChange[];
-} {
-  const base = { detail: "", amount: "", changes: [] as HistoryChange[] };
-  // Old history may hold poisha amounts: show whole taka only.
-  text = text.replace(/৳([0-9,]+(?:\.[0-9]+)?)/g, (_m, amt: string) =>
-    money(Math.round(Number(amt.replace(/,/g, "")) * 100)));
-  let m: RegExpMatchArray | null;
-  // Purchase added
-  m = text.match(new RegExp(`^(.+?) added (.+?) ${HISTORY_AMOUNT} \\(paid by (.+?)\\)\\.(?: Split between (.+?)\\.)? Each person pays ${HISTORY_AMOUNT}(?:–${HISTORY_AMOUNT})?\\.$`));
-  if (m) return { ...base, kind: "purchase", icon: "receipt", tone: "purchase",
-    title: t("{name} added {product}", { name: m[1], product: m[2] }),
-    detail: t("Paid by {name}", { name: m[4] }) + " · " +
-      t("Each person pays {amount}", { amount: m[7] ? `${num(m[6])}–${num(m[7])}` : num(m[6]) }) +
-      (m[5] ? " · " + t("Split: {names}", { names: m[5] }) : ""),
-    amount: num(m[3]) };
-  // Purchase changed, with old → new values
-  m = text.match(/^(.+?) changed a purchase\. (.+)$/);
-  if (m) {
-    const rest = m[2].replace(/\.$/, "");
-    const changes: HistoryChange[] = [];
-    const re = /(Split between|Name|Price|Date|Paid by): (.+?) → (.+?)(?=\. (?:Split between|Name|Price|Date|Paid by): |$)/g;
-    for (const c of rest.matchAll(re)) {
-      const value = (v: string) =>
-        c[1] === "Date" ? fmtDate(v) : c[1] === "Price" ? num(v) : v;
-      changes.push({ label: t(c[1]), from: value(c[2]), to: value(c[3]) });
-    }
-    const price = changes.find((c) => c.label === t("Price"));
-    return { ...base, kind: "purchase", icon: "edit", tone: "purchase",
-      title: t("{name} changed a purchase", { name: m[1] }),
-      detail: changes.length ? "" : t(rest === "No change" ? "No change." : rest),
-      amount: price ? price.to : "", changes };
-  }
-  // Purchase deleted
-  m = text.match(new RegExp(`^(.+?) deleted (.+?) ${HISTORY_AMOUNT} \\(paid by (.+?)\\)\\.$`));
-  if (m) return { ...base, kind: "purchase", icon: "trash", tone: "danger",
-    title: t("{name} deleted {product}", { name: m[1], product: m[2] }),
-    detail: t("Paid by {name}", { name: m[4] }), amount: num(m[3]) };
-  // Payment recorded, waiting for confirmation
-  m = text.match(new RegExp(`^(.+?) said: I paid (.+?) ${HISTORY_AMOUNT} by (.+?)(?:\\. Comment: (.+)| \\((.+)\\))?\\. Waiting for (.+?) to confirm he got the money\\.(?: ${HISTORY_AMOUNT} is extra advance after confirmation\\.)?$`));
-  if (m) return { ...base, kind: "payment", icon: "clock", tone: "payment",
-    title: t("{from} paid {to}", { from: m[1], to: m[2] }),
-    detail: t(m[4]) + " · " + t("Waiting for {name} to confirm", { name: m[7] }) +
-      (m[8] ? " · " + t("{amount} extra advance", { amount: num(m[8]) }) : "") +
-      ((m[5] || m[6]) ? " · " + t("Comment") + ": " + num(m[5] || m[6]) : ""),
-    amount: num(m[3]) };
-  // Payment confirmed / not received
-  m = text.match(new RegExp(`^(.+?) confirmed he got ${HISTORY_AMOUNT} from (.+?)\\. This payment is finished\\.$`));
-  if (m) return { ...base, kind: "payment", icon: "check", tone: "payment",
-    title: t("{name} confirmed the money", { name: m[1] }),
-    detail: t("From {name}", { name: m[3] }) + " · " + t("Finished"),
-    amount: num(m[2]) };
-  m = text.match(new RegExp(`^(.+?) said: I did not get ${HISTORY_AMOUNT} from (.+?)\\.$`));
-  if (m) return { ...base, kind: "payment", icon: "alert", tone: "danger",
-    title: t("{name} did not get the money", { name: m[1] }),
-    detail: t("From {name}", { name: m[3] }), amount: num(m[2]) };
-  // Payment deleted
-  m = text.match(new RegExp(`^(.+?) deleted a payment: (.+?) paid (.+?) ${HISTORY_AMOUNT} \\((.+)\\)\\.$`));
-  if (m) return { ...base, kind: "payment", icon: "trash", tone: "danger",
-    title: t("{name} deleted a payment", { name: m[1] }),
-    detail: `${m[2]} → ${m[3]} · ` + t(
-      m[5] === "was finished, so the due came back" ? "Was finished, so the due came back"
-      : m[5] === "waiting" ? "Waiting" : m[5] === "rejected" ? "Did not get the money" : m[5]),
-    amount: num(m[4]) };
-  // Flat name changed, old → new
-  m = text.match(/^(.+?) changed the flat name: (.+) → (.+)\.$/);
-  if (m) return { ...base, kind: "member", icon: "building", tone: "member",
-    title: t("{name} changed the flat name", { name: m[1] }),
-    changes: [{ label: t("Flat name"), from: m[2], to: m[3] }] };
-  // Members, roles, account and flat events
-  const member = (icon: string, title: string, detail = "") =>
-    ({ ...base, kind: "member" as HistoryKind, icon, tone: "member", title, detail });
-  if ((m = text.match(/^(.+?) joined the flat\.$/)))
-    return member("users", t("{name} joined the flat", { name: m[1] }));
-  if ((m = text.match(/^(.+?) created the flat "(.+)" and is the main manager\.$/)))
-    return member("building", t("{name} created the flat", { name: m[1] }),
-      m[2] + " · " + t("Main manager"));
-  if ((m = text.match(/^(.+?) made (.+?) a manager\./)))
-    return member("shield", t("{name} made {other} a manager", { name: m[1], other: m[2] }));
-  if ((m = text.match(/^(.+?) removed (.+?)'s manager role\./)))
-    return member("users", t("{name} removed {other}'s manager role", { name: m[1], other: m[2] }),
-      t("{name} is a normal member now", { name: m[2] }));
-  if ((m = text.match(/^(.+?) \(manager\) made a one-time code for (.+?) to set a new password\.$/)))
-    return member("shield", t("{name} made a one-time code for {other}", { name: m[1], other: m[2] }));
-  if ((m = text.match(/^(.+?) logged in with a one-time code/)))
-    return member("shield", t("{name} logged in with a one-time code", { name: m[1] }));
-  if ((m = text.match(/^(.+?) set a new password\.$/)))
-    return member("shield", t("{name} set a new password", { name: m[1] }));
-  if ((m = text.match(/^(.+?) changed his password\.$/)))
-    return member("shield", t("{name} changed the password", { name: m[1] }));
-  if ((m = text.match(/^(.+?) saved his bKash \/ Nagad numbers\.$/)))
-    return member("wallet", t("{name} saved bKash / Nagad numbers", { name: m[1] }));
-  if ((m = text.match(/^(.+?) \(manager\) made a new flat invite code\.$/)))
-    return member("users", t("{name} made a new flat invite code", { name: m[1] }));
-  if ((m = text.match(/^(.+?) is the main manager\.$/)))
-    return member("shield", t("{name} is the main manager", { name: m[1] }));
-  if ((m = text.match(/^(.+?) restored this flat from a backup and is the main manager\.$/)))
-    return member("download", t("{name} restored this flat from a backup", { name: m[1] }),
-      t("Main manager"));
-  if ((m = text.match(/^(.+?) \(manager\) restored a backup from ([0-9-]+) \(([0-9]+) purchases, ([0-9]+) payments\)\./)))
-    return member("download", t("{name} restored a backup", { name: m[1] }),
-      t("Backup from {date} · {purchases} purchases · {payments} payments",
-        { date: fmtDate(m[2]), purchases: Number(m[3]), payments: Number(m[4]) }));
-  // Anything else (older records): show the sentence in full.
-  return { ...base, kind: "member", icon: "history", tone: "member", title: num(text) };
-}
 const fmtClock = (iso: string) => num(
   new Date(iso).toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit" }));
 
@@ -5584,7 +5538,7 @@ function History({ view, onBack }: any) {
   const items = [...(view.history ?? [])]
     .sort((a: any, b: any) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
     .map((h: any) => ({
-      ...h, info: historyInfo(h.text), actor: actorName(h.actorId),
+      ...h, info: historyInfo(h.text, LANG), actor: actorName(h.actorId),
       dateKey: new Date(h.createdAt).toLocaleDateString("en-CA"),
     }));
   const counts = {
@@ -5597,7 +5551,7 @@ function History({ view, onBack }: any) {
   const filtered = items.filter((h: any) =>
     (filter === "all" || h.info.kind === filter) &&
     (!q || toEnglishDigits(
-      `${h.text} ${h.actor} ${h.info.title} ${h.info.detail}`.toLowerCase()).includes(q)));
+      `${h.text} ${h.actor} ${h.info.title} ${h.info.detail} ${h.info.changes.map((c: HistoryChange) => `${c.label} ${c.from} ${c.to}`).join(" ")}`.toLowerCase()).includes(q)));
   const visible = filtered.slice(0, visibleCount);
   const dayLabel = (date: string) => {
     const today = todayStr();
