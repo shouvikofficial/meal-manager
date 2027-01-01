@@ -538,7 +538,7 @@ ok("history older than 2 months removed; money data stays");
     "Shihan,Member,0,200,Has due ৳100",
     "Date,Item,Price (৳),Paid by,Split between",
     '2026-12-29,"Rice, basmati",800,Shouvik,Shouvik; Shihan; Siam; Kamal',
-    "Date,From,To,Amount (৳),Method,Status,Note",
+    "Date,From,To,Amount (৳),Method,Status,Comment",
     "Shihan,Shouvik,100,Cash,Confirmed,bKash TrxID BK123",
     "Siam,Shouvik,50,Cash,Waiting for confirmation,",
     "Date,Who,What",
@@ -1306,6 +1306,11 @@ ok("history older than 2 months removed; money data stays");
   view = publicView(q, qShouvik);
   assert.equal(view.payments[0].method, "bkash", "payment record shows method");
   assert(view.history[0].text.includes("by bKash"), "history shows method");
+  // Comment: how/when + TrxID stored, shown to receiver, in history/backup
+  assert.equal(view.payments[0].note, "TrxID 9HX7", "comment kept on payment");
+  assert(view.history[0].text.includes("Comment: TrxID 9HX7"), "history labels the comment");
+  assert.equal(publicView(q, qShihan).payments[0].note, "TrxID 9HX7",
+    "receiver sees comment while confirming");
   // Backup carries the method, never the numbers
   const backupJson = buildBackupJson(q, qShouvik.id);
   assert(backupJson.includes('"method": "bkash"'), "backup keeps method");
@@ -1316,6 +1321,21 @@ ok("history older than 2 months removed; money data stays");
   applyAction(q, qShihan.id, "savePaymentNumbers", { bkashNumber: "", nagadNumber: "", password: "secret1" }, SETUP);
   assert.equal(publicView(q, qShouvik).members.find((m) => m.id === qShihan.id).bkashNumber, null);
   ok("bKash/Nagad: password-gated add/edit, save+clean, validation, same-flat only visibility, method on payment/history/backup, numbers never in backup");
+
+// Payment comment: long how/when text kept up to 160 chars, empty stays empty
+{
+  const c = seedState();
+  const [cShouvik, cShihan] = c.groups[0].members;
+  applyAction(c, cShihan.id, "addExpense", { product: "Rice", price: 400, date: "2027-01-01" }, SETUP);
+  const longComment = "Paid by bKash at night after dinner. " + "x".repeat(200);
+  applyAction(c, cShouvik.id, "recordPayment",
+    { toId: cShihan.id, amount: 500, method: "bkash", note: longComment }, SETUP);
+  assert.equal(c.groups[0].payments[0].note.length, 160, "comment capped at 160");
+  assert(c.groups[0].history[0].text.includes("Comment: Paid by bKash at night"),
+    "history shows how/when comment");
+  assert(buildBackupCsv(c, cShouvik.id).includes("Comment"), "Excel header says Comment");
+  ok("payment comment: how/when + TrxID, receiver/history/backup, 160 cap");
+}
 }
 
 // Bangla digits: shown everywhere in bn, English in en; typing either works

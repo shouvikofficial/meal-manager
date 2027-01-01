@@ -2452,7 +2452,7 @@ const HELP_ITEMS = [
   { icon: "download", title: "Monthly PDF report",
     text: "Open Monthly, choose the month, and tap “Download PDF report”. Then choose “Save as PDF”. The report has the month total, each person's paid, share and balance, who will pay whom, and the full purchase list." },
   { icon: "swap", title: "Pay due money and confirm",
-    text: "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can pay a part now and the rest later, or pay more than the due: after the receiver confirms, the extra stays as advance, so your next due to that person is less by that amount." },
+    text: "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. You can also write a comment — how or when you paid, or the TrxID — and the receiver will see it when confirming. The money is finished only when the receiver taps “I got the money”. You can pay a part now and the rest later, or pay more than the due: after the receiver confirms, the extra stays as advance, so your next due to that person is less by that amount." },
   { icon: "bell", title: "Remind about due money",
     text: "If someone will pay you, tap Remind on that line. They get one notification on their phone. Paid already and waiting? Tap Remind on that waiting payment, and the receiver gets a notification to confirm. Turn notifications on in More → Your account so flatmates can remind you too." },
   { icon: "wallet", title: "Pay with bKash or Nagad",
@@ -2567,6 +2567,7 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
               <div className="attn-main">
                 <b>{t("You paid {to} {amount}", { to: name(p.toId), amount: money(p.amountCents) })}</b>
                 <span>{t("Waiting for {name}", { name: name(p.toId) })} · {fmtTime(p.createdAt)}</span>
+                {p.note && <span className="payment-comment"><b>{t("Comment")}:</b> {num(p.note)}</span>}
               </div>
               <div className="attn-actions">
                 {!!view.pushPublicKey && (
@@ -2581,7 +2582,8 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
               <Avatar name={name(p.fromId)} small />
               <div className="attn-main">
                 <b>{p.toId === view.me.id ? t("{from} paid you {amount}", { from: name(p.fromId), amount: money(p.amountCents) }) : t("{from} paid {to} {amount}", { from: name(p.fromId), to: name(p.toId), amount: money(p.amountCents) })}</b>
-                <span>{t(p.method === "bkash" ? "bKash" : p.method === "nagad" ? "Nagad" : "Cash")} · {fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
+                <span>{t(p.method === "bkash" ? "bKash" : p.method === "nagad" ? "Nagad" : "Cash")} · {fmtTime(p.createdAt)}</span>
+                {p.note && <span className="payment-comment"><b>{t("Comment")}:</b> {num(p.note)}</span>}
               </div>
               <div className="attn-actions">
                 <button className="btn attn-btn" disabled={busy}
@@ -4791,7 +4793,6 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
   const myDues = view.dues.filter((d: any) => d.fromId === view.me.id);
   const [toId, setToId] = useState(""); const [amount, setAmount] = useState(""); const [note, setNote] = useState("");
   const [method, setMethod] = useState<"cash" | "bkash" | "nagad">("cash");
-  const [showNote, setShowNote] = useState(false);
   const [fromId, setFromId] = useState(view.me.id);
   const [showAllPayments, setShowAllPayments] = useState(false);
   useEffect(() => {
@@ -4904,8 +4905,9 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
           <span className="payment-sub">
             <span className="payment-method">{t(p.method === "bkash" ? "bKash" : p.method === "nagad" ? "Nagad" : "Cash")}</span>
             <span className={"payment-status-text " + p.status}>· {statusText}</span>
-            <span className="payment-date">· {fmtTime(p.createdAt)}{p.note ? ` · ${p.note}` : ""}</span>
+            <span className="payment-date">· {fmtTime(p.createdAt)}</span>
           </span>
+          {p.note && <span className="payment-comment"><b>{t("Comment")}:</b> {num(p.note)}</span>}
         </div>
         <div className="payment-side">
           <div className="payment-amount">{money(p.amountCents)}</div>
@@ -5105,24 +5107,19 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                     )}
                   </div>
                 )}
-                <button type="button" className="record-note-toggle"
-                  aria-expanded={showNote}
-                  onClick={() => setShowNote((v) => !v)}>
-                  <Icon name={showNote || note ? "edit" : "plus"} size={15} />
-                  <span>{t("Add note / TrxID (optional)")}</span>
-                  <Icon name="chevD" size={15} />
-                </button>
-                {showNote && (
-                  <input className="record-note-input" value={note}
-                    aria-label={t("Note / bKash TrxID (if you want)")}
+                <div className="record-comment">
+                  <label htmlFor="record-comment">{t("Comment (optional)")}</label>
+                  <textarea id="record-comment" className="record-comment-input" value={note}
+                    rows={2} maxLength={160}
                     onChange={(e) => setNote(e.target.value)}
-                    placeholder={t("Example: bKash TrxID 9HX7…")} />
-                )}
+                    placeholder={t("How / when did you pay? Example: bKash at night, TrxID 9HX7…")} />
+                  <p>{t("{name} will see this comment when confirming.", { name: name(toId) })}</p>
+                </div>
                 <button className="btn record-paid-btn"
                   disabled={busy || !toId || !(Number(amount) > 0)}
                   onClick={async () => {
                     if (await act("recordPayment", { fromId, toId, amount, note, method })) {
-                      setAmount(""); setNote(""); setToId(""); setMethod("cash"); setShowNote(false);
+                      setAmount(""); setNote(""); setToId(""); setMethod("cash");
                     }
                   }}>
                   <Icon name="check" size={19} />
@@ -5496,12 +5493,12 @@ function historyInfo(text: string): {
     title: t("{name} deleted {product}", { name: m[1], product: m[2] }),
     detail: t("Paid by {name}", { name: m[4] }), amount: num(m[3]) };
   // Payment recorded, waiting for confirmation
-  m = text.match(new RegExp(`^(.+?) said: I paid (.+?) ${HISTORY_AMOUNT} by (.+?)(?: \\((.+)\\))?\\. Waiting for (.+?) to confirm he got the money\\.(?: ${HISTORY_AMOUNT} is extra advance after confirmation\\.)?$`));
+  m = text.match(new RegExp(`^(.+?) said: I paid (.+?) ${HISTORY_AMOUNT} by (.+?)(?:\\. Comment: (.+)| \\((.+)\\))?\\. Waiting for (.+?) to confirm he got the money\\.(?: ${HISTORY_AMOUNT} is extra advance after confirmation\\.)?$`));
   if (m) return { ...base, kind: "payment", icon: "clock", tone: "payment",
     title: t("{from} paid {to}", { from: m[1], to: m[2] }),
-    detail: t(m[4]) + " · " + t("Waiting for {name} to confirm", { name: m[6] }) +
-      (m[7] ? " · " + t("{amount} extra advance", { amount: num(m[7]) }) : "") +
-      (m[5] ? " · " + num(m[5]) : ""),
+    detail: t(m[4]) + " · " + t("Waiting for {name} to confirm", { name: m[7] }) +
+      (m[8] ? " · " + t("{amount} extra advance", { amount: num(m[8]) }) : "") +
+      ((m[5] || m[6]) ? " · " + t("Comment") + ": " + num(m[5] || m[6]) : ""),
     amount: num(m[3]) };
   // Payment confirmed / not received
   m = text.match(new RegExp(`^(.+?) confirmed he got ${HISTORY_AMOUNT} from (.+?)\\. This payment is finished\\.$`));

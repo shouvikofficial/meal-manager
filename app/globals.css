@@ -2269,13 +2269,6 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 .btn.record-copy-amount{flex:none;min-height:46px;padding:9px 13px;border-radius:13px;
   font-size:13.5px;white-space:nowrap}
 .record-send-box .pay-send-missing{font-size:13px;line-height:1.5}
-.record-note-toggle{display:flex;align-items:center;gap:7px;width:100%;min-height:38px;
-  margin-top:10px;padding:7px 11px;border:1px dashed var(--line-strong);border-radius:12px;
-  background:#fff;color:var(--ink-2);font-size:13px;font-weight:700;text-align:left}
-.record-note-toggle span{flex:1;min-width:0}
-.record-note-toggle svg{flex:none;color:var(--muted);transition:transform .18s}
-.record-note-toggle[aria-expanded="true"] svg:last-child{transform:rotate(180deg)}
-.record-note-input{min-height:44px;margin-top:7px;padding:9px 12px;border-radius:12px;font-size:14px}
 .btn.record-paid-btn{display:flex;width:100%;min-height:54px;margin-top:11px;padding:12px 18px;
   border-radius:15px;font-size:16px;font-weight:850}
 .record-paid-btn b{font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -2328,8 +2321,7 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
   .record-steps{margin-top:6px;font-size:11.5px;line-height:1.38}
   .record-send-actions{margin-top:8px}
   .record-send-actions .btn.pay-open-btn,.btn.record-copy-amount{min-height:42px}
-  .record-note-toggle{min-height:36px;margin-top:8px}
-  .btn.record-paid-btn{min-height:50px;margin-top:8px}
+    .btn.record-paid-btn{min-height:50px;margin-top:8px}
   .record-confirm-note{margin-top:5px}
 }
 
@@ -3519,7 +3511,6 @@ html[data-theme="dark"] .flat-choice,
 html[data-theme="dark"] .toast,
 html[data-theme="dark"] .history-chip,
 html[data-theme="dark"] .record-person-box,
-html[data-theme="dark"] .record-note-toggle,
 html[data-theme="dark"] .payment-delete-btn,
 html[data-theme="dark"] .pw-modal-close,
 html[data-theme="dark"] .member-menu,
@@ -3864,3 +3855,21 @@ html[data-theme="dark"] .more2-flat-dots[aria-expanded="true"]{background:#17452
 
 .dev-credit a,.auth-foot a{color:inherit;text-decoration:none}
 .dev-credit a:hover,.auth-foot a:hover{text-decoration:underline}
+
+/* Payment comment (2027-01-01): always-visible optional box in
+   Record a payment; shown labelled + wrapping in waiting
+   confirmation (Home), payments list and history. */
+.record-comment{margin-top:12px}
+.record-comment label{display:block;margin:0 0 6px;font-size:13px;font-weight:700}
+.record-comment-input{display:block;width:100%;box-sizing:border-box;min-height:52px;
+  padding:10px 12px;border:1px solid var(--line-strong);border-radius:12px;
+  background:#fff;color:var(--ink);font:inherit;font-size:14px;line-height:1.45;resize:vertical}
+.record-comment-input:focus{outline:none;box-shadow:var(--ring);border-color:var(--brand)}
+.record-comment p{margin:5px 2px 0;font-size:12px;line-height:1.4;color:var(--muted)}
+.payment-comment{display:block;margin-top:3px;padding:6px 9px;border-radius:9px;
+  background:var(--brand-soft);border:1px solid var(--brand-soft-2);
+  color:var(--ink-2);font-size:12.5px;line-height:1.45;
+  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.payment-comment b{color:var(--brand-dark);font-weight:800}
+.attn-main .payment-comment{white-space:normal;overflow:visible;text-overflow:clip}
+html[data-theme="dark"] .record-comment-input{background:#0d2a20;color:var(--ink);border-color:var(--line)}

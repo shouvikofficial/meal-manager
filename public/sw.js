@@ -8,7 +8,7 @@
    Push: only the manual due reminder — a flatmate who is owed money
    taps Remind and this device shows one notification. Tapping it
    opens the Due page. Nothing is ever pushed automatically. */
-const VERSION = "flat-manager-v76-2027-01-01";
+const VERSION = "flat-manager-v77-2027-01-01";
 const SHELL_CACHE = VERSION + "-shell";
 const STATE_CACHE = VERSION + "-state";
 const SHELL = ["/", "/manifest.webmanifest", "/logo.svg"];

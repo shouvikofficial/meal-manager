@@ -1755,11 +1755,11 @@ export function applyAction(
       fail("Please choose Cash, bKash or Nagad.");
     const method = (methodRaw || "cash") as PaymentMethod;
     const p: Payment = {
-      id: uid(), fromId, toId, amountCents, note: clean(args.note, 80), method,
+      id: uid(), fromId, toId, amountCents, note: clean(args.note, 160), method,
       status: "waiting", addedBy: actor.id, createdAt: nowISO(), decidedBy: null, decidedAt: null,
     };
     state.payments.unshift(p);
-    addHistory(state, actor.id, `${memberName(state, fromId)} said: I paid ${memberName(state, toId)} ${money(amountCents)} by ${paymentMethodLabel(method)}${p.note ? ` (${p.note})` : ""}. Waiting for ${memberName(state, toId)} to confirm he got the money.${extraCents > 0 ? ` ${money(extraCents)} is extra advance after confirmation.` : ""}`);
+    addHistory(state, actor.id, `${memberName(state, fromId)} said: I paid ${memberName(state, toId)} ${money(amountCents)} by ${paymentMethodLabel(method)}${p.note ? `. Comment: ${p.note}` : ""}. Waiting for ${memberName(state, toId)} to confirm he got the money.${extraCents > 0 ? ` ${money(extraCents)} is extra advance after confirmation.` : ""}`);
     return { message: extraCents > 0
       ? `Waiting for ${memberName(state, toId)} to confirm he got the money. ${money(extraCents)} extra will stay as advance.`
       : `Waiting for ${memberName(state, toId)} to confirm he got the money.` };
@@ -2163,7 +2163,7 @@ export function parseBackup(raw: unknown): BackupFile {
       fail(BAD_BACKUP);
     return {
       fromName, toName, amountCents: backupCents(x.amountCents),
-      note: clean(x.note, 80), method: (x.method as PaymentMethod | undefined) ?? "cash",
+      note: clean(x.note, 160), method: (x.method as PaymentMethod | undefined) ?? "cash",
       status: x.status as Payment["status"],
       addedByName: backupName(x.addedByName),
       createdAt: backupTime(x.createdAt),
@@ -2321,7 +2321,7 @@ export function buildBackupCsv(root: State, actorId: string | null,
   lines.push("");
 
   lines.push(row(["Payments"]));
-  lines.push(row(["Date", "From", "To", "Amount (৳)", "Method", "Status", "Note"]));
+  lines.push(row(["Date", "From", "To", "Amount (৳)", "Method", "Status", "Comment"]));
   for (const p of state.payments) {
     lines.push(row([
       day(p.createdAt), memberName(state, p.fromId), memberName(state, p.toId),
