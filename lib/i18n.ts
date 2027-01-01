@@ -546,7 +546,7 @@ export const BN: Record<string, string> = {
   "Comment (optional)": "মন্তব্য (চাইলে)",
   "How / when did you pay? Example: bKash at night, TrxID 9HX7…":
     "কীভাবে / কখন টাকা দিলেন? উদাহরণ: রাতে bKash, TrxID 9HX7…",
-  "How / when, or TrxID…": "কীভাবে / কখন, বা TrxID…",
+  "Write how or when you paid, or TrxID": "কীভাবে বা কখন টাকা দিলেন, বা TrxID লিখুন",
   "{name} will confirm after you tap “I paid”.":
     "“আমি দিয়েছি” ট্যাপ করার পর {name} নিশ্চিত করবেন।",
   "I paid": "আমি দিয়েছি",

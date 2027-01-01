@@ -2568,7 +2568,7 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
               <div className="attn-main">
                 <b>{t("You paid {to} {amount}", { to: name(p.toId), amount: money(p.amountCents) })}</b>
                 <span>{t("Waiting for {name}", { name: name(p.toId) })} · {fmtTime(p.createdAt)}</span>
-                {p.note && <span className="payment-comment"><Icon name="message" size={14} /><span><b>{t("Comment")}:</b> {num(p.note)}</span></span>}
+                {p.note && <span className="payment-comment"><span><b>{t("Comment")}:</b> {num(p.note)}</span></span>}
               </div>
               <div className="attn-actions">
                 {!!view.pushPublicKey && (
@@ -2584,7 +2584,7 @@ function Home({ view, name, goPay, act, busy, askConfirm }: any) {
               <div className="attn-main">
                 <b>{p.toId === view.me.id ? t("{from} paid you {amount}", { from: name(p.fromId), amount: money(p.amountCents) }) : t("{from} paid {to} {amount}", { from: name(p.fromId), to: name(p.toId), amount: money(p.amountCents) })}</b>
                 <span>{t(p.method === "bkash" ? "bKash" : p.method === "nagad" ? "Nagad" : "Cash")} · {fmtTime(p.createdAt)}</span>
-                {p.note && <span className="payment-comment"><Icon name="message" size={14} /><span><b>{t("Comment")}:</b> {num(p.note)}</span></span>}
+                {p.note && <span className="payment-comment"><span><b>{t("Comment")}:</b> {num(p.note)}</span></span>}
               </div>
               <div className="attn-actions">
                 <button className="btn attn-btn" disabled={busy}
@@ -4801,7 +4801,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
     const el = commentRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 76)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 84)}px`;
   }, [note, toId]);
   useEffect(() => {
     if (prefill) {
@@ -4915,7 +4915,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
             <span className={"payment-status-text " + p.status}>· {statusText}</span>
             <span className="payment-date">· {fmtTime(p.createdAt)}</span>
           </span>
-          {p.note && <span className="payment-comment"><Icon name="message" size={14} /><span><b>{t("Comment")}:</b> {num(p.note)}</span></span>}
+          {p.note && <span className="payment-comment"><span><b>{t("Comment")}:</b> {num(p.note)}</span></span>}
         </div>
         <div className="payment-side">
           <div className="payment-amount">{money(p.amountCents)}</div>
@@ -5120,11 +5120,10 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                     <label htmlFor="record-comment">{t("Comment (optional)")}</label>
                   </div>
                   <div className="record-comment-box">
-                    <Icon name="message" size={17} />
                     <textarea id="record-comment" ref={commentRef} className="record-comment-input" value={note}
                       rows={1} maxLength={160}
                       onChange={(e) => setNote(e.target.value)}
-                      placeholder={t("How / when, or TrxID…")} />
+                      placeholder={t("Write how or when you paid, or TrxID")} />
                     {note.length >= 120 && <span className="record-comment-count">{num(`${note.length}/160`)}</span>}
                   </div>
                 </div>
