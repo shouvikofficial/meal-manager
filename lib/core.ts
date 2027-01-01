@@ -566,7 +566,9 @@ export type DueLine = {
   fromId: string; toId: string; amountCents: number;
   /** Total of payment requests already sent and waiting for the receiver. */
   waitingCents: number;
-  /** What can be paid now: due − already waiting (never below 0). */
+  /** Due not yet covered by a waiting payment: due − waiting
+   *  (never below 0). A payment may be MORE than this: the extra
+   *  is advance money that becomes a reverse due on confirmation. */
   payableCents: number;
 };
 
@@ -599,7 +601,11 @@ export function waitingCents(state: Flat, fromId: string, toId: string): number 
  * and the per-person balance still equals received minus paid.
  *
  * Waiting (unconfirmed) payments do not change the amount; they
- * only reduce what can be paid now on that same pair's line.
+ * only reduce the not-yet-covered part of that pair's line. A
+ * payment bigger than the due is allowed (advance): once the
+ * receiver confirms, this same pair netting flips the line, so
+ * the extra shows as the receiver owing the payer, and future
+ * purchases between the pair cancel against it first.
  */
 export function whoWillPayWhom(state: Flat): DueLine[] {
   // Signed net per unordered pair: positive = first id owes second.
@@ -1724,18 +1730,26 @@ export function applyAction(
       fail(`${fromName} has no due to ${toName}.`);
     }
     // Many payment requests can wait at the same time, one amount at a
-    // time. Together they must not pass the current due, so what can be
-    // paid now is: current due − already waiting. New purchases raise
-    // the due, so more can be paid while old requests still wait.
+    // time. A payment may be MORE than the due (advance): due ৳350,
+    // paid ৳500 — after the receiver confirms, the extra ৳150 stays
+    // as advance (the pair line flips: receiver will pay payer ৳150)
+    // and future purchases between them cancel against it first.
+    // Safety against recording the same money twice: once waiting
+    // requests already cover the whole due (advance included), no
+    // new request for this pair until the receiver confirms/rejects
+    // or a new purchase raises the due above the waiting total.
     const line = due as DueLine;
-    if (line.payableCents <= 0)
+    if (line.payableCents <= 0) {
+      const extraWaiting = Math.max(0, waiting - line.amountCents);
+      if (extraWaiting > 0)
+        fail(mine
+          ? `Your due and ${money(extraWaiting)} extra advance are waiting for ${toName} to confirm. Please wait for the confirmation.`
+          : `${fromName}'s due and ${money(extraWaiting)} extra advance are waiting for ${toName} to confirm. Please wait for the confirmation.`);
       fail(mine
         ? `All your due is waiting for ${toName} to confirm.`
         : `All of ${fromName}'s due is waiting for ${toName} to confirm.`);
-    if (amountCents > line.payableCents)
-      fail(mine
-        ? `You can pay now ${money(line.payableCents)} only. Your due to ${toName} is ${money(line.amountCents)}${waiting ? `, and ${money(waiting)} is already waiting for ${toName} to confirm` : ""}.`
-        : `${fromName} can pay now ${money(line.payableCents)} only. The due to ${toName} is ${money(line.amountCents)}${waiting ? `, and ${money(waiting)} is already waiting for ${toName} to confirm` : ""}.`);
+    }
+    const extraCents = Math.max(0, waiting + amountCents - line.amountCents);
     const methodRaw = clean(args.method, 10).toLowerCase();
     if (methodRaw && methodRaw !== "cash" && methodRaw !== "bkash" && methodRaw !== "nagad")
       fail("Please choose Cash, bKash or Nagad.");
@@ -1745,8 +1759,10 @@ export function applyAction(
       status: "waiting", addedBy: actor.id, createdAt: nowISO(), decidedBy: null, decidedAt: null,
     };
     state.payments.unshift(p);
-    addHistory(state, actor.id, `${memberName(state, fromId)} said: I paid ${memberName(state, toId)} ${money(amountCents)} by ${paymentMethodLabel(method)}${p.note ? ` (${p.note})` : ""}. Waiting for ${memberName(state, toId)} to confirm he got the money.`);
-    return { message: `Waiting for ${memberName(state, toId)} to confirm he got the money.` };
+    addHistory(state, actor.id, `${memberName(state, fromId)} said: I paid ${memberName(state, toId)} ${money(amountCents)} by ${paymentMethodLabel(method)}${p.note ? ` (${p.note})` : ""}. Waiting for ${memberName(state, toId)} to confirm he got the money.${extraCents > 0 ? ` ${money(extraCents)} is extra advance after confirmation.` : ""}`);
+    return { message: extraCents > 0
+      ? `Waiting for ${memberName(state, toId)} to confirm he got the money. ${money(extraCents)} extra will stay as advance.`
+      : `Waiting for ${memberName(state, toId)} to confirm he got the money.` };
   }
 
   if (action === "decidePayment") {

@@ -268,6 +268,9 @@ export const BN: Record<string, string> = {
   " · {count} payments": " · {count}টি পেমেন্ট",
   " · You can pay now {amount}": " · এখন দিতে পারবেন {amount}",
   " · {name} can pay now {amount}": " · {name} এখন দিতে পারবে {amount}",
+  " · Still to pay {amount}": " · আরও দিতে হবে {amount}",
+  " · {name} still to pay {amount}": " · {name}-কে আরও দিতে হবে {amount}",
+  " · {amount} extra advance waiting.": " · {amount} অতিরিক্ত অগ্রিম অপেক্ষায় আছে।",
   " · All your due is waiting.": " · আপনার সব বাকি অপেক্ষায় আছে।",
   " · All of {name}'s due is waiting.": " · {name}-এর সব বাকি অপেক্ষায় আছে।",
 
@@ -459,8 +462,16 @@ export const BN: Record<string, string> = {
   "Tap Pay on your due. The receiver is filled in for you.":
     "আপনার বাকিতে “দিন” ট্যাপ করুন। যিনি পাবেন তার নাম নিজে থেকে বসবে।",
   "Record a payment": "পেমেন্ট লিখুন",
-  "Paid part of your due? Change only the amount. The rest stays as due.":
-    "বাকির কিছু অংশ দিয়েছেন? শুধু পরিমাণ বদলান। বাকিটা বাকি থাকবে।",
+  "Paid part of your due? Change only the amount. Paid more? The extra stays as advance.":
+    "বাকির কিছু অংশ দিয়েছেন? শুধু পরিমাণ বদলান। বেশি দিয়েছেন? অতিরিক্তটা অগ্রিম থাকবে।",
+  "Still to pay": "আরও দিতে হবে",
+  "This is {amount} more than the due. After {name} confirms, the extra will stay as advance — your next due to {name} will be less by this amount.":
+    "এটি বাকির চেয়ে {amount} বেশি। {name} নিশ্চিত করলে অতিরিক্তটা অগ্রিম থাকবে — {name}-এর কাছে আপনার পরের বাকি এই পরিমাণ কম হবে।",
+  "Your due and {amount} extra advance are waiting for {name} to confirm.":
+    "আপনার বাকি আর {amount} অতিরিক্ত অগ্রিম {name}-এর নিশ্চিত করার অপেক্ষায় আছে।",
+  "{from}'s due and {amount} extra advance are waiting for {to} to confirm.":
+    "{from}-এর বাকি আর {amount} অতিরিক্ত অগ্রিম {to}-এর নিশ্চিত করার অপেক্ষায় আছে।",
+  "{amount} extra advance": "{amount} অতিরিক্ত অগ্রিম",
   "You have no due. Nothing to pay.": "আপনার বাকি নেই। কিছু দিতে হবে না।",
   "{name} has no due.": "{name}-এর বাকি নেই।",
   "Paid to": "যাকে দিলেন",
@@ -884,8 +895,8 @@ export const BN: Record<string, string> = {
   "Open Monthly, choose the month, and tap “Download PDF report”. Then choose “Save as PDF”. The report has the month total, each person's paid, share and balance, who will pay whom, and the full purchase list.":
     "মাসিক পেজ খুলে মাস বেছে নিয়ে “PDF রিপোর্ট ডাউনলোড” ট্যাপ করুন। তারপর “Save as PDF” বেছে নিন। রিপোর্টে মাসের মোট, প্রত্যেকের দেওয়া টাকা, ভাগ ও ব্যালেন্স, কে কাকে টাকা দেবে, আর পুরো কেনাকাটার তালিকা থাকবে।",
   "Pay due money and confirm": "বাকি টাকা দিন ও নিশ্চিত করুন",
-  "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later.":
-    "হোম ও বাকি পেজে কে কাকে টাকা দেবে দেখা যায়। বাকি সরাসরি দুইজনের মধ্যে হিসাব হয়: আপনি কারো কাছে বাকি থাকলে আর পরে তিনি আপনার কাছে ভাগের টাকা বাকি হলে, আগে দুইটা কাটাকাটি হয়। দিন-এ ট্যাপ করে পরিমাণ লিখে “আমি দিয়েছি” ট্যাপ করুন। যিনি টাকা পাবেন তিনি “আমি টাকা পেয়েছি” ট্যাপ করলেই শেষ হবে। এখন কিছু দিয়ে বাকিটা পরে দিতেও পারবেন।",
+  "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can pay a part now and the rest later, or pay more than the due: after the receiver confirms, the extra stays as advance, so your next due to that person is less by that amount.":
+    "হোম ও বাকি পেজে কে কাকে টাকা দেবে দেখা যায়। বাকি সরাসরি দুইজনের মধ্যে হিসাব হয়: আপনি কারো কাছে বাকি থাকলে আর পরে তিনি আপনার কাছে ভাগের টাকা বাকি হলে, আগে দুইটা কাটাকাটি হয়। দিন-এ ট্যাপ করে পরিমাণ লিখে “আমি দিয়েছি” ট্যাপ করুন। যিনি টাকা পাবেন তিনি “আমি টাকা পেয়েছি” ট্যাপ করলেই শেষ হবে। এখন কিছু দিয়ে বাকিটা পরে দিতে পারবেন, আবার বাকির চেয়ে বেশিও দিতে পারবেন: যিনি টাকা পাবেন তিনি নিশ্চিত করলে অতিরিক্তটা অগ্রিম থাকবে, তাই তার কাছে আপনার পরের বাকি এই পরিমাণ কম হবে।",
   "Remind about due money": "বাকি টাকার কথা মনে করান",
   "If someone will pay you, tap Remind on that line. They get one notification on their phone. Paid already and waiting? Tap Remind on that waiting payment, and the receiver gets a notification to confirm. Turn notifications on in More → Your account so flatmates can remind you too.":
     "কেউ আপনাকে টাকা দেবে এমন হলে সেই লাইনে মনে করান ট্যাপ করুন। তার ফোনে একটি নোটিফিকেশন যাবে। টাকা দিয়ে অপেক্ষা করছেন? সেই অপেক্ষমাণ পেমেন্টে মনে করান ট্যাপ করুন, যিনি টাকা পেয়েছেন তিনি নিশ্চিত করার নোটিফিকেশন পাবেন। ফ্ল্যাটমেটরাও যেন আপনাকে মনে করাতে পারে, আরও → আপনার অ্যাকাউন্ট থেকে নোটিফিকেশন চালু করুন।",
@@ -1099,7 +1110,12 @@ const SERVER_PATTERNS: [RegExp, string][] = [
     "$1 প্রধান ম্যানেজার। তার প্রধান ম্যানেজার ভূমিকা সরানো যাবে না।"],
   [/^(.+) is the main manager\. His password cannot be reset by a manager\.$/,
     "$1 প্রধান ম্যানেজার। ম্যানেজার তার পাসওয়ার্ড রিসেট করতে পারবেন না।"],
-  [/^You can pay now (.+) only\.(.*)$/, "এখন শুধু $1 দিতে পারবেন।"],
+  [/^Waiting for (.+) to confirm he got the money\. (.+) extra will stay as advance\.$/,
+    "$1-এর নিশ্চিত করার অপেক্ষায়। $2 অতিরিক্ত অগ্রিম থাকবে।"],
+  [/^Your due and (.+) extra advance are waiting for (.+) to confirm\. Please wait for the confirmation\.$/,
+    "আপনার বাকি আর $1 অতিরিক্ত অগ্রিম $2-এর নিশ্চিত করার অপেক্ষায় আছে। অনুগ্রহ করে নিশ্চিত করা পর্যন্ত অপেক্ষা করুন।"],
+  [/^(.+)'s due and (.+) extra advance are waiting for (.+) to confirm\. Please wait for the confirmation\.$/,
+    "$1-এর বাকি আর $2 অতিরিক্ত অগ্রিম $3-এর নিশ্চিত করার অপেক্ষায় আছে। অনুগ্রহ করে নিশ্চিত করা পর্যন্ত অপেক্ষা করুন।"],
   [/^Please write a correct (.+) number, like 01712345678\. Or leave it empty\.$/,
     "সঠিক $1 নম্বর লিখুন, যেমন 01712345678। অথবা খালি রাখুন।"],
   [/^This backup file is not correct\..*$/,

@@ -1926,7 +1926,10 @@ function Auth({ view, act, busy, lang, setLang, inviteCode, show }: any) {
 }
 
 /* A flatmate can send many payment requests, one amount at a time.
-   Payable now = current due − already waiting for confirmation. */
+   Payable = due not yet covered by waiting requests. Paying MORE
+   than that is allowed: the extra is advance money, and after the
+   receiver confirms it shows as a reverse due (receiver will pay
+   payer) that future purchases cancel against first. */
 const waitingOf = (view: any, line: any): number =>
   line.waitingCents ?? view.payments
     .filter((p: any) => p.status === "waiting" && p.fromId === line.fromId && p.toId === line.toId)
@@ -2449,7 +2452,7 @@ const HELP_ITEMS = [
   { icon: "download", title: "Monthly PDF report",
     text: "Open Monthly, choose the month, and tap “Download PDF report”. Then choose “Save as PDF”. The report has the month total, each person's paid, share and balance, who will pay whom, and the full purchase list." },
   { icon: "swap", title: "Pay due money and confirm",
-    text: "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can also pay a part now and the rest later." },
+    text: "Home and Due show who will pay whom. Due is counted directly between two people: if you owe someone and later they owe you a share, the two amounts cancel first. Tap Pay, write the amount, and tap “I paid”. The money is finished only when the receiver taps “I got the money”. You can pay a part now and the rest later, or pay more than the due: after the receiver confirms, the extra stays as advance, so your next due to that person is less by that amount." },
   { icon: "bell", title: "Remind about due money",
     text: "If someone will pay you, tap Remind on that line. They get one notification on their phone. Paid already and waiting? Tap Remind on that waiting payment, and the receiver gets a notification to confirm. Turn notifications on in More → Your account so flatmates can remind you too." },
   { icon: "wallet", title: "Pay with bKash or Nagad",
@@ -2712,8 +2715,10 @@ function DueRow({ view, name, line, goPay, act, busy }: any) {
     ? t("Waiting for {name} to confirm {amount}", { name: to, amount: money(waiting) })
       + (waitingList.length > 1 ? t(" · {count} payments", { count: waitingList.length }) : "")
       + (payable > 0
-        ? (mine ? t(" · You can pay now {amount}", { amount: money(payable) })
-          : t(" · {name} can pay now {amount}", { name: from, amount: money(payable) }))
+        ? (mine ? t(" · Still to pay {amount}", { amount: money(payable) })
+          : t(" · {name} still to pay {amount}", { name: from, amount: money(payable) }))
+        : waiting > line.amountCents
+        ? t(" · {amount} extra advance waiting.", { amount: money(waiting - line.amountCents) })
         : (mine ? t(" · All your due is waiting.")
           : t(" · All of {name}'s due is waiting.", { name: from })))
     : "";
@@ -4806,7 +4811,11 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
   const chosenWaiting = chosenDue ? waitingOf(view, chosenDue) : 0;
   const chosenPayable = chosenDue ? payableOf(view, chosenDue) : 0;
   const amountCents = Math.round(Number(amount)) * 100; // whole taka
-  const amountTooMuch = !!chosenDue && Number(amount) > 0 && amountCents > chosenPayable;
+  // Paying more than the due is fine: the extra is advance money.
+  const extraAdvanceCents = chosenDue && Number(amount) > 0
+    ? Math.max(0, amountCents - chosenPayable) : 0;
+  const chosenExtraWaiting = chosenDue
+    ? Math.max(0, chosenWaiting - chosenDue.amountCents) : 0;
   const mine = fromId === view.me.id;
   const receiver = view.members.find((m: any) => m.id === toId);
   const receiverNumber = method === "bkash" ? receiver?.bkashNumber
@@ -4953,11 +4962,11 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
           <span className="record-pay-ico" aria-hidden="true"><Icon name="wallet" size={19} /></span>
           <div className="record-pay-title">
             <h2>{t("Record a payment")}</h2>
-            <p>{t("Paid part of your due? Change only the amount. The rest stays as due.")}</p>
+            <p>{t("Paid part of your due? Change only the amount. Paid more? The extra stays as advance.")}</p>
           </div>
           {chosenDue && chosenPayable > 0 && (
             <div className="record-pay-can">
-              <span>{t("Can pay now")}</span><b>{money(chosenPayable)}</b>
+              <span>{t("Still to pay")}</span><b>{money(chosenPayable)}</b>
             </div>
           )}
         </div>
@@ -5007,7 +5016,11 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
             {chosenDue && chosenPayable <= 0 ? (
               <p className="pay-all-waiting record-all-waiting">
                 <Icon name="clock" size={17} />
-                <span>{mine
+                <span>{chosenExtraWaiting > 0
+                  ? (mine
+                    ? t("Your due and {amount} extra advance are waiting for {name} to confirm.", { amount: money(chosenExtraWaiting), name: name(toId) })
+                    : t("{from}'s due and {amount} extra advance are waiting for {to} to confirm.", { from: name(fromId), amount: money(chosenExtraWaiting), to: name(toId) }))
+                  : mine
                   ? t("All your due is waiting for {name} to confirm.", { name: name(toId) })
                   : t("All of {from}'s due is waiting for {to} to confirm.", { from: name(fromId), to: name(toId) })}</span>
               </p>
@@ -5025,15 +5038,14 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                 <div className="price-wrap record-amount">
                   <span className="price-prefix">৳</span>
                   <input id="record-amount" type="text" inputMode="decimal"
-                    aria-describedby={amountTooMuch ? "record-amount-error" : undefined}
+                    aria-describedby={extraAdvanceCents > 0 ? "record-amount-advance" : undefined}
                     value={num(amount)} onChange={(e) => setAmount(cleanMoneyInput(e.target.value))}
                     onBlur={() => { if (Number(amount) > 0) setAmount(String(Math.round(Number(amount)))); }} />
                 </div>
-                {amountTooMuch ? (
-                  <p className="pay-error record-amount-note" id="record-amount-error">
-                    {mine ? t("You can pay now {amount} only.", { amount: money(chosenPayable) })
-                      : t("{name} can pay now {amount} only.", { name: name(fromId), amount: money(chosenPayable) })}
-                    {chosenWaiting > 0 ? t(" {amount} is already waiting for {name} to confirm.", { amount: money(chosenWaiting), name: name(toId) }) : ""}
+                {extraAdvanceCents > 0 ? (
+                  <p className="record-amount-note record-advance-note" id="record-amount-advance">
+                    {t("This is {amount} more than the due. After {name} confirms, the extra will stay as advance — your next due to {name} will be less by this amount.",
+                      { amount: money(extraAdvanceCents), name: name(toId) })}
                   </p>
                 ) : chosenDue && Number(amount) > 0 && amountCents < chosenPayable ? (
                   <p className="record-amount-note">
@@ -5107,7 +5119,7 @@ function DueMoney({ view, name, act, busy, show, prefill, clearPrefill, askConfi
                     placeholder={t("Example: bKash TrxID 9HX7…")} />
                 )}
                 <button className="btn record-paid-btn"
-                  disabled={busy || !toId || amountTooMuch || !(Number(amount) > 0)}
+                  disabled={busy || !toId || !(Number(amount) > 0)}
                   onClick={async () => {
                     if (await act("recordPayment", { fromId, toId, amount, note, method })) {
                       setAmount(""); setNote(""); setToId(""); setMethod("cash"); setShowNote(false);
@@ -5484,10 +5496,11 @@ function historyInfo(text: string): {
     title: t("{name} deleted {product}", { name: m[1], product: m[2] }),
     detail: t("Paid by {name}", { name: m[4] }), amount: num(m[3]) };
   // Payment recorded, waiting for confirmation
-  m = text.match(new RegExp(`^(.+?) said: I paid (.+?) ${HISTORY_AMOUNT} by (.+?)(?: \\((.+)\\))?\\. Waiting for (.+?) to confirm he got the money\\.$`));
+  m = text.match(new RegExp(`^(.+?) said: I paid (.+?) ${HISTORY_AMOUNT} by (.+?)(?: \\((.+)\\))?\\. Waiting for (.+?) to confirm he got the money\\.(?: ${HISTORY_AMOUNT} is extra advance after confirmation\\.)?$`));
   if (m) return { ...base, kind: "payment", icon: "clock", tone: "payment",
     title: t("{from} paid {to}", { from: m[1], to: m[2] }),
     detail: t(m[4]) + " · " + t("Waiting for {name} to confirm", { name: m[6] }) +
+      (m[7] ? " · " + t("{amount} extra advance", { amount: num(m[7]) }) : "") +
       (m[5] ? " · " + num(m[5]) : ""),
     amount: num(m[3]) };
   // Payment confirmed / not received

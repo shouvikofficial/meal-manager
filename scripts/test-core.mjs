@@ -178,7 +178,6 @@ bal = balances(s.groups[0]);
 assert.equal(bal.get(shouvik.id), -34800);
 assert.equal(bal.get(shihan.id), 64200);
 throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: kamal.id, amount: 10 }, SETUP), "no due");
-throws(() => applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 9999 }, SETUP), "You can pay now");
 applyAction(s, shouvik.id, "recordPayment", { toId: shihan.id, amount: 100, note: "bKash TrxID TEST1" }, SETUP);
 const pay = s.groups[0].payments[0];
 assert.equal(pay.status, "waiting");
@@ -327,9 +326,8 @@ ok("history older than 2 months removed; money data stays");
   assert.equal(line.amountCents, 25300);
   assert.equal(line.waitingCents, 19300);
   assert.equal(line.payableCents, 6000, "payable now = due 253 − waiting 193");
-  // More than payable now is refused with easy words
-  throws(() => applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 61 }, SETUP),
-    "You can pay now ৳60 only");
+  // (Paying more than payable now is allowed as advance — covered
+  // in the overpayment block below; here he pays exactly the ৳60.)
   // Second separate request for the new ৳60 is allowed while the first waits
   applyAction(t, tShihan.id, "recordPayment", { toId: tShouvik.id, amount: 60, note: "bKash 2" }, SETUP);
   const second = t.groups[0].payments[0];
@@ -364,7 +362,93 @@ ok("history older than 2 months removed; money data stays");
   // The browser view carries the same waiting/payable numbers
   const view = publicView(t, tShihan);
   assert(view.dues.every((d) => typeof d.waitingCents === "number" && typeof d.payableCents === "number"));
-  ok("multiple waiting payments: due grows, second request allowed, over-payable refused, confirm/reject separately");
+  ok("multiple waiting payments: due grows, second request allowed, confirm/reject separately");
+
+// Overpayment / advance: due ৳350, paid ৳500. Extra ৳150 stays as
+// advance after the receiver confirms (reverse due), future
+// purchases cancel against it, waiting cannot be double-recorded.
+{
+  const a = seedState();
+  const [aShouvik, aShihan, aSiam, aKamal] = a.groups[0].members;
+  applyAction(a, null, "createAccount",
+    { memberId: aShouvik.id, email: "main-admin@example.com", password: "secret1" }, SETUP);
+  const flat = a.groups[0];
+  const pair = (from, to) => whoWillPayWhom(flat)
+    .find((d) => d.fromId === from.id && d.toId === to.id);
+  // Siam paid ৳350 for Shouvik alone -> Shouvik will pay Siam ৳350
+  applyAction(a, aShouvik.id, "addExpense",
+    { product: "For Shouvik", price: 350, date: "2027-01-01",
+      payerId: aSiam.id, participantIds: [aShouvik.id] }, SETUP);
+  assert.equal(pair(aShouvik, aSiam).amountCents, 35000);
+  // He pays ৳500 (more than the due): accepted, waits for Siam
+  const res = applyAction(a, aShouvik.id, "recordPayment",
+    { toId: aSiam.id, amount: 500 }, SETUP);
+  assert(res.message.includes("৳150 extra will stay as advance"), res.message);
+  const over = flat.payments[0];
+  assert.equal(over.status, "waiting");
+  assert(flat.history[0].text.includes("৳150 is extra advance after confirmation."));
+  // Waiting changes nothing yet, and the same money cannot be
+  // recorded again while it waits (no double count)
+  let line = pair(aShouvik, aSiam);
+  assert.deepEqual([line.amountCents, line.waitingCents, line.payableCents],
+    [35000, 50000, 0]);
+  assert.equal(balances(flat).get(aShouvik.id), -35000);
+  throws(() => applyAction(a, aShouvik.id, "recordPayment",
+    { toId: aSiam.id, amount: 1 }, SETUP), "extra advance are waiting");
+  assert.equal(flat.payments.length, 1, "no second waiting claim was recorded");
+  // Siam confirms: line flips — Siam will pay Shouvik the ৳150 advance
+  applyAction(a, aSiam.id, "decidePayment", { id: over.id, confirm: true }, SETUP);
+  assert(!pair(aShouvik, aSiam));
+  line = pair(aSiam, aShouvik);
+  assert.deepEqual([line.amountCents, line.waitingCents, line.payableCents],
+    [15000, 0, 15000]);
+  assert.equal(balances(flat).get(aShouvik.id), 15000);
+  assert.equal(balances(flat).get(aSiam.id), -15000);
+  // Future purchase nets against the advance: Siam buys ৳400 split
+  // Shouvik+Siam, Shouvik's ৳200 share minus ৳150 advance = ৳50 due
+  applyAction(a, aShouvik.id, "addExpense",
+    { product: "Rice", price: 400, date: "2027-01-02",
+      payerId: aSiam.id, participantIds: [aShouvik.id, aSiam.id] }, SETUP);
+  assert(!pair(aSiam, aShouvik));
+  assert.equal(pair(aShouvik, aSiam).amountCents, 5000,
+    "advance cancels first: 200 share − 150 advance = 50 due");
+
+  // Partial waiting + overpay in a second request: Kamal owes
+  // Shihan ৳350, pays ৳200 waiting, then ৳300 more (total ৳500)
+  applyAction(a, aShouvik.id, "addExpense",
+    { product: "For Kamal", price: 350, date: "2027-01-02",
+      payerId: aShihan.id, participantIds: [aKamal.id] }, SETUP);
+  applyAction(a, aKamal.id, "recordPayment", { toId: aShihan.id, amount: 200 }, SETUP);
+  const part1 = flat.payments[0];
+  const res2 = applyAction(a, aKamal.id, "recordPayment",
+    { toId: aShihan.id, amount: 300 }, SETUP);
+  assert(res2.message.includes("৳150 extra will stay as advance"), res2.message);
+  const part2 = flat.payments[0];
+  line = pair(aKamal, aShihan);
+  assert.deepEqual([line.amountCents, line.waitingCents, line.payableCents],
+    [35000, 50000, 0], "two waiting requests together pass the due by the advance");
+  throws(() => applyAction(a, aKamal.id, "recordPayment",
+    { toId: aShihan.id, amount: 50 }, SETUP), "extra advance are waiting");
+  // Confirming only the first leaves ৳150 due, ৳300 still waiting
+  applyAction(a, aShihan.id, "decidePayment", { id: part1.id, confirm: true }, SETUP);
+  line = pair(aKamal, aShihan);
+  assert.deepEqual([line.amountCents, line.waitingCents, line.payableCents],
+    [15000, 30000, 0]);
+  // Confirming the second flips the extra ৳150 to advance
+  applyAction(a, aShihan.id, "decidePayment", { id: part2.id, confirm: true }, SETUP);
+  assert.equal(pair(aShihan, aKamal).amountCents, 15000);
+
+  // Rejected overpayment: due stays whole, he can pay again.
+  // Shouvik still will pay Siam ৳50 (above); he pays ৳80 over it.
+  assert.equal(pair(aShouvik, aSiam).amountCents, 5000);
+  applyAction(a, aShouvik.id, "recordPayment", { toId: aSiam.id, amount: 80 }, SETUP);
+  const rej = flat.payments[0];
+  applyAction(a, aSiam.id, "decidePayment", { id: rej.id, confirm: false }, SETUP);
+  line = pair(aShouvik, aSiam);
+  assert.deepEqual([line.amountCents, line.waitingCents, line.payableCents],
+    [5000, 0, 5000], "rejected overpayment keeps the due, payable again");
+  ok("overpayment advance: 350 due paid 500, waiting locked, confirm flips 150, future purchase nets, partial+over, reject restores");
+}
 }
 
 // One-time fresh-start reset: clear records once, keep members/accounts/invite
@@ -1242,8 +1326,12 @@ ok("history older than 2 months removed; money data stays");
   assert.equal(translate("bn", "{count} purchases", { count: 12 }), "১২টি কেনাকাটা");
   assert.equal(translate("en", "{count} purchases", { count: 12 }), "12 purchases");
   assert(translate("bn", "Give this code to {name}. It works one time only, for 24 hours. He logs in with his email and this code instead of his password.", { name: "Siam" }).includes("২৪ ঘণ্টা"));
-  assert.equal(translateServerMessage("You can pay now ৳1,230 only. Your due is ৳2,000.", "bn"),
-    "এখন শুধু ৳১,২৩০ দিতে পারবেন।");
+  assert.equal(translateServerMessage(
+    "Waiting for Siam to confirm he got the money. ৳150 extra will stay as advance.", "bn"),
+    "Siam-এর নিশ্চিত করার অপেক্ষায়। ৳১৫০ অতিরিক্ত অগ্রিম থাকবে।");
+  assert.equal(translateServerMessage(
+    "Your due and ৳150 extra advance are waiting for Siam to confirm. Please wait for the confirmation.", "bn"),
+    "আপনার বাকি আর ৳১৫০ অতিরিক্ত অগ্রিম Siam-এর নিশ্চিত করার অপেক্ষায় আছে। অনুগ্রহ করে নিশ্চিত করা পর্যন্ত অপেক্ষা করুন।");
   assert.equal(translateServerMessage("Purchase saved.", "en"), "Purchase saved.");
 
   const b = seedState();

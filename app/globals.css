@@ -2247,6 +2247,7 @@ body>.offline-banner,.offline-banner{position:relative;z-index:5}
 .record-amount .price-prefix{left:16px;font-size:18px}
 .record-amount-note{margin-top:6px;font-size:12.5px;line-height:1.4;color:var(--muted)}
 .record-amount-note.pay-error{color:var(--danger);font-weight:650}
+.record-advance-note{margin-top:8px;padding:9px 11px;border-radius:11px;background:var(--brand-soft);border:1px solid var(--brand-soft-2);color:var(--brand-dark);font-weight:650}
 .record-method{margin:11px 0 0;padding:4px;border-radius:14px}
 .record-method button{min-height:42px;border-radius:11px;font-size:14.5px}
 .record-method button.on{background:linear-gradient(135deg,var(--brand-2),var(--brand-dark));
